@@ -377,7 +377,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
-    expect(find.text('Mobile number (+91) or admin email'), findsOneWidget);
+    expect(find.text('Mobile number (+91)'), findsOneWidget);
     expect(find.text('Continue with Phone (OTP)'), findsNothing);
   });
 

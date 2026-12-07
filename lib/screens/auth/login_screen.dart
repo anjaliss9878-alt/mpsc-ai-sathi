@@ -76,7 +76,7 @@ class _LoginScreenState extends State<LoginScreen> {
               keyboardType: TextInputType.text,
               enabled: !_isLoading,
               decoration: const InputDecoration(
-                labelText: 'Mobile number (+91) or admin email',
+                labelText: 'Mobile number (+91)',
                 prefixIcon: Icon(Icons.person_outline_rounded),
               ),
               validator: _validateLogin,

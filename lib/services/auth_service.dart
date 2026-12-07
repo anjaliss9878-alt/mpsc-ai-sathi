@@ -136,6 +136,7 @@ class AuthService {
     }
     try {
       if (_isWeb) {
+        // Firebase Web creates its own invisible RecaptchaVerifier when none is passed.
         final confirmation = await _auth.signInWithPhoneNumber(phoneNumber);
         return PhoneVerificationSession(confirmationResult: confirmation);
       }
@@ -469,7 +470,8 @@ class AuthService {
             '(Phone login is not authorized for this website. Contact the administrator.)';
       case 'operation-not-allowed':
         return 'फोन लॉगिन सक्षम केलेले नाही. कृपया प्रशासकाशी संपर्क करा.\n'
-            '(Phone login is not enabled. Contact the administrator.)';
+            '(Phone login is not enabled. Contact the administrator.) '
+            '(${e.code})';
       case 'captcha-check-failed':
       case 'web-context-cancelled':
         return 'वेब पडताळणी पूर्ण झाली नाही. कृपया पुन्हा प्रयत्न करा.\n'
