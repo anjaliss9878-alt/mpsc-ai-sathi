@@ -7,13 +7,19 @@ import 'package:mpsc_combine_ai/services/test_result_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 
 class ResultScreen extends StatelessWidget {
-  const ResultScreen({super.key, required this.result, required this.test});
+  const ResultScreen({
+    super.key,
+    required this.result,
+    required this.test,
+    this.shuffleOptions = false,
+  });
 
   final TestResult result;
 
   /// Kept only to let "Retake Test" restart the same test — its questions
   /// and marking scheme always come fresh from Firestore via [test].
   final TestItem test;
+  final bool shuffleOptions;
 
   String get _timeTakenText {
     final m = result.timeTakenSeconds ~/ 60;
@@ -85,6 +91,10 @@ class ResultScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 24),
+            if (test.courseTestType == 'full_length') ...[
+              _SubjectBreakdown(result: result),
+              const SizedBox(height: 24),
+            ],
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
@@ -124,7 +134,10 @@ class ResultScreen extends StatelessWidget {
                 onPressed: () {
                   Navigator.of(context).pushReplacement(
                     MaterialPageRoute<void>(
-                      builder: (_) => CbtTestScreen(test: test),
+                      builder: (_) => CbtTestScreen(
+                        test: test,
+                        shuffleOptions: shuffleOptions,
+                      ),
                     ),
                   );
                 },
@@ -150,9 +163,9 @@ class ResultScreen extends StatelessWidget {
               Text(
                 'Recent Attempts',
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                    ),
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
               ),
               const SizedBox(height: 10),
               ...recentResults.map(
@@ -164,6 +177,73 @@ class ResultScreen extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _SubjectBreakdown extends StatelessWidget {
+  const _SubjectBreakdown({required this.result});
+
+  final TestResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    final grouped = <String, List<QuestionResult>>{};
+    for (final question in result.questionResults) {
+      if (question.subjectId.isEmpty) continue;
+      grouped.putIfAbsent(question.subjectId, () => []).add(question);
+    }
+    final subjects = grouped.entries.toList()
+      ..sort((left, right) => left.key.compareTo(right.key));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Subject-wise Breakdown',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (subjects.isEmpty)
+          const Text('Subject tags are not available for this paper.')
+        else
+          for (final entry in subjects)
+            _SubjectScoreCard(
+              title: entry.value.first.subjectTitle.isEmpty
+                  ? entry.key
+                  : entry.value.first.subjectTitle,
+              questions: entry.value,
+            ),
+      ],
+    );
+  }
+}
+
+class _SubjectScoreCard extends StatelessWidget {
+  const _SubjectScoreCard({required this.title, required this.questions});
+
+  final String title;
+  final List<QuestionResult> questions;
+
+  @override
+  Widget build(BuildContext context) {
+    final attempted = questions
+        .where((question) => question.isAttempted)
+        .length;
+    final correct = questions.where((question) => question.isCorrect).length;
+    final wrong = attempted - correct;
+    final percent = attempted == 0 ? 0 : (correct / attempted * 100).round();
+    return Card(
+      child: ListTile(
+        title: Text(title),
+        subtitle: Text(
+          '$correct correct · $wrong wrong · '
+          '${questions.length - attempted} skipped of ${questions.length}',
+        ),
+        trailing: Text('$percent%'),
       ),
     );
   }

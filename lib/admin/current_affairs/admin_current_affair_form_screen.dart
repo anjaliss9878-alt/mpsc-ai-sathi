@@ -226,28 +226,30 @@ class _AdminCurrentAffairFormScreenState
           decoration: const InputDecoration(labelText: 'Quiz question'),
         ),
         const SizedBox(height: 10),
-        ...List.generate(4, (i) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-              children: [
-                Radio<int>(
-                  value: i,
-                  groupValue: _quizCorrect,
-                  onChanged: (v) => setState(() => _quizCorrect = v ?? 0),
-                ),
-                Expanded(
-                  child: TextField(
-                    controller: _quizOptions[i],
-                    decoration: InputDecoration(
-                      labelText: 'Option ${String.fromCharCode(65 + i)}',
+        RadioGroup<int>(
+          groupValue: _quizCorrect,
+          onChanged: (v) => setState(() => _quizCorrect = v ?? 0),
+          child: Column(
+            children: List.generate(4, (i) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Radio<int>(value: i),
+                    Expanded(
+                      child: TextField(
+                        controller: _quizOptions[i],
+                        decoration: InputDecoration(
+                          labelText: 'Option ${String.fromCharCode(65 + i)}',
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
-            ),
-          );
-        }),
+              );
+            }),
+          ),
+        ),
         const SizedBox(height: 8),
         OutlinedButton.icon(
           onPressed: () => showCurrentAffairPreview(context, _buildItem()),

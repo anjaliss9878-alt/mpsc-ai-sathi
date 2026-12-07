@@ -13,6 +13,7 @@ class AdminListTile extends StatelessWidget {
     this.onTap,
     this.onToggleActive,
     this.isActive,
+    this.toggleTooltip,
     this.onPreview,
     this.onApprove,
   });
@@ -25,6 +26,7 @@ class AdminListTile extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onToggleActive;
   final bool? isActive;
+  final String? toggleTooltip;
   final VoidCallback? onPreview;
   final VoidCallback? onApprove;
 
@@ -45,7 +47,10 @@ class AdminListTile extends StatelessWidget {
         ),
         title: Text(
           title,
-          style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+          style: const TextStyle(
+            fontWeight: FontWeight.w600,
+            color: AppColors.textPrimary,
+          ),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
@@ -75,7 +80,9 @@ class AdminListTile extends StatelessWidget {
                       : Icons.visibility_outlined,
                   color: isActive == false ? Colors.grey : AppColors.navy,
                 ),
-                tooltip: isActive == false ? 'Publish' : 'Unpublish',
+                tooltip:
+                    toggleTooltip ??
+                    (isActive == false ? 'Publish' : 'Unpublish'),
                 onPressed: onToggleActive,
               ),
             IconButton(
@@ -132,14 +139,19 @@ class AdminModuleCard extends StatelessWidget {
               const Spacer(),
               Text(
                 title,
-                style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: 2),
               Text(
                 subtitle,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),

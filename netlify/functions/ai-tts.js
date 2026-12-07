@@ -12,13 +12,6 @@ function safeSnippet(text) {
     .slice(0, 220);
 }
 
-function clipAtSentence(text, maxChars) {
-  const cleaned = `${text || ''}`.trim();
-  if (cleaned.length <= maxChars) return cleaned;
-  const chunks = chunkSpeech(cleaned, maxChars);
-  return chunks[0] || cleaned.slice(0, maxChars);
-}
-
 function chunkSpeech(text, maxChars) {
   const cleaned = `${text || ''}`.trim();
   if (!cleaned) return [];
@@ -37,6 +30,14 @@ function chunkSpeech(text, maxChars) {
   const chunks = [];
   let buf = '';
   for (const s of sentences) {
+    if (s.length > maxChars) {
+      if (buf) chunks.push(buf);
+      buf = '';
+      for (let i = 0; i < s.length; i += maxChars) {
+        chunks.push(s.slice(i, i + maxChars));
+      }
+      continue;
+    }
     const next = buf ? `${buf} ${s}` : s;
     if (next.length > maxChars && buf) {
       chunks.push(buf.trim());
@@ -92,10 +93,10 @@ function concatWav(wavs) {
 }
 
 function wavDurationMs(wav) {
-  if (!wav || wav.length < 44) return 800;
+  if (!wav || wav.length < 44) throw new Error('Invalid WAV audio');
   const rate = wav.readUInt32LE(24) || 24000;
   const dataLen = wav.length - 44;
-  return Math.max(800, Math.round((dataLen / (rate * 2)) * 1000));
+  return Math.round((dataLen / (rate * 2)) * 1000);
 }
 
 function parseRate(mime) {
@@ -152,8 +153,7 @@ async function fetchGeminiAudio(body, apiKey) {
 }
 
 async function geminiSpeech(text, apiKey) {
-  const clipped = clipAtSentence(text, 1800);
-  const chunks = chunkSpeech(clipped, 900);
+  const chunks = chunkSpeech(text, 900);
   if (!chunks.length) {
     const err = new Error('Empty lesson script');
     err.statusCode = 400;
@@ -184,6 +184,12 @@ async function geminiSpeech(text, apiKey) {
       },
     }, apiKey);
     const decoded = JSON.parse(rawText);
+    const finishReason = decoded?.candidates?.[0]?.finishReason;
+    if (finishReason && finishReason !== 'STOP') {
+      const err = new Error(`Gemini TTS incomplete: ${finishReason}`);
+      err.statusCode = 502;
+      throw err;
+    }
     const parts = decoded?.candidates?.[0]?.content?.parts;
     const inline = parts?.[0]?.inlineData || parts?.[0]?.inline_data;
     const b64 = `${inline?.data || ''}`.trim();
@@ -206,7 +212,7 @@ async function geminiSpeech(text, apiKey) {
     audio_base64: bytes.toString('base64'),
     mimeType: 'audio/wav',
     mime_type: 'audio/wav',
-    durationMs: Math.min(12 * 60 * 1000, wavDurationMs(bytes)),
+    durationMs: wavDurationMs(bytes),
     voiceId: GEMINI_VOICE,
     modelId: GEMINI_TTS_MODEL,
   };

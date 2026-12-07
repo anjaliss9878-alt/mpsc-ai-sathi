@@ -4,7 +4,7 @@ import 'package:mpsc_combine_ai/admin/notes/admin_subject_form_screen.dart';
 import 'package:mpsc_combine_ai/admin/widgets/admin_list_tile.dart';
 import 'package:mpsc_combine_ai/admin/widgets/admin_scaffold.dart';
 import 'package:mpsc_combine_ai/admin/widgets/confirm_delete_dialog.dart';
-import 'package:mpsc_combine_ai/data/student_curriculum.dart';
+import 'package:mpsc_combine_ai/admin/widgets/admin_content_index_helpers.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/subject_item.dart';
 import 'package:mpsc_combine_ai/services/audit_log_repository.dart';
@@ -12,22 +12,11 @@ import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/storage_service.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 
-/// Admin Content Index default exam. Legacy `mpsc_combine` stays selectable.
-const String kAdminContentIndexDefaultExamId = kGroupBCombinedExamId;
-
-/// Which subjects the Content Index list shows for the selected exam.
-/// Admin CMS membership: all exam-tagged subjects + Group B stale-id recovery.
-bool adminContentIndexShowsSubject(SubjectItem subject, String examId) {
-  return adminSubjectBelongsToExam(subject, examId);
-}
-
-List<ExamItem> adminContentIndexExamChoices(List<ExamItem> exams) {
-  if (exams.isNotEmpty) return exams;
-  return [
-    ExamItem.groupBCombined(),
-    ExamItem.mpscCombine(),
-  ];
-}
+export 'package:mpsc_combine_ai/admin/widgets/admin_content_index_helpers.dart'
+    show
+        adminContentIndexExamChoices,
+        adminContentIndexShowsSubject,
+        kAdminContentIndexDefaultExamId;
 
 /// Admin Content Index — Exam → Subjects, then Chapters.
 class AdminSubjectsScreen extends StatefulWidget {
@@ -58,7 +47,9 @@ class _AdminSubjectsScreenState extends State<AdminSubjectsScreen> {
   List<SubjectItem> _filter(List<SubjectItem> subjects) {
     var list = subjects;
     if (_examId.isNotEmpty) {
-      list = list.where((s) => adminContentIndexShowsSubject(s, _examId)).toList();
+      list = list
+          .where((s) => adminContentIndexShowsSubject(s, _examId))
+          .toList();
     }
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return list;
@@ -76,7 +67,9 @@ class _AdminSubjectsScreenState extends State<AdminSubjectsScreen> {
       title: 'Content Index',
       floatingActionButton: FloatingActionButton(
         onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const AdminSubjectFormScreen()),
+          MaterialPageRoute<void>(
+            builder: (_) => const AdminSubjectFormScreen(),
+          ),
         ),
         child: const Icon(Icons.add_rounded),
       ),
@@ -84,14 +77,17 @@ class _AdminSubjectsScreenState extends State<AdminSubjectsScreen> {
         stream: notesRepository.watchSubjects(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return ErrorState(message: 'Could not load subjects: ${snapshot.error}');
+            return ErrorState(
+              message: 'Could not load subjects: ${snapshot.error}',
+            );
           }
           if (!snapshot.hasData) return const LoadingState();
           final all = snapshot.data!;
           final subjects = _filter(all);
           if (all.isEmpty) {
             return const EmptyState(
-              message: 'No subjects yet. Tap + to add the first subject '
+              message:
+                  'No subjects yet. Tap + to add the first subject '
                   '(e.g. राज्यशास्त्र / Polity).',
               icon: Icons.library_books_outlined,
             );
@@ -101,8 +97,10 @@ class _AdminSubjectsScreenState extends State<AdminSubjectsScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                 child: DropdownButtonFormField<String>(
-                  value: adminContentIndexExamChoices(_exams)
-                          .any((e) => e.id == _examId)
+                  initialValue:
+                      adminContentIndexExamChoices(
+                        _exams,
+                      ).any((e) => e.id == _examId)
                       ? _examId
                       : kAdminContentIndexDefaultExamId,
                   decoration: const InputDecoration(labelText: 'Exam'),
@@ -144,7 +142,7 @@ class _AdminSubjectsScreenState extends State<AdminSubjectsScreen> {
                     : ReorderableListView.builder(
                         padding: const EdgeInsets.all(16),
                         itemCount: subjects.length,
-                        onReorder: (oldIndex, newIndex) async {
+                        onReorderItem: (oldIndex, newIndex) async {
                           // Reorder against the full unfiltered list so search
                           // mode cannot scramble global order unexpectedly.
                           if (_query.trim().isNotEmpty) {
@@ -155,14 +153,14 @@ class _AdminSubjectsScreenState extends State<AdminSubjectsScreen> {
                             return;
                           }
                           final reordered = List.of(subjects);
-                          if (newIndex > oldIndex) newIndex -= 1;
                           final moved = reordered.removeAt(oldIndex);
                           reordered.insert(newIndex, moved);
                           try {
                             for (var i = 0; i < reordered.length; i++) {
                               if (reordered[i].order != i) {
-                                await notesRepository
-                                    .updateSubject(reordered[i].copyWith(order: i));
+                                await notesRepository.updateSubject(
+                                  reordered[i].copyWith(order: i),
+                                );
                               }
                             }
                           } catch (e) {
@@ -184,7 +182,9 @@ class _AdminSubjectsScreenState extends State<AdminSubjectsScreen> {
                             onToggleActive: () async {
                               try {
                                 await notesRepository.updateSubject(
-                                  subject.copyWith(published: !subject.published),
+                                  subject.copyWith(
+                                    published: !subject.published,
+                                  ),
                                 );
                               } catch (e) {
                                 if (context.mounted) showAdminError(context, e);
@@ -192,21 +192,28 @@ class _AdminSubjectsScreenState extends State<AdminSubjectsScreen> {
                             },
                             onTap: () => Navigator.of(context).push(
                               MaterialPageRoute<void>(
-                                builder: (_) => AdminChaptersScreen(subject: subject),
+                                builder: (_) =>
+                                    AdminChaptersScreen(subject: subject),
                               ),
                             ),
                             onEdit: () => Navigator.of(context).push(
                               MaterialPageRoute<void>(
-                                builder: (_) => AdminSubjectFormScreen(existing: subject),
+                                builder: (_) =>
+                                    AdminSubjectFormScreen(existing: subject),
                               ),
                             ),
                             onDelete: () async {
-                              final confirmed = await confirmDelete(context, subject.title);
+                              final confirmed = await confirmDelete(
+                                context,
+                                subject.title,
+                              );
                               if (!confirmed) return;
                               try {
                                 await notesRepository.deleteSubject(subject.id);
                                 if (subject.imageUrl.isNotEmpty) {
-                                  await storageService.deleteByUrl(subject.imageUrl);
+                                  await storageService.deleteByUrl(
+                                    subject.imageUrl,
+                                  );
                                 }
                                 await auditLogRepository.log(
                                   action: 'delete',

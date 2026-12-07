@@ -3,6 +3,7 @@ import 'package:mpsc_combine_ai/admin/bulk_upload/admin_bulk_upload_screen.dart'
 import 'package:mpsc_combine_ai/admin/bulk_upload/admin_flashcard_bulk_upload_screen.dart';
 import 'package:mpsc_combine_ai/admin/bulk_upload/admin_pyq_bulk_upload_screen.dart';
 import 'package:mpsc_combine_ai/admin/bulk_upload/admin_smart_trick_bulk_upload_screen.dart';
+import 'package:mpsc_combine_ai/admin/seed/admin_group_c_chapter_import_screen.dart';
 import 'package:mpsc_combine_ai/admin/widgets/admin_scaffold.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 
@@ -21,6 +22,16 @@ class AdminBulkUploadHubScreen extends StatelessWidget {
             style: TextStyle(color: AppColors.textSecondary),
           ),
           const SizedBox(height: 12),
+          _HubTile(
+            icon: Icons.menu_book_rounded,
+            title: 'Group C Prelims Chapters',
+            subtitle: 'Chapter DOCX / subject MCQ CSV',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AdminGroupCChapterImportScreen(),
+              ),
+            ),
+          ),
           _HubTile(
             icon: Icons.quiz_rounded,
             title: 'MCQs',
@@ -67,11 +78,13 @@ class _HubTile extends StatelessWidget {
   const _HubTile({
     required this.icon,
     required this.title,
+    this.subtitle = 'CSV / Excel · DRAFT',
     required this.onTap,
   });
 
   final IconData icon;
   final String title;
+  final String subtitle;
   final VoidCallback onTap;
 
   @override
@@ -80,7 +93,7 @@ class _HubTile extends StatelessWidget {
       child: ListTile(
         leading: Icon(icon, color: AppColors.navy),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-        subtitle: const Text('CSV / Excel · DRAFT'),
+        subtitle: Text(subtitle),
         trailing: const Icon(Icons.chevron_right_rounded),
         onTap: onTap,
       ),

@@ -22,8 +22,10 @@ import 'package:mpsc_combine_ai/services/ai_teacher_system/generated_lesson.dart
 import 'package:mpsc_combine_ai/services/ai_teacher_system/lecture_lesson_sanitizer.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/speakable_marathi.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/subject_teacher.dart';
+import 'package:mpsc_combine_ai/services/ai_teacher_system/video_rag_context.dart';
 import 'package:mpsc_combine_ai/services/ai_video_render/gemini_tts_synthesizer.dart';
 import 'package:mpsc_combine_ai/services/classroom_video/classroom_lecture.dart';
+import 'package:mpsc_combine_ai/services/classroom_video/classroom_video_mux.dart';
 import 'package:mpsc_combine_ai/services/classroom_video/classroom_video_script.dart';
 import 'package:mpsc_combine_ai/services/ai_tts_service.dart';
 import 'package:mpsc_combine_ai/utils/json_list.dart';
@@ -33,11 +35,11 @@ const _projectId = 'mpsc-3f4ef';
 const _bucket = 'mpsc-3f4ef.firebasestorage.app';
 const _firestoreBase =
     'https://firestore.googleapis.com/v1/projects/$_projectId/databases/(default)/documents/ai_lessons';
-const _storageBase =
-    'https://firebasestorage.googleapis.com/v0/b/$_bucket/o';
+const _storageBase = 'https://firebasestorage.googleapis.com/v0/b/$_bucket/o';
 
 Future<void> main(List<String> args) async {
-  final port = int.tryParse(Platform.environment['PORT'] ?? '') ??
+  final port =
+      int.tryParse(Platform.environment['PORT'] ?? '') ??
       (args.isNotEmpty ? int.tryParse(args.first) : null) ??
       8791;
   final defines = await _loadDefines();
@@ -91,12 +93,14 @@ Future<void> _handle(HttpRequest request, _VideoEngine engine) async {
       final ffmpegOk = await engine.ffmpegAvailable;
       request.response
         ..statusCode = 200
-        ..write(jsonEncode({
-          'ok': true,
-          'canRender': ffmpegOk,
-          'ffmpeg': ffmpegOk,
-          'aiApiKeyConfigured': engine.apiKey.trim().isNotEmpty,
-        }));
+        ..write(
+          jsonEncode({
+            'ok': true,
+            'canRender': ffmpegOk,
+            'ffmpeg': ffmpegOk,
+            'aiApiKeyConfigured': engine.apiKey.trim().isNotEmpty,
+          }),
+        );
       await request.response.close();
       return;
     }
@@ -115,10 +119,45 @@ Future<void> _handle(HttpRequest request, _VideoEngine engine) async {
         return;
       }
       try {
+        final rawContext = map['ragContext'];
+        if (rawContext != null &&
+            (rawContext is! List ||
+                rawContext.isEmpty ||
+                rawContext.length > 4 ||
+                rawContext.any(
+                  (chunk) =>
+                      chunk is! Map ||
+                      chunk['text'] is! String ||
+                      (chunk['text'] as String).trim().isEmpty ||
+                      (chunk['text'] as String).length > 3000 ||
+                      (chunk.containsKey('source') &&
+                          (chunk['source'] is! String ||
+                              (chunk['source'] as String).trim().isEmpty ||
+                              (chunk['source'] as String).length > 300)) ||
+                      (chunk.containsKey('page') &&
+                          (chunk['page'] is! int ||
+                              (chunk['page'] as int) < 1)),
+                ))) {
+          request.response.statusCode = 400;
+          request.response.write('{"error":"invalid RAG context"}');
+          await request.response.close();
+          return;
+        }
         final lesson = await engine.generateLesson(
           topic: topic,
           subjectContext: subjectContext,
           teachingSubject: teachingSubject,
+          ragContext: rawContext is List
+              ? rawContext.map((chunk) {
+                  final row = chunk as Map;
+                  return <String, dynamic>{
+                    'text': (row['text'] as String).trim(),
+                    if (row.containsKey('source'))
+                      'source': (row['source'] as String).trim(),
+                    if (row.containsKey('page')) 'page': row['page'],
+                  };
+                }).toList()
+              : const [],
         );
         request.response.statusCode = 200;
         request.response.write(jsonEncode({'lesson': lesson.toMap()}));
@@ -154,17 +193,14 @@ Future<void> _handle(HttpRequest request, _VideoEngine engine) async {
         request.response.write(jsonEncode(audio));
       } catch (e, st) {
         stderr.writeln('ai/tts failed: $e\n$st');
-        final status = e is AiTtsException
-            ? (e.statusCode ?? 500)
-            : 500;
+        final status = e is AiTtsException ? (e.statusCode ?? 500) : 500;
         request.response.statusCode =
             status == 400 || status == 401 || status == 403 || status == 429
-                ? status
-                : 500;
-        request.response.write(jsonEncode({
-          'error': 'Gemini TTS failed',
-          'status': status,
-        }));
+            ? status
+            : 500;
+        request.response.write(
+          jsonEncode({'error': 'Gemini TTS failed', 'status': status}),
+        );
       }
       await request.response.close();
       return;
@@ -187,11 +223,13 @@ Future<void> _handle(HttpRequest request, _VideoEngine engine) async {
           '[AI-CHAPTER] gemini_response_received chars=${text.length}',
         );
         request.response.statusCode = 200;
-        request.response.write(jsonEncode({
-          'ok': text.trim().isNotEmpty,
-          'chars': text.length,
-          'preview': text.length > 240 ? text.substring(0, 240) : text,
-        }));
+        request.response.write(
+          jsonEncode({
+            'ok': text.trim().isNotEmpty,
+            'chars': text.length,
+            'preview': text.length > 240 ? text.substring(0, 240) : text,
+          }),
+        );
       } catch (e, st) {
         stderr.writeln('ai/test/gemini failed: $e\n$st');
         request.response.statusCode = 500;
@@ -293,7 +331,9 @@ Future<void> _handle(HttpRequest request, _VideoEngine engine) async {
               mode: '${map['mode'] ?? 'answer'}'.trim(),
               question: question,
               chunks: map['chunks'] is List ? map['chunks'] as List : const [],
-              history: map['history'] is List ? map['history'] as List : const [],
+              history: map['history'] is List
+                  ? map['history'] as List
+                  : const [],
               teachingStyle: '${map['teachingStyle'] ?? ''}',
             );
             request.response.statusCode = 200;
@@ -323,11 +363,7 @@ Future<void> _handle(HttpRequest request, _VideoEngine engine) async {
       request.response.statusCode = 202;
       request.response.write('{"accepted":true}');
       await request.response.close();
-      unawaited(engine.run(
-        jobId: jobId,
-        idToken: idToken,
-        topic: topic,
-      ));
+      unawaited(engine.run(jobId: jobId, idToken: idToken, topic: topic));
       return;
     }
     if (request.method == 'POST' && path == '/render') {
@@ -344,14 +380,16 @@ Future<void> _handle(HttpRequest request, _VideoEngine engine) async {
       request.response.statusCode = 202;
       request.response.write('{"accepted":true}');
       await request.response.close();
-      unawaited(engine.renderExisting(
-        jobId: jobId,
-        idToken: idToken,
-        topic: '${map['topic'] ?? ''}'.trim(),
-        narration: '${map['narration'] ?? ''}'.trim(),
-        audioPath: '${map['audioPath'] ?? ''}'.trim(),
-        slides: map['slides'] is List ? map['slides'] as List : const [],
-      ));
+      unawaited(
+        engine.renderExisting(
+          jobId: jobId,
+          idToken: idToken,
+          topic: '${map['topic'] ?? ''}'.trim(),
+          narration: '${map['narration'] ?? ''}'.trim(),
+          audioPath: '${map['audioPath'] ?? ''}'.trim(),
+          slides: map['slides'] is List ? map['slides'] as List : const [],
+        ),
+      );
       return;
     }
     if (request.method == 'POST' && path == '/pipeline-test') {
@@ -425,10 +463,7 @@ class _VideoEngine {
   Future<Map<String, dynamic>> ttsOnly(Map<String, dynamic> map) async {
     final text = speakableMarathi('${map['text'] ?? ''}'.trim());
     if (text.isEmpty) {
-      throw const AiTtsException(
-        'Empty lesson script',
-        statusCode: 400,
-      );
+      throw const AiTtsException('Empty lesson script', statusCode: 400);
     }
     final clip = await _synthesizeGemini(text);
     return {
@@ -447,8 +482,10 @@ class _VideoEngine {
     required String topic,
     String subjectContext = '',
     MpscTeachingSubject? teachingSubject,
+    List<Map<String, dynamic>> ragContext = const [],
   }) async {
-    final style = teachingSubject ??
+    final style =
+        teachingSubject ??
         tryDetectMpscTeachingSubject(topic, hint: subjectContext);
     final gemini = GeminiRestClient(
       apiKey: apiKey,
@@ -457,16 +494,20 @@ class _VideoEngine {
     );
     final map = await gemini.generateJson(
       systemPrompt: compactLessonSystemPrompt(style),
-      userText: chapterUserPrompt(topic: topic, subject: style),
+      userText:
+          '${chapterUserPrompt(topic: topic, subject: style)}'
+          '${ragContext.isEmpty ? '' : '\n${videoRagPrompt(ragContext)}'}',
       temperature: 0.35,
       maxOutputTokens: 8192,
     );
+    if (ragContext.isNotEmpty) validateVideoRagLesson(map);
     stdout.writeln('[AI-CHAPTER] gemini_response_received topic=$topic');
     var lesson = sanitizeLectureLesson(
       GeneratedLesson.fromMap({
         ...map,
         'question': topic,
-        'topicName': '${map['topicName'] ?? map['title'] ?? map['topic'] ?? topic}',
+        'topicName':
+            '${map['topicName'] ?? map['title'] ?? map['topic'] ?? topic}',
         'subjectName':
             '${map['subjectName'] ?? map['subject'] ?? style?.displayName ?? ''}',
       }, ''),
@@ -478,7 +519,7 @@ class _VideoEngine {
       'revision=${lesson.premium.quickRevision.trim().isNotEmpty} '
       'tricks=${lesson.premium.memoryTricks.isNotEmpty}',
     );
-    if (lesson.mcqs.length < 5) {
+    if (ragContext.isEmpty && lesson.mcqs.length < 5) {
       try {
         final extra = await gemini.generateJson(
           systemPrompt: 'Reply with JSON only.',
@@ -537,8 +578,8 @@ class _VideoEngine {
     }
     final wav = await GeminiTtsSynthesizer(client: _http, apiKey: key)
         .synthesizeMarathiFacultyWithRetry(
-      'नमस्कार विद्यार्थ्यांनो. आज आपण भारतीय राज्यघटनेतील मूलभूत अधिकारांचा अभ्यास करणार आहोत.',
-    );
+          'नमस्कार विद्यार्थ्यांनो. आज आपण भारतीय राज्यघटनेतील मूलभूत अधिकारांचा अभ्यास करणार आहोत.',
+        );
     return {
       'ok': true,
       'bytes': wav.length,
@@ -610,8 +651,9 @@ class _VideoEngine {
     final resolvedScript = script.trim().isNotEmpty
         ? script.trim()
         : AiTtsService.shortMarathiTestScript;
-    final resolvedTopic =
-        topic.trim().isNotEmpty ? topic.trim() : 'मूलभूत अधिकार';
+    final resolvedTopic = topic.trim().isNotEmpty
+        ? topic.trim()
+        : 'मूलभूत अधिकार';
     ClassroomLecture lecture;
     if (topic.trim().isNotEmpty && script.trim().isEmpty) {
       final svc = ClassroomScriptService(apiKey: apiKey, model: model);
@@ -631,10 +673,7 @@ class _VideoEngine {
           ),
           const ClassroomSlide(
             heading: 'महत्त्व',
-            points: [
-              'नागरिकांचे रक्षण',
-              'लोकशाहीचा पाया',
-            ],
+            points: ['नागरिकांचे रक्षण', 'लोकशाहीचा पाया'],
             spoken: 'हे अधिकार प्रत्येक नागरिकासाठी महत्त्वाचे आहेत.',
           ),
         ],
@@ -649,7 +688,13 @@ class _VideoEngine {
       );
     }
     final work = await Directory.systemTemp.createTemp('mpsc_pipeline_');
-    final durations = lecture.slideDurations(audio.duration);
+    final ext = audio.mime.contains('mpeg') ? 'mp3' : 'wav';
+    final audioFile = File(
+      '${work.path}${Platform.pathSeparator}narration.$ext',
+    );
+    await audioFile.writeAsBytes(audio.bytes, flush: true);
+    final audioDuration = await probeNarrationDuration(_ffprobe(), audioFile.path);
+    final durations = lecture.slideDurations(audioDuration);
     final pngs = <({String path, double seconds})>[];
     for (var i = 0; i < lecture.slides.length; i++) {
       final png = File('${work.path}${Platform.pathSeparator}slide_$i.png');
@@ -661,19 +706,17 @@ class _VideoEngine {
         total: lecture.slides.length,
       );
       final seconds = durations[i].inMilliseconds / 1000.0;
-      pngs.add((path: png.path, seconds: seconds < 0.4 ? 0.4 : seconds));
+      pngs.add((path: png.path, seconds: seconds));
     }
-    final ext = audio.mime.contains('mpeg') ? 'mp3' : 'wav';
-    final audioFile = File('${work.path}${Platform.pathSeparator}narration.$ext');
-    await audioFile.writeAsBytes(audio.bytes, flush: true);
     final outPath = '${work.path}${Platform.pathSeparator}lecture.mp4';
     await _encodeMp4(
       workDir: work.path,
       slides: pngs,
       audioPath: audioFile.path,
+      audioDuration: audioDuration,
       outputPath: outPath,
     );
-    final tracks = await _probeTracks(outPath);
+    await verifyClassroomVideoTracks(_ffprobe(), outPath, audioDuration);
     final keep = File(
       '${Directory.systemTemp.path}${Platform.pathSeparator}mpsc_last_pipeline.mp4',
     );
@@ -684,15 +727,15 @@ class _VideoEngine {
       await work.delete(recursive: true);
     } catch (_) {}
     return {
-      'ok': tracks.audio && tracks.video,
+      'ok': true,
       'script': lecture.narration,
       'slides': lecture.slides.length,
       'audioBytes': audio.bytes.length,
-      'audioDurationMs': audio.duration.inMilliseconds,
+      'audioDurationMs': audioDuration.inMilliseconds,
       'videoBytes': videoBytes,
       'videoPath': keep.path,
-      'hasVideoTrack': tracks.video,
-      'hasAudioTrack': tracks.audio,
+      'hasVideoTrack': true,
+      'hasAudioTrack': true,
     };
   }
 
@@ -806,7 +849,14 @@ class _VideoEngine {
       message: 'Generating slides...',
     );
     final work = await Directory.systemTemp.createTemp('mpsc_classroom_');
-    final durations = lecture.slideDurations(audio.duration);
+    final ext = audio.mime.contains('mpeg') ? 'mp3' : 'wav';
+    final audioPath = '${work.path}${Platform.pathSeparator}narration.$ext';
+    await File(audioPath).writeAsBytes(audio.bytes, flush: true);
+    if (audio.bytes.length < 400) {
+      throw StateError('Generated audio was empty');
+    }
+    final audioDuration = await probeNarrationDuration(_ffprobe(), audioPath);
+    final durations = lecture.slideDurations(audioDuration);
     final slides = <({String path, double seconds})>[];
     for (var i = 0; i < lecture.slides.length; i++) {
       final png = File('${work.path}${Platform.pathSeparator}slide_$i.png');
@@ -818,7 +868,7 @@ class _VideoEngine {
         total: lecture.slides.length,
       );
       final seconds = durations[i].inMilliseconds / 1000.0;
-      slides.add((path: png.path, seconds: seconds < 0.4 ? 0.4 : seconds));
+      slides.add((path: png.path, seconds: seconds));
     }
 
     await _progress(
@@ -828,25 +878,15 @@ class _VideoEngine {
       progress: 72,
       message: 'Creating video...',
     );
-    final ext = audio.mime.contains('mpeg') ? 'mp3' : 'wav';
-    final audioPath = '${work.path}${Platform.pathSeparator}narration.$ext';
-    await File(audioPath).writeAsBytes(audio.bytes, flush: true);
-    if (audio.bytes.length < 400) {
-      throw StateError('Generated audio was empty');
-    }
     final outPath = '${work.path}${Platform.pathSeparator}lecture.mp4';
     await _encodeMp4(
       workDir: work.path,
       slides: slides,
       audioPath: audioPath,
+      audioDuration: audioDuration,
       outputPath: outPath,
     );
-    final tracks = await _probeTracks(outPath);
-    if (!tracks.video || !tracks.audio) {
-      throw StateError(
-        'Rendered video missing tracks video=${tracks.video} audio=${tracks.audio}',
-      );
-    }
+    await verifyClassroomVideoTracks(_ffprobe(), outPath, audioDuration);
 
     await _progress(
       jobId,
@@ -900,7 +940,7 @@ class _VideoEngine {
       'audioUrl': audioStorage,
       'videoUrl': videoPath,
       'finalVideoUrl': finalVideoUrl,
-      'duration': audio.duration.inMilliseconds / 1000.0,
+      'duration': audioDuration.inMilliseconds / 1000.0,
       'playbackMode': 'video',
       'friendlyMessage': 'Ready to play',
       'errorMessage': '',
@@ -917,16 +957,10 @@ class _VideoEngine {
     } catch (_) {}
   }
 
-  Future<_Audio> _synthesize(
-    String narration, {
-    required String topic,
-  }) async {
+  Future<_Audio> _synthesize(String narration, {required String topic}) async {
     final text = speakableMarathi(narration.trim());
     if (text.isEmpty) {
-      throw const AiTtsException(
-        'Empty lesson script',
-        statusCode: 400,
-      );
+      throw const AiTtsException('Empty lesson script', statusCode: 400);
     }
     return _synthesizeGemini(text);
   }
@@ -940,12 +974,9 @@ class _VideoEngine {
       );
     }
     final gemini = GeminiTtsSynthesizer(client: _http, apiKey: geminiKey);
-    final chunks = _chunkSpeech(text, 900);
+    final chunks = AiTtsService.chunkForBackend(text, maxChars: 900);
     if (chunks.isEmpty) {
-      throw const AiTtsException(
-        'Empty lesson script',
-        statusCode: 400,
-      );
+      throw const AiTtsException('Empty lesson script', statusCode: 400);
     }
     stdout.writeln('[AI-TTS] gemini chunks=${chunks.length}');
     final wavs = <Uint8List>[];
@@ -959,8 +990,9 @@ class _VideoEngine {
       }
       wavs.add(wav);
     }
-    final bytes =
-        wavs.length == 1 ? wavs.first : GeminiTtsSynthesizer.concatWav(wavs);
+    final bytes = wavs.length == 1
+        ? wavs.first
+        : GeminiTtsSynthesizer.concatWav(wavs);
     final duration = GeminiTtsSynthesizer.wavDuration(bytes);
     if (bytes.length < 44 ||
         bytes[0] != 0x52 ||
@@ -975,9 +1007,7 @@ class _VideoEngine {
     return _Audio(
       bytes: bytes,
       mime: 'audio/wav',
-      duration: Duration(
-        milliseconds: duration.inMilliseconds.clamp(800, 12 * 60 * 1000),
-      ),
+      duration: duration,
       voiceId: 'Kore',
       modelId: 'gemini-3.1-flash-tts-preview',
     );
@@ -1038,7 +1068,9 @@ class _VideoEngine {
       '1',
       ff(outFile.path),
     ]);
-    if (result.exitCode != 0 || !outFile.existsSync() || outFile.lengthSync() < 800) {
+    if (result.exitCode != 0 ||
+        !outFile.existsSync() ||
+        outFile.lengthSync() < 800) {
       stderr.writeln(result.stderr);
       throw StateError('Could not render slide ${index + 1}');
     }
@@ -1048,68 +1080,17 @@ class _VideoEngine {
     required String workDir,
     required List<({String path, double seconds})> slides,
     required String audioPath,
+    required Duration audioDuration,
     required String outputPath,
   }) async {
-    if (!File(audioPath).existsSync() || File(audioPath).lengthSync() < 400) {
-      throw StateError('Generated audio missing for FFmpeg mux');
-    }
-    final ffmpeg = _ffmpeg();
-    final listPath = '$workDir${Platform.pathSeparator}slides_concat.txt';
-    final sink = File(listPath).openWrite();
-    for (final s in slides) {
-      final abs = File(s.path).absolute.path.replaceAll(r'\', '/');
-      final escaped = abs.replaceAll("'", r"'\''");
-      sink.writeln("file '$escaped'");
-      sink.writeln('duration ${s.seconds.toStringAsFixed(3)}');
-    }
-    final last = File(slides.last.path).absolute.path.replaceAll(r'\', '/');
-    sink.writeln("file '${last.replaceAll("'", r"'\''")}'");
-    await sink.close();
-
-    String ff(String path) => File(path).absolute.path.replaceAll(r'\', '/');
-    final args = <String>[
-      '-y',
-      '-f',
-      'concat',
-      '-safe',
-      '0',
-      '-i',
-      ff(listPath),
-      '-i',
-      ff(audioPath),
-      '-vf',
-      'fps=30,format=yuv420p,tpad=stop_mode=clone:stop=-1',
-      '-c:v',
-      'libx264',
-      '-preset',
-      'veryfast',
-      '-crf',
-      '22',
-      '-map',
-      '0:v:0',
-      '-map',
-      '1:a:0',
-      '-c:a',
-      'aac',
-      '-b:a',
-      '128k',
-      '-shortest',
-      '-movflags',
-      '+faststart',
-      ff(outputPath),
-    ];
-    stdout.writeln('FFmpeg ${args.join(' ')}');
-    final proc = await Process.start(ffmpeg, args, workingDirectory: workDir);
-    final err = StringBuffer();
-    proc.stderr.transform(const SystemEncoding().decoder).listen(err.write);
-    final code = await proc.exitCode;
-    final out = File(outputPath);
-    if (code != 0 || !out.existsSync() || out.lengthSync() < 8000) {
-      throw StateError(
-        'FFmpeg failed (code $code, bytes=${out.existsSync() ? out.lengthSync() : 0}): '
-        '${err.toString().trim()}',
-      );
-    }
+    await muxClassroomVideo(
+      ffmpeg: _ffmpeg(),
+      workDir: workDir,
+      slides: slides,
+      audioPath: audioPath,
+      audioDuration: audioDuration,
+      outputPath: outputPath,
+    );
   }
 
   Future<bool> get ffmpegAvailable async {
@@ -1122,8 +1103,10 @@ class _VideoEngine {
   }
 
   String _ffmpeg() {
-    final local = File('${Directory.current.path}${Platform.pathSeparator}.tools'
-        '${Platform.pathSeparator}ffmpeg${Platform.pathSeparator}ffmpeg.exe');
+    final local = File(
+      '${Directory.current.path}${Platform.pathSeparator}.tools'
+      '${Platform.pathSeparator}ffmpeg${Platform.pathSeparator}ffmpeg.exe',
+    );
     if (local.existsSync()) return local.path;
     return 'ffmpeg';
   }
@@ -1190,44 +1173,12 @@ class _VideoEngine {
   }
 
   String _ffprobe() {
-    final local = File('${Directory.current.path}${Platform.pathSeparator}.tools'
-        '${Platform.pathSeparator}ffmpeg${Platform.pathSeparator}ffprobe.exe');
+    final local = File(
+      '${Directory.current.path}${Platform.pathSeparator}.tools'
+      '${Platform.pathSeparator}ffmpeg${Platform.pathSeparator}ffprobe.exe',
+    );
     if (local.existsSync()) return local.path;
     return 'ffprobe';
-  }
-
-  Future<({bool video, bool audio})> _probeTracks(String path) async {
-    final result = await Process.run(_ffprobe(), [
-      '-v',
-      'error',
-      '-show_entries',
-      'stream=codec_type',
-      '-of',
-      'json',
-      path,
-    ]);
-    if (result.exitCode != 0) {
-      stderr.writeln('ffprobe failed: ${result.stderr}');
-      return (video: false, audio: false);
-    }
-    try {
-      final map = jsonDecode('${result.stdout}') as Map<String, dynamic>;
-      final streams = map['streams'];
-      var video = false;
-      var audio = false;
-      if (streams is List) {
-        for (final s in streams) {
-          if (s is! Map) continue;
-          final type = '${s['codec_type'] ?? ''}';
-          if (type == 'video') video = true;
-          if (type == 'audio') audio = true;
-        }
-      }
-      return (video: video, audio: audio);
-    } catch (e) {
-      stderr.writeln('ffprobe parse failed: $e');
-      return (video: false, audio: false);
-    }
   }
 
   Future<bool> _objectExists(String path, String idToken) async {
@@ -1267,36 +1218,11 @@ class _VideoEngine {
       throw StateError('Could not download audio $path (${res.statusCode})');
     }
     final mime = (res.headers['content-type'] ?? 'audio/mpeg').split(';').first;
-    final seconds = await _probeDurationSeconds(path, res.bodyBytes);
     return _Audio(
       bytes: Uint8List.fromList(res.bodyBytes),
       mime: mime,
-      duration: Duration(milliseconds: (seconds * 1000).round().clamp(800, 600000)),
+      duration: Duration.zero,
     );
-  }
-
-  Future<double> _probeDurationSeconds(String name, Uint8List bytes) async {
-    final tmp = File(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}probe_$name'
-          .replaceAll('/', '_'),
-    );
-    await tmp.writeAsBytes(bytes, flush: true);
-    try {
-      final result = await Process.run(_ffprobe(), [
-        '-v',
-        'error',
-        '-show_entries',
-        'format=duration',
-        '-of',
-        'default=noprint_wrappers=1:nokey=1',
-        tmp.path,
-      ]);
-      return double.tryParse('${result.stdout}'.trim()) ?? 8;
-    } finally {
-      try {
-        await tmp.delete();
-      } catch (_) {}
-    }
   }
 
   Future<void> _uploadStorage({
@@ -1305,9 +1231,7 @@ class _VideoEngine {
     required String contentType,
     required String idToken,
   }) async {
-    final uri = Uri.parse(
-      '$_storageBase?name=${Uri.encodeComponent(path)}',
-    );
+    final uri = Uri.parse('$_storageBase?name=${Uri.encodeComponent(path)}');
     final res = await _http
         .post(
           uri,
@@ -1388,44 +1312,6 @@ String _wrap(String text, int width) {
   return lines.take(4).join('\n');
 }
 
-List<String> _chunkSpeech(String text, int maxChars) {
-  final cleaned = text.trim();
-  if (cleaned.isEmpty) return const [];
-  if (cleaned.length <= maxChars) return [cleaned];
-  final sentences = cleaned
-      .split(RegExp(r'(?<=[।.?!…])\s+'))
-      .map((s) => s.trim())
-      .where((s) => s.isNotEmpty)
-      .toList();
-  if (sentences.isEmpty) {
-    final out = <String>[];
-    for (var i = 0; i < cleaned.length; i += maxChars) {
-      final end =
-          i + maxChars > cleaned.length ? cleaned.length : i + maxChars;
-      out.add(cleaned.substring(i, end));
-    }
-    return out;
-  }
-  final chunks = <String>[];
-  final buf = StringBuffer();
-  for (final s in sentences) {
-    final next = buf.isEmpty ? s : '${buf.toString()} $s';
-    if (next.length > maxChars && buf.isNotEmpty) {
-      chunks.add(buf.toString().trim());
-      buf
-        ..clear()
-        ..write(s);
-    } else {
-      buf
-        ..clear()
-        ..write(next);
-    }
-  }
-  final last = buf.toString().trim();
-  if (last.isNotEmpty) chunks.add(last);
-  return chunks;
-}
-
 Future<Map<String, dynamic>> _loadDefines() async {
   for (final file in _definesCandidateFiles()) {
     if (!file.existsSync()) continue;
@@ -1438,8 +1324,12 @@ Future<Map<String, dynamic>> _loadDefines() async {
 
 Iterable<File> _definesCandidateFiles() sync* {
   yield File('dart_defines.json');
-  yield File('${Directory.current.path}${Platform.pathSeparator}dart_defines.json');
+  yield File(
+    '${Directory.current.path}${Platform.pathSeparator}dart_defines.json',
+  );
   final scriptDir = File.fromUri(Platform.script).parent;
   yield File('${scriptDir.path}${Platform.pathSeparator}dart_defines.json');
-  yield File('${scriptDir.parent.path}${Platform.pathSeparator}dart_defines.json');
+  yield File(
+    '${scriptDir.parent.path}${Platform.pathSeparator}dart_defines.json',
+  );
 }

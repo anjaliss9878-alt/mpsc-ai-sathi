@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -41,12 +40,9 @@ class RagProcessingService {
     CurrentAffairsRepository? currentAffairs,
     StorageService? storage,
     FirebaseFirestore? firestore,
-    RagChunker chunker = ragChunker,
-    Future<List<RagPdfPageImage>> Function(
-      Uint8List bytes, {
-      required Set<int> pageNumbers,
-    })? rasterizePdfPages,
-    Duration extractTimeout = kRagExtractTimeout,
+    this._chunker = ragChunker,
+    this._rasterizePdfPages,
+    this._extractTimeout = kRagExtractTimeout,
   })  : _sources = sources ?? ragSourceRepository,
         _chunks = chunks ?? ragChunkRepository,
         _backend = backend ?? ragBackendClient,
@@ -54,10 +50,7 @@ class RagProcessingService {
         _pyqs = pyqs ?? pyqRepository,
         _currentAffairs = currentAffairs ?? currentAffairsRepository,
         _storage = storage ?? storageService,
-        _firestore = firestore ?? FirebaseFirestore.instance,
-        _chunker = chunker,
-        _rasterizePdfPages = rasterizePdfPages,
-        _extractTimeout = extractTimeout;
+        _firestore = firestore ?? FirebaseFirestore.instance;
 
   final RagSourceRepository _sources;
   final RagChunkRepository _chunks;

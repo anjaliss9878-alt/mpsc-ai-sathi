@@ -29,6 +29,9 @@ class FreeTtsEngine {
   bool _ready = false;
   String? _preferredVoiceName;
   Timer? _progressTimer;
+  Timer? _watchdog;
+  int _generation = 0;
+  double _lastSpeed = 0.9;
   bool _disposed = false;
 
   /// Optional 0.0–1.0 progress callback (estimated for free TTS).
@@ -37,7 +40,7 @@ class FreeTtsEngine {
   Future<void> _ensureReady() async {
     if (_ready || _disposed) return;
     try {
-      await _tts.awaitSpeakCompletion(true);
+      await _tts.awaitSpeakCompletion(false);
       // Prefer a natural female voice when the engine exposes a catalog.
       try {
         final raw = await _tts.getVoices;
@@ -115,15 +118,20 @@ class FreeTtsEngine {
     final isMarathi = RegExp(r'[\u0900-\u097F]').hasMatch(text);
     try {
       await _tts.setLanguage(isMarathi ? 'mr-IN' : 'en-IN');
-    } catch (_) {
+    } catch (e) {
+      debugPrint('FreeTtsEngine language selection failed: $e');
       try {
         await _tts.setLanguage(isMarathi ? 'hi-IN' : 'en-US');
-      } catch (_) {}
+      } catch (fallbackError) {
+        debugPrint('FreeTtsEngine fallback language failed: $fallbackError');
+      }
     }
     if (_preferredVoiceName != null) {
       try {
         await _tts.setVoice({'name': _preferredVoiceName!});
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('FreeTtsEngine voice selection failed: $e');
+      }
     }
   }
 
@@ -143,40 +151,62 @@ class FreeTtsEngine {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
 
+    final generation = _generation + 1;
     await stop();
-    if (_disposed) return;
-
-    await _ensureReady();
-    _lastText = trimmed;
-    _done = Completer<void>();
+    if (_disposed || generation != _generation) return;
 
     try {
-      await _applyLanguage(trimmed);
-      await _tts.setSpeechRate(_mapRate(speed));
-      await _tts.setPitch(1.0);
-      await _tts.setVolume(muted ? 0.0 : 1.0);
+      await _ensureReady().timeout(const Duration(seconds: 5));
+    } on TimeoutException {
+      debugPrint('FreeTtsEngine initialization timed out; attempting speech.');
+    }
+    if (_disposed || generation != _generation) return;
+    _lastText = trimmed;
+    _lastSpeed = speed;
+    _done = Completer<void>();
+    final pending = _done!;
+
+    try {
+      await (() async {
+        await _applyLanguage(trimmed);
+        await _tts.setSpeechRate(_mapRate(speed));
+        await _tts.setPitch(1.0);
+        await _tts.setVolume(muted ? 0.0 : 1.0);
+      })().timeout(const Duration(seconds: 5));
     } catch (e) {
       debugPrint('FreeTtsEngine configure failed: $e');
     }
+    if (_disposed || generation != _generation) return;
 
     _startEstimatedProgress(trimmed, speed);
+    _startWatchdog(trimmed, speed);
 
     try {
-      final result = await _tts.speak(trimmed);
+      final result = await _tts.speak(trimmed).timeout(
+        const Duration(seconds: 5),
+      );
       // Some platforms return 1 on success; others return null / true.
-      if (result == 0 || result == false) {
+      if (generation == _generation && (result == 0 || result == false)) {
         debugPrint('FreeTtsEngine speak returned failure: $result');
         _completeSpeak();
       }
     } catch (e) {
       debugPrint('FreeTtsEngine speak failed: $e');
-      _completeSpeak();
+      if (generation == _generation) await stop();
     }
 
-    final pending = _done;
-    if (pending != null) {
-      await pending.future;
-    }
+    await pending.future;
+  }
+
+  void _startWatchdog(String text, double speed) {
+    _watchdog?.cancel();
+    final seconds = (text.length / (14 * speed.clamp(0.5, 1.5)) * 1.6)
+        .ceil()
+        .clamp(8, 60);
+    _watchdog = Timer(Duration(seconds: seconds), () {
+      debugPrint('FreeTtsEngine timed out waiting for speech completion.');
+      unawaited(stop());
+    });
   }
 
   void _startEstimatedProgress(String text, double speed) {
@@ -202,6 +232,8 @@ class FreeTtsEngine {
   void _completeSpeak() {
     _progressTimer?.cancel();
     _progressTimer = null;
+    _watchdog?.cancel();
+    _watchdog = null;
     onProgress?.call(1);
     final pending = _done;
     if (pending != null && !pending.isCompleted) {
@@ -218,12 +250,15 @@ class FreeTtsEngine {
       debugPrint('FreeTtsEngine pause failed: $e');
     }
     _progressTimer?.cancel();
+    _watchdog?.cancel();
   }
 
   Future<void> resume() async {
     if (_disposed) return;
     final text = _lastText;
     if (text == null) return;
+    _startWatchdog(text, _lastSpeed);
+    _startEstimatedProgress(text, _lastSpeed);
     try {
       // Native pause/continue where supported; elsewhere restarts utterance.
       final result = await _tts.speak(text);
@@ -237,10 +272,13 @@ class FreeTtsEngine {
 
   Future<void> stop() async {
     if (_disposed) return;
-    try {
-      await _tts.stop();
-    } catch (_) {}
+    _generation++;
     _completeSpeak();
+    try {
+      await _tts.stop().timeout(const Duration(seconds: 2));
+    } catch (e) {
+      debugPrint('FreeTtsEngine stop failed: $e');
+    }
   }
 
   Future<void> setVolume(double volume) async {
@@ -260,10 +298,13 @@ class FreeTtsEngine {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _generation++;
     _progressTimer?.cancel();
-    try {
-      await _tts.stop();
-    } catch (_) {}
     _completeSpeak();
+    try {
+      await _tts.stop().timeout(const Duration(seconds: 2));
+    } catch (e) {
+      debugPrint('FreeTtsEngine dispose stop failed: $e');
+    }
   }
 }

@@ -33,17 +33,15 @@ enum _AudioBackend { none, googleCloud, gemini, free, continuous }
 /// the lesson — [speakAndWait] swallows voice errors after logging.
 ///
 /// Session model: [stop] bumps [speakGeneration] so in-flight [speakAndWait]
-/// exits. [speakAndWait] itself also claims a generation after halting any
-/// prior clip — [stop] must not be double-applied inside [speakAndWait] or
-/// the new session token is invalidated immediately.
+/// exits, including when playback teardown is still pending.
 class LessonAudioPlayer {
   LessonAudioPlayer({
     GoogleCloudTtsService? tts,
     FreeTtsEngine? freeTts,
     GeminiTtsSynthesizer? geminiTts,
-  })  : _tts = tts ?? googleCloudTtsService,
-        _freeTts = freeTts ?? FreeTtsEngine(),
-        _geminiTts = geminiTts ?? GeminiTtsSynthesizer() {
+  }) : _tts = tts ?? googleCloudTtsService,
+       _freeTts = freeTts ?? FreeTtsEngine(),
+       _geminiTts = geminiTts ?? GeminiTtsSynthesizer() {
     _web.onEnded = () {
       if (_disposed) return;
       debugPrint('[TTS] playbackEnded=true');
@@ -136,7 +134,8 @@ class LessonAudioPlayer {
   bool get pauseRequested => _paused;
   Duration get position =>
       kIsWeb && _continuousReady ? _web.position : _player.position;
-  Duration get duration => kIsWeb && _continuousReady && _web.duration > Duration.zero
+  Duration get duration =>
+      kIsWeb && _continuousReady && _web.duration > Duration.zero
       ? _web.duration
       : _duration;
 
@@ -157,13 +156,16 @@ class LessonAudioPlayer {
     if (_disposed) return;
     _speed = speed.clamp(0.5, 1.5);
     try {
-      if (_activeBackend == _AudioBackend.free) {
+      if (kIsWeb && _continuousReady && _activeBackend != _AudioBackend.free) {
+        _web.setPlaybackRate(_speed);
+      } else if (_activeBackend == _AudioBackend.free) {
         await _freeTts.setSpeed(_speed);
       } else if (_activeBackend == _AudioBackend.googleCloud) {
         // Cloud clips are synthesized at [_synthesizedRate]; time-stretch the
         // already-decoded buffer so Speed changes apply immediately.
-        final base =
-            _synthesizedRate <= 0 ? 1.0 : _synthesizedRate.clamp(0.5, 1.5);
+        final base = _synthesizedRate <= 0
+            ? 1.0
+            : _synthesizedRate.clamp(0.5, 1.5);
         await _player.setSpeed((_speed / base).clamp(0.5, 2.0));
       } else {
         await _player.setSpeed(_speed);
@@ -175,7 +177,9 @@ class LessonAudioPlayer {
     if (_disposed) return;
     _muted = muted;
     try {
-      if (_activeBackend == _AudioBackend.free) {
+      if (kIsWeb && _continuousReady && _activeBackend != _AudioBackend.free) {
+        _web.setMuted(_muted);
+      } else if (_activeBackend == _AudioBackend.free) {
         await _freeTts.setVolume(muted ? 0 : 1);
         return;
       }
@@ -192,6 +196,14 @@ class LessonAudioPlayer {
   Future<void> seekFraction(double fraction) async {
     if (_disposed) return;
     if (_activeBackend == _AudioBackend.free) return;
+    if (kIsWeb && _continuousReady) {
+      final clamped = fraction.clamp(0.0, 1.0);
+      _web.seek(
+        Duration(milliseconds: (_duration.inMilliseconds * clamped).round()),
+      );
+      if (!_progressController.isClosed) _progressController.add(clamped);
+      return;
+    }
     final total = _duration;
     if (total <= Duration.zero) {
       final d = _player.duration;
@@ -199,8 +211,8 @@ class LessonAudioPlayer {
       _duration = d;
     }
     final target = Duration(
-      milliseconds:
-          (_duration.inMilliseconds * fraction.clamp(0.0, 1.0)).round(),
+      milliseconds: (_duration.inMilliseconds * fraction.clamp(0.0, 1.0))
+          .round(),
     );
     try {
       await _player.seek(target);
@@ -215,6 +227,20 @@ class LessonAudioPlayer {
   Future<void> skipBy(Duration delta) async {
     if (_disposed) return;
     if (_activeBackend == _AudioBackend.free) return;
+    if (kIsWeb && _continuousReady) {
+      final total = _duration > Duration.zero ? _duration : _web.duration;
+      if (total <= Duration.zero) return;
+      var target = position + delta;
+      if (target < Duration.zero) target = Duration.zero;
+      if (target > total) target = total;
+      _web.seek(target);
+      if (!_progressController.isClosed) {
+        _progressController.add(
+          (target.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0),
+        );
+      }
+      return;
+    }
     var total = _duration;
     if (total <= Duration.zero) {
       total = _player.duration ?? Duration.zero;
@@ -226,7 +252,9 @@ class LessonAudioPlayer {
     if (next > total) next = total;
     try {
       await _player.seek(next);
-      _progressController.add((next.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0));
+      _progressController.add(
+        (next.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0),
+      );
     } catch (_) {}
   }
 
@@ -240,10 +268,21 @@ class LessonAudioPlayer {
     var next = position;
     if (next < Duration.zero) next = Duration.zero;
     if (total > Duration.zero && next > total) next = total;
+    if (kIsWeb && _continuousReady) {
+      _web.seek(next);
+      if (total > Duration.zero && !_progressController.isClosed) {
+        _progressController.add(
+          (next.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0),
+        );
+      }
+      return;
+    }
     try {
       await _player.seek(next);
       if (total > Duration.zero && !_progressController.isClosed) {
-        _progressController.add((next.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0));
+        _progressController.add(
+          (next.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0),
+        );
       }
     } catch (_) {}
   }
@@ -271,8 +310,9 @@ class LessonAudioPlayer {
     _activeBackend = _AudioBackend.continuous;
 
     AudioSource source;
-    final playMime =
-        GeminiTtsSynthesizer.isWavContainer(bytes) ? 'audio/wav' : mimeType;
+    final playMime = GeminiTtsSynthesizer.isWavContainer(bytes)
+        ? 'audio/wav'
+        : mimeType;
     if (kIsWeb) {
       _blobUrl = createAudioBlobUrl(bytes, playMime);
       if (_blobUrl != null && _blobUrl!.isNotEmpty) {
@@ -288,13 +328,9 @@ class LessonAudioPlayer {
         }
         return _duration;
       }
-      source = AudioSource.uri(
-        Uri.dataFromBytes(bytes, mimeType: playMime),
-      );
+      source = AudioSource.uri(Uri.dataFromBytes(bytes, mimeType: playMime));
     } else {
-      source = AudioSource.uri(
-        Uri.dataFromBytes(bytes, mimeType: playMime),
-      );
+      source = AudioSource.uri(Uri.dataFromBytes(bytes, mimeType: playMime));
     }
     await _player.setAudioSource(source);
     try {
@@ -360,11 +396,17 @@ class LessonAudioPlayer {
         debugPrint('[TTS] playbackStarted=true');
       }
       _setState(LessonAudioState.playing);
+      final startupDeadline = DateTime.now().add(const Duration(seconds: 8));
       while (gen == _speakGeneration && !_disposed && !_paused) {
         if (_state == LessonAudioState.error) {
           return ContinuousPlayResult.error;
         }
         if (_segmentDone?.isCompleted ?? false) break;
+        if (!_web.hasStarted && DateTime.now().isAfter(startupDeadline)) {
+          debugPrint('[TTS] web audio startup timed out');
+          _setState(LessonAudioState.error);
+          return ContinuousPlayResult.error;
+        }
         await Future<void>.delayed(const Duration(milliseconds: 80));
       }
       if (_disposed) return ContinuousPlayResult.cancelled;
@@ -443,7 +485,8 @@ class LessonAudioPlayer {
   }
 
   Future<void> _waitUntilCompleteOrCancelled(int gen) async {
-    var sawPlayback = _player.processingState == ProcessingState.ready ||
+    var sawPlayback =
+        _player.processingState == ProcessingState.ready ||
         _player.processingState == ProcessingState.buffering ||
         _player.processingState == ProcessingState.loading;
     while (gen == _speakGeneration && !_disposed) {
@@ -509,18 +552,19 @@ class LessonAudioPlayer {
 
   /// Speak [text] until finished. Never throws — voice errors are logged and
   /// the lesson continues (optionally via free TTS fallback).
-  Future<void> speakAndWait(String text) async {
+  Future<void> speakAndWait(
+    String text, {
+    bool deviceSpeechOnly = false,
+  }) async {
     if (_disposed) return;
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
 
-    // Cancel any prior clip first — without consuming this session's token.
-    // (Calling [stop] here would bump generation twice and orphan this speak.)
+    // Claim the session before teardown so Stop can cancel it while awaiting.
+    final gen = ++_speakGeneration;
     _paused = false;
     await _haltPlayback(emitIdle: false);
-    if (_disposed) return;
-
-    final gen = ++_speakGeneration;
+    if (_disposed || gen != _speakGeneration) return;
 
     _currentText = trimmed;
     _lastError = null;
@@ -530,11 +574,13 @@ class LessonAudioPlayer {
     _progressController.add(0);
 
     try {
-      if (_geminiTts.isConfigured && !_geminiTtsDisabledForSession) {
+      if (!deviceSpeechOnly &&
+          _geminiTts.isConfigured &&
+          !_geminiTtsDisabledForSession) {
         final used = await _tryGemini(trimmed, gen);
         if (used || gen != _speakGeneration || _disposed) return;
       }
-      if (cloudTtsAttemptEnabled) {
+      if (!deviceSpeechOnly && cloudTtsAttemptEnabled) {
         final used = await _tryGoogleCloud(trimmed, gen);
         if (used || gen != _speakGeneration || _disposed) return;
       }
@@ -567,7 +613,8 @@ class LessonAudioPlayer {
           _setState(LessonAudioState.idle);
         }
         // If paused, leave paused so Resume can continue the classroom loop.
-        if (!_progressController.isClosed && _state != LessonAudioState.paused) {
+        if (!_progressController.isClosed &&
+            _state != LessonAudioState.paused) {
           _progressController.add(0);
         }
       }
@@ -588,11 +635,7 @@ class LessonAudioPlayer {
         final wav = await _geminiTts.synthesizeMarathiFacultyWithRetry(chunk);
         if (gen != _speakGeneration || _disposed) return true;
         if (wav.length < 256) return false;
-        await _playClipBytes(
-          wav,
-          gen: gen,
-          mimeType: 'audio/wav',
-        );
+        await _playClipBytes(wav, gen: gen, mimeType: 'audio/wav');
         if (gen != _speakGeneration || _disposed) return true;
       }
       return true;
@@ -665,11 +708,7 @@ class LessonAudioPlayer {
       await _waitWhilePaused(gen);
       if (gen != _speakGeneration || _disposed) return;
       _setState(LessonAudioState.playing);
-      await _freeTts.speakAndWait(
-        trimmed,
-        speed: _speed,
-        muted: _muted,
-      );
+      await _freeTts.speakAndWait(trimmed, speed: _speed, muted: _muted);
     } catch (e) {
       debugPrint('Free TTS failed (continuing lesson): $e');
       _lastError = 'Free TTS failed: $e';
@@ -692,17 +731,13 @@ class LessonAudioPlayer {
         await _player.setFilePath(filePath);
       } else {
         await _player.setAudioSource(
-          AudioSource.uri(
-            Uri.dataFromBytes(bytes, mimeType: mimeType),
-          ),
+          AudioSource.uri(Uri.dataFromBytes(bytes, mimeType: mimeType)),
         );
       }
     } catch (_) {
       if (_disposed || gen != _speakGeneration) return;
       await _player.setAudioSource(
-        AudioSource.uri(
-          Uri.dataFromBytes(bytes, mimeType: mimeType),
-        ),
+        AudioSource.uri(Uri.dataFromBytes(bytes, mimeType: mimeType)),
       );
     }
 
@@ -790,14 +825,14 @@ class LessonAudioPlayer {
         _state == LessonAudioState.loading ||
         _state == LessonAudioState.buffering) {
       try {
-      if (_activeBackend == _AudioBackend.free) {
-        await _freeTts.pause();
-      } else if (kIsWeb && _continuousReady) {
-        _web.pause();
-        _playingWeb = false;
-      } else if (_activeBackend != _AudioBackend.none) {
-        await _player.pause();
-      }
+        if (_activeBackend == _AudioBackend.free) {
+          await _freeTts.pause();
+        } else if (kIsWeb && _continuousReady) {
+          _web.pause();
+          _playingWeb = false;
+        } else if (_activeBackend != _AudioBackend.none) {
+          await _player.pause();
+        }
       } catch (e) {
         debugPrint('LessonAudioPlayer pause failed: $e');
       }
@@ -871,8 +906,10 @@ class LessonAudioPlayer {
       _playingWeb = false;
     } catch (_) {}
     try {
-      await _player.stop();
-    } catch (_) {}
+      await _player.stop().timeout(const Duration(seconds: 3));
+    } catch (e) {
+      debugPrint('LessonAudioPlayer stop failed: $e');
+    }
     final pending = _segmentDone;
     if (pending != null && !pending.isCompleted) {
       pending.complete();

@@ -135,7 +135,7 @@ class _AdminSubjectFormScreenState extends State<AdminSubjectFormScreen> {
       onSave: _save,
       children: [
         DropdownButtonFormField<String>(
-          value: _exams.any((e) => e.id == _examId) ? _examId : kDefaultExamId,
+          initialValue: _exams.any((e) => e.id == _examId) ? _examId : kDefaultExamId,
           decoration: const InputDecoration(labelText: 'Exam'),
           items: [
             for (final exam in _exams.isEmpty

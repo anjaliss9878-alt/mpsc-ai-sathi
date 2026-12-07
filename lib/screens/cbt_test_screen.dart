@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/test_item.dart';
 import 'package:mpsc_combine_ai/models/test_result.dart';
 import 'package:mpsc_combine_ai/screens/result_screen.dart';
+import 'package:mpsc_combine_ai/services/test_attempt_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/test_result_repository.dart';
+import 'package:mpsc_combine_ai/utils/mcq_option_shuffle.dart';
 
 /// Full-screen timed CBT/mock test attempt.
 ///
@@ -11,28 +14,88 @@ import 'package:mpsc_combine_ai/services/test_result_repository.dart';
 /// from Firestore by [MockTestsScreen]) instead of being hardcoded, so any
 /// test added/edited from the Admin Panel is immediately attemptable here.
 class CbtTestScreen extends StatefulWidget {
-  const CbtTestScreen({super.key, required this.test});
+  const CbtTestScreen({
+    super.key,
+    required this.test,
+    this.attemptProgressRepository,
+    this.testResultRepository,
+    this.shuffleOptions = false,
+  });
 
   final TestItem test;
+  final TestAttemptProgressRepository? attemptProgressRepository;
+  final TestResultRepository? testResultRepository;
+  final bool shuffleOptions;
 
   @override
   State<CbtTestScreen> createState() => _CbtTestScreenState();
 }
 
-class _CbtTestScreenState extends State<CbtTestScreen> {
+class _CbtTestScreenState extends State<CbtTestScreen>
+    with WidgetsBindingObserver {
   int currentQuestion = 0;
   late int remainingSeconds = widget.test.durationSeconds;
   Timer? timer;
+  late final TestAttemptProgressRepository _attemptProgressRepository =
+      widget.attemptProgressRepository ?? TestAttemptProgressRepository();
+  bool _attemptReady = false;
+  String? _attemptError;
+  int _secondsSinceSave = 0;
 
-  late final List<int?> selectedAnswers =
-      List.filled(widget.test.questions.length, null);
+  late final List<int?> selectedAnswers = List.filled(
+    widget.test.questions.length,
+    null,
+  );
 
   List<TestQuestion> get questions => widget.test.questions;
+
+  late final List<List<int>> _optionOrders = [
+    for (final question in questions)
+      if (widget.shuffleOptions ||
+          (widget.test.examId == kGroupCPrelimsExamId &&
+              widget.test.courseTestType == 'mcq_bank'))
+        shuffledMcqOptionIndices(
+          question.options,
+          seed: 'student-view-v1:${question.question}',
+        )
+      else
+        List<int>.generate(question.options.length, (index) => index),
+  ];
 
   @override
   void initState() {
     super.initState();
-    startTimer();
+    WidgetsBinding.instance.addObserver(this);
+    _restoreAttempt();
+  }
+
+  Future<void> _restoreAttempt() async {
+    try {
+      final saved = await _attemptProgressRepository.load(widget.test.id);
+      if (saved != null && saved.answers.length == selectedAnswers.length) {
+        for (var index = 0; index < selectedAnswers.length; index++) {
+          final answer = saved.answers[index];
+          if (answer != null &&
+              answer >= 0 &&
+              answer < questions[index].options.length) {
+            selectedAnswers[index] = answer;
+          }
+        }
+        currentQuestion = saved.currentQuestion
+            .clamp(0, (questions.length - 1).clamp(0, questions.length))
+            .toInt();
+        remainingSeconds = saved.remainingSeconds
+            .clamp(1, widget.test.durationSeconds)
+            .toInt();
+      }
+    } catch (error) {
+      _attemptError = 'Could not restore saved attempt: $error';
+    } finally {
+      if (mounted) {
+        setState(() => _attemptReady = true);
+        if (questions.isNotEmpty) startTimer();
+      }
+    }
   }
 
   void startTimer() {
@@ -40,7 +103,9 @@ class _CbtTestScreenState extends State<CbtTestScreen> {
       if (remainingSeconds > 0) {
         setState(() {
           remainingSeconds--;
+          _secondsSinceSave++;
         });
+        if (_secondsSinceSave >= 10) _saveProgress();
       } else {
         timer.cancel();
         submitTest();
@@ -59,6 +124,7 @@ class _CbtTestScreenState extends State<CbtTestScreen> {
       setState(() {
         currentQuestion++;
       });
+      _saveProgress();
     }
   }
 
@@ -67,22 +133,54 @@ class _CbtTestScreenState extends State<CbtTestScreen> {
       setState(() {
         currentQuestion--;
       });
+      _saveProgress();
     }
   }
 
-  void submitTest() {
+  Future<void> _saveProgress() async {
+    _secondsSinceSave = 0;
+    try {
+      await _attemptProgressRepository.save(
+        testId: widget.test.id,
+        answers: selectedAnswers,
+        currentQuestion: currentQuestion,
+        remainingSeconds: remainingSeconds,
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _attemptError = 'Could not save attempt progress: $error',
+        );
+      }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _saveProgress();
+    }
+  }
+
+  Future<void> submitTest() async {
     timer?.cancel();
 
     final timeTakenSeconds = widget.test.durationSeconds - remainingSeconds;
 
     final questionResults = List.generate(questions.length, (i) {
       final q = questions[i];
+      final order = _optionOrders[i];
+      final selected = selectedAnswers[i];
       return QuestionResult(
         question: q.question,
-        options: q.options,
-        correctIndex: q.correctIndex,
-        selectedIndex: selectedAnswers[i],
+        options: [for (final index in order) q.options[index]],
+        correctIndex: order.indexOf(q.correctIndex),
+        selectedIndex: selected == null ? null : order.indexOf(selected),
         explanation: q.explanation,
+        subjectId: q.subjectId,
+        subjectTitle: q.subjectTitle,
+        chapterId: q.chapterId,
       );
     });
 
@@ -109,24 +207,51 @@ class _CbtTestScreenState extends State<CbtTestScreen> {
       questionResults: questionResults,
     );
 
-    TestResultRepository.instance.saveResult(result, testId: widget.test.id);
+    await (widget.testResultRepository ?? TestResultRepository.instance).saveResult(
+      result,
+      testId: widget.test.id,
+      subjectId: widget.test.subjectId,
+      chapterId: widget.test.chapterId,
+    );
+    try {
+      await _attemptProgressRepository.clear(widget.test.id);
+    } catch (error) {
+      _attemptError =
+          'Test completed, but saved attempt cleanup failed: $error';
+    }
 
     if (!mounted) return;
+    if (_attemptError != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_attemptError!)));
+    }
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
-        builder: (_) => ResultScreen(result: result, test: widget.test),
+        builder: (_) => ResultScreen(
+          result: result,
+          test: widget.test,
+          shuffleOptions: widget.shuffleOptions,
+        ),
       ),
     );
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!_attemptReady) {
+      return Scaffold(
+        appBar: AppBar(title: Text(widget.test.title)),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
     if (questions.isEmpty) {
       return Scaffold(
         appBar: AppBar(title: Text(widget.test.title)),
@@ -158,6 +283,7 @@ class _CbtTestScreenState extends State<CbtTestScreen> {
           ),
         );
         if (shouldExit ?? false) {
+          await _saveProgress();
           if (context.mounted) Navigator.of(context).pop();
         }
       },
@@ -192,25 +318,34 @@ class _CbtTestScreenState extends State<CbtTestScreen> {
                 ),
               ),
               const SizedBox(height: 20),
-              Text(
-                question.question,
-                style: const TextStyle(fontSize: 20),
-              ),
+              Text(question.question, style: const TextStyle(fontSize: 20)),
+              if (_attemptError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _attemptError!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
               const SizedBox(height: 20),
               Expanded(
-                child: ListView(
-                  children: question.options.asMap().entries.map(
-                    (e) => RadioListTile<int>(
-                      title: Text(e.value),
-                      value: e.key,
-                      groupValue: selectedAnswers[currentQuestion],
-                      onChanged: (value) {
-                        setState(() {
-                          selectedAnswers[currentQuestion] = value;
-                        });
-                      },
-                    ),
-                  ).toList(),
+                child: RadioGroup<int>(
+                  groupValue: selectedAnswers[currentQuestion],
+                  onChanged: (value) {
+                    setState(() {
+                      selectedAnswers[currentQuestion] = value;
+                    });
+                    _saveProgress();
+                  },
+                  child: ListView(
+                    children: _optionOrders[currentQuestion]
+                        .map(
+                          (index) => RadioListTile<int>(
+                            title: Text(question.options[index]),
+                            value: index,
+                          ),
+                        )
+                        .toList(),
+                  ),
                 ),
               ),
               Row(

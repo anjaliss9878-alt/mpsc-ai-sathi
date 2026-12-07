@@ -76,9 +76,21 @@ class _AnalysisCard extends StatelessWidget {
                 isSelectedOpt: optIndex == questionResult.selectedIndex,
               );
             }),
+            const SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                'बरोबर उत्तर: (${questionResult.correctIndex + 1}) '
+                '${questionResult.options[questionResult.correctIndex]}',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.green,
+                ),
+              ),
+            ),
             if (questionResult.explanation != null &&
                 questionResult.explanation!.isNotEmpty) ...[
-              const SizedBox(height: 6),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
@@ -97,7 +109,7 @@ class _AnalysisCard extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        questionResult.explanation!,
+                        'स्पष्टीकरण: ${questionResult.explanation!}',
                         style: const TextStyle(
                           fontSize: 12.5,
                           color: AppColors.textSecondary,

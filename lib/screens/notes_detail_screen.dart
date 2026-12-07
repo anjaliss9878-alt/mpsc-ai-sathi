@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:mpsc_combine_ai/models/chapter_item.dart';
+import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/mcq_item.dart';
 import 'package:mpsc_combine_ai/models/note_item.dart';
 import 'package:mpsc_combine_ai/models/pyq_item.dart';
@@ -11,6 +12,7 @@ import 'package:mpsc_combine_ai/screens/mcq_set_screen.dart';
 import 'package:mpsc_combine_ai/screens/study_content/study_content_screen.dart';
 import 'package:mpsc_combine_ai/screens/pyq_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
+import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/link_launcher.dart';
 import 'package:mpsc_combine_ai/services/mcq_repository.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
@@ -18,6 +20,7 @@ import 'package:mpsc_combine_ai/services/pyq_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/teaching_slide_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 import 'package:mpsc_combine_ai/utils/student_media.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 import 'package:mpsc_combine_ai/widgets/lesson_video_player.dart';
@@ -44,11 +47,91 @@ class NotesDetailScreen extends StatefulWidget {
 }
 
 class _NotesDetailScreenState extends State<NotesDetailScreen> {
+  bool? _hasGroupCAccess;
+  bool _groupCAccessCheckStarted = false;
+
   @override
   void initState() {
     super.initState();
     _trackOpen();
+    if (isGroupCPrelimsSubjectId(widget.chapter.subjectId)) {
+      _loadGroupCAccess();
+    }
   }
+
+  Future<void> _loadGroupCAccess() async {
+    if (_groupCAccessCheckStarted) return;
+    _groupCAccessCheckStarted = true;
+    final uid = authService.currentUser?.uid;
+    if (uid == null) {
+      if (mounted) setState(() => _hasGroupCAccess = false);
+      return;
+    }
+    try {
+      final canAccess = await groupCContentAccess.canAccessPaidContent(uid);
+      if (mounted) setState(() => _hasGroupCAccess = canAccess);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _hasGroupCAccess = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'कोर्स प्रवेश तपासता आला नाही. कृपया पुन्हा प्रयत्न करा.\n'
+            '(Could not verify course enrollment: $e)',
+          ),
+        ),
+      );
+    }
+  }
+
+  Widget _groupCLockedView() => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.lock_outline_rounded, size: 40),
+              const SizedBox(height: 12),
+              const Text(
+                'हा Group C कोर्सचा सशुल्क भाग आहे.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'This paid item is available to enrolled students. '
+                'Please enroll to unlock it.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (dialogContext) => AlertDialog(
+                    title: const Text('Group C Course'),
+                    content: const Text(
+                      'कोर्समध्ये प्रवेश घेतल्यावर हा मजकूर उघडता येईल.\n'
+                      '(Enroll in the Group C course to unlock this item.)',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dialogContext),
+                        child: const Text('समजले / OK'),
+                      ),
+                    ],
+                  ),
+                ),
+                child: const Text('Enroll to unlock'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 
   Future<void> _trackOpen() async {
     final uid = authService.currentUser?.uid;
@@ -95,13 +178,17 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
         meta: {'subjectId': widget.chapter.subjectId},
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('बुकमार्क अपडेट झाले.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('बुकमार्क अपडेट झाले.')));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('बुकमार्क जतन करता आला नाही. कृपया पुन्हा प्रयत्न करा.')),
+        const SnackBar(
+          content: Text(
+            'बुकमार्क जतन करता आला नाही. कृपया पुन्हा प्रयत्न करा.',
+          ),
+        ),
       );
     }
   }
@@ -163,10 +250,23 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
 
           final notes = snapshot.data;
           final chapter = widget.chapter;
+          final isGroupCContent =
+              notes?.examId == kGroupCPrelimsExamId ||
+              isGroupCPrelimsSubjectId(chapter.subjectId);
+          if (isGroupCContent && notes?.isFreePreview != true) {
+            if (_hasGroupCAccess == null) {
+              _loadGroupCAccess();
+              return const LoadingState();
+            }
+            if (!_hasGroupCAccess!) return _groupCLockedView();
+          }
           final pdfs = <NoteAttachment>[
-            ...?notes?.attachments.where((a) => a.type == 'pdf' && a.url.trim().isNotEmpty),
+            ...?notes?.attachments.where(
+              (a) => a.type == 'pdf' && a.url.trim().isNotEmpty,
+            ),
             if ((notes?.pdfUrl ?? '').trim().isNotEmpty &&
-                !(notes?.attachments.any((a) => a.url == notes.pdfUrl) ?? false))
+                !(notes?.attachments.any((a) => a.url == notes.pdfUrl) ??
+                    false))
               NoteAttachment(
                 name: 'PDF Notes',
                 url: notes!.pdfUrl.trim(),
@@ -174,18 +274,31 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
               ),
             if (chapter.pdfUrl.isNotEmpty &&
                 chapter.pdfUrl != notes?.pdfUrl &&
-                !(notes?.attachments.any((a) => a.url == chapter.pdfUrl) ?? false))
-              NoteAttachment(name: 'PDF Notes', url: chapter.pdfUrl, type: 'pdf'),
+                !(notes?.attachments.any((a) => a.url == chapter.pdfUrl) ??
+                    false))
+              NoteAttachment(
+                name: 'PDF Notes',
+                url: chapter.pdfUrl,
+                type: 'pdf',
+              ),
           ];
           final primaryPdf = pdfs.isNotEmpty ? pdfs.first : null;
-          final extraPdfs = pdfs.length > 1 ? pdfs.skip(1).toList() : const <NoteAttachment>[];
+          final extraPdfs = pdfs.length > 1
+              ? pdfs.skip(1).toList()
+              : const <NoteAttachment>[];
           final images = [
-            ...?notes?.attachments.where((a) => a.type == 'image' && a.url.trim().isNotEmpty),
+            ...?notes?.attachments.where(
+              (a) => a.type == 'image' && a.url.trim().isNotEmpty,
+            ),
             ...?notes?.imageUrls
-                .where((u) =>
-                    u.trim().isNotEmpty &&
-                    !(notes.attachments.any((a) => a.url == u)))
-                .map((u) => NoteAttachment(name: 'Image', url: u, type: 'image')),
+                .where(
+                  (u) =>
+                      u.trim().isNotEmpty &&
+                      !(notes.attachments.any((a) => a.url == u)),
+                )
+                .map(
+                  (u) => NoteAttachment(name: 'Image', url: u, type: 'image'),
+                ),
           ];
           final videoFromNote = notes?.videoUrl.trim() ?? '';
           String videoUrl = videoFromNote;
@@ -197,12 +310,15 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
               }
             }
           }
-          final otherFiles = notes?.attachments
-                  .where((a) =>
-                      a.type != 'pdf' &&
-                      a.type != 'image' &&
-                      a.type != 'video' &&
-                      a.url.trim().isNotEmpty)
+          final otherFiles =
+              notes?.attachments
+                  .where(
+                    (a) =>
+                        a.type != 'pdf' &&
+                        a.type != 'image' &&
+                        a.type != 'video' &&
+                        a.url.trim().isNotEmpty,
+                  )
                   .toList() ??
               const [];
           final aiSummary = notes?.aiSummary.trim().isNotEmpty == true
@@ -222,14 +338,38 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                 subtitle: widget.subjectTitle,
                 updatedAt: updatedAt,
               ),
+              if (notes?.isFreePreview == true) ...[
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.green.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text(
+                      'FREE DEMO',
+                      style: TextStyle(
+                        color: Colors.green,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
               if (widget.chapter.description.trim().isNotEmpty) ...[
                 const SizedBox(height: 14),
                 Text(
                   widget.chapter.description,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: AppColors.textSecondary,
-                        height: 1.45,
-                      ),
+                    color: AppColors.textSecondary,
+                    height: 1.45,
+                  ),
                 ),
               ],
               if (notes == null &&
@@ -258,7 +398,8 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                       children: [
                         Text(
                           'AI सारांश',
-                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.textPrimary,
                               ),
@@ -280,13 +421,17 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                       children: [
                         Text(
                           'Revision Notes',
-                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.textPrimary,
                               ),
                         ),
                         const SizedBox(height: 10),
-                        Text(revisionExtra, style: const TextStyle(height: 1.45)),
+                        Text(
+                          revisionExtra,
+                          style: const TextStyle(height: 1.45),
+                        ),
                       ],
                     ),
                   ),
@@ -329,7 +474,8 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                 if (notes != null && notes.contentMarkdown.trim().isNotEmpty)
                   _MarkdownSection(markdown: notes.contentMarkdown),
                 if (notes != null && notes.importantPoints.isNotEmpty) ...[
-                  if (notes.contentMarkdown.trim().isNotEmpty) const SizedBox(height: 16),
+                  if (notes.contentMarkdown.trim().isNotEmpty)
+                    const SizedBox(height: 16),
                   _ContentSection(
                     title: 'महत्त्वाचे मुद्दे',
                     icon: Icons.star_rounded,
@@ -356,7 +502,8 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                         children: [
                           Text(
                             'Keywords',
-                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.textPrimary,
                                 ),
@@ -403,7 +550,9 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
               ),
               const SizedBox(height: 16),
               StreamBuilder<TeachingSlideDeckItem?>(
-                stream: teachingSlideRepository.watchForChapter(widget.chapter.id),
+                stream: teachingSlideRepository.watchForChapter(
+                  widget.chapter.id,
+                ),
                 builder: (context, slideSnapshot) {
                   final deck = slideSnapshot.data;
                   if (deck == null || deck.slides.isEmpty) {
@@ -411,7 +560,10 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                   }
                   return Card(
                     child: ListTile(
-                      leading: const Icon(Icons.slideshow_rounded, color: AppColors.orange),
+                      leading: const Icon(
+                        Icons.slideshow_rounded,
+                        color: AppColors.orange,
+                      ),
                       title: const Text(
                         'शिक्षण स्लाइड्स पहा (View Teaching Slides)',
                         style: TextStyle(fontWeight: FontWeight.w700),
@@ -451,9 +603,9 @@ class _MarkdownSection extends StatelessWidget {
             Text(
               'नोट्स',
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
             ),
             const SizedBox(height: 12),
             MarkdownBody(data: markdown, selectable: true),
@@ -481,9 +633,9 @@ class _ImagesSection extends StatelessWidget {
             Text(
               'Images',
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
             ),
             const SizedBox(height: 12),
             ...images.map(
@@ -500,7 +652,10 @@ class _ImagesSection extends StatelessWidget {
                         height: 180,
                       ),
                     ),
-                    if (friendlyAttachmentName(img.name, fallback: '').isNotEmpty) ...[
+                    if (friendlyAttachmentName(
+                      img.name,
+                      fallback: '',
+                    ).isNotEmpty) ...[
                       const SizedBox(height: 6),
                       Text(
                         friendlyAttachmentName(img.name, fallback: 'Image'),
@@ -659,14 +814,17 @@ class _OtherFilesSection extends StatelessWidget {
             Text(
               'इतर फाईल्स',
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
             ),
             ...files.map(
               (f) => ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.insert_drive_file_rounded, color: AppColors.navy),
+                leading: const Icon(
+                  Icons.insert_drive_file_rounded,
+                  color: AppColors.navy,
+                ),
                 title: Text(
                   friendlyAttachmentName(f.name, fallback: 'Document'),
                   maxLines: 1,
@@ -707,9 +865,9 @@ class _ChapterMcqsSectionState extends State<_ChapterMcqsSection> {
             Text(
               'MCQs (${widget.mcqs.length})',
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
             ),
             const SizedBox(height: 12),
             ...List.generate(widget.mcqs.length, (qi) {
@@ -723,38 +881,56 @@ class _ChapterMcqsSectionState extends State<_ChapterMcqsSection> {
                   children: [
                     Text(
                       '${qi + 1}. ${mcq.question}',
-                      style: const TextStyle(fontWeight: FontWeight.w600, height: 1.35),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        height: 1.35,
+                      ),
                     ),
                     const SizedBox(height: 8),
-                    ...List.generate(mcq.options.length, (oi) {
-                      final isCorrect = oi == mcq.correctIndex;
-                      final isSelected = selected == oi;
-                      Color? color;
-                      if (revealed && isCorrect) color = Colors.green;
-                      if (revealed && isSelected && !isCorrect) color = Colors.red;
-                      return RadioListTile<int>(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        value: oi,
-                        groupValue: selected,
-                        title: Text(
-                          mcq.options[oi],
-                          style: TextStyle(color: color, fontWeight: revealed && isCorrect ? FontWeight.w700 : null),
-                        ),
-                        onChanged: revealed
-                            ? null
-                            : (v) => setState(() {
-                                  _selected[qi] = v;
-                                  _revealed.add(qi);
-                                }),
-                      );
-                    }),
+                    RadioGroup<int>(
+                      groupValue: selected,
+                      onChanged: (v) {
+                        setState(() {
+                          _selected[qi] = v;
+                          _revealed.add(qi);
+                        });
+                      },
+                      child: Column(
+                        children: List.generate(mcq.options.length, (oi) {
+                          final isCorrect = oi == mcq.correctIndex;
+                          final isSelected = selected == oi;
+                          Color? color;
+                          if (revealed && isCorrect) color = Colors.green;
+                          if (revealed && isSelected && !isCorrect) {
+                            color = Colors.red;
+                          }
+                          return RadioListTile<int>(
+                            dense: true,
+                            enabled: !revealed,
+                            contentPadding: EdgeInsets.zero,
+                            value: oi,
+                            title: Text(
+                              mcq.options[oi],
+                              style: TextStyle(
+                                color: color,
+                                fontWeight: revealed && isCorrect
+                                    ? FontWeight.w700
+                                    : null,
+                              ),
+                            ),
+                          );
+                        }),
+                      ),
+                    ),
                     if (revealed && mcq.explanation.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
                           mcq.explanation,
-                          style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                          style: const TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
                   ],
@@ -811,9 +987,9 @@ class _RelatedMcqsSection extends StatelessWidget {
                 Text(
                   'MCQ सराव (${mcqs.length})',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
-                      ),
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 ...preview.map(
@@ -822,7 +998,11 @@ class _RelatedMcqsSection extends StatelessWidget {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.quiz_rounded, size: 18, color: AppColors.orange),
+                        const Icon(
+                          Icons.quiz_rounded,
+                          size: 18,
+                          color: AppColors.orange,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Column(
@@ -854,7 +1034,10 @@ class _RelatedMcqsSection extends StatelessWidget {
                 if (mcqs.length > preview.length)
                   Text(
                     '+ ${mcqs.length - preview.length} अधिक MCQ Practice मध्ये',
-                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12,
+                    ),
                   ),
                 const SizedBox(height: 8),
                 Align(
@@ -911,9 +1094,9 @@ class _ContentSection extends StatelessWidget {
                   child: Text(
                     title,
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                        ),
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                 ),
               ],
@@ -939,9 +1122,9 @@ class _ContentSection extends StatelessWidget {
                       child: Text(
                         point,
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: AppColors.textSecondary,
-                              height: 1.45,
-                            ),
+                          color: AppColors.textSecondary,
+                          height: 1.45,
+                        ),
                       ),
                     ),
                   ],
@@ -956,10 +1139,7 @@ class _ContentSection extends StatelessWidget {
 }
 
 class _ChapterAiActions extends StatelessWidget {
-  const _ChapterAiActions({
-    required this.chapter,
-    required this.subjectTitle,
-  });
+  const _ChapterAiActions({required this.chapter, required this.subjectTitle});
 
   final ChapterItem chapter;
   final String subjectTitle;
@@ -980,16 +1160,18 @@ class _ChapterAiActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final actions = <({IconData icon, String label, VoidCallback onTap})>[
-      (
-        icon: Icons.videocam_rounded,
-        label: 'AI Video',
-        onTap: () => _open(context, AiLessonStudioTab.video),
-      ),
-      (
-        icon: Icons.school_rounded,
-        label: 'AI Teacher',
-        onTap: () => _open(context, AiLessonStudioTab.askAi),
-      ),
+      if (enableAiVideoFeature) ...[
+        (
+          icon: Icons.videocam_rounded,
+          label: 'AI Video',
+          onTap: () => _open(context, AiLessonStudioTab.video),
+        ),
+        (
+          icon: Icons.school_rounded,
+          label: 'AI Teacher',
+          onTap: () => _open(context, AiLessonStudioTab.askAi),
+        ),
+      ],
       (
         icon: Icons.menu_book_rounded,
         label: 'Notes',
@@ -1007,16 +1189,18 @@ class _ChapterAiActions extends StatelessWidget {
           ),
         ),
       ),
-      (
-        icon: Icons.style_rounded,
-        label: 'Quick Revision',
-        onTap: () => _open(context, AiLessonStudioTab.revision),
-      ),
-      (
-        icon: Icons.quiz_rounded,
-        label: 'MCQ Practice',
-        onTap: () => _open(context, AiLessonStudioTab.mcqs),
-      ),
+      if (enableAiVideoFeature) ...[
+        (
+          icon: Icons.style_rounded,
+          label: 'Quick Revision',
+          onTap: () => _open(context, AiLessonStudioTab.revision),
+        ),
+        (
+          icon: Icons.quiz_rounded,
+          label: 'MCQ Practice',
+          onTap: () => _open(context, AiLessonStudioTab.mcqs),
+        ),
+      ],
     ];
     return StreamBuilder<List<PyqItem>>(
       stream: pyqRepository.watchForChapter(chapter.id),
@@ -1039,9 +1223,9 @@ class _ChapterAiActions extends StatelessWidget {
             Text(
               'AI शिक्षक',
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
-                  ),
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+              ),
             ),
             const SizedBox(height: 10),
             Wrap(
@@ -1053,7 +1237,9 @@ class _ChapterAiActions extends StatelessWidget {
                     avatar: Icon(a.icon, size: 18, color: AppColors.navy),
                     label: Text(a.label),
                     backgroundColor: Colors.white,
-                    side: BorderSide(color: AppColors.navy.withValues(alpha: 0.12)),
+                    side: BorderSide(
+                      color: AppColors.navy.withValues(alpha: 0.12),
+                    ),
                     onPressed: a.onTap,
                   ),
               ],

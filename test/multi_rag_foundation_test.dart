@@ -136,7 +136,7 @@ void main() {
     );
   });
 
-  Future<void> _index({
+  Future<void> index({
     required String id,
     required String title,
     required String text,
@@ -249,7 +249,7 @@ void main() {
   });
 
   test('indexed chunks keep Exam → Subject → Chapter → Topic metadata', () async {
-    await _index(
+    await index(
       id: 'note1',
       title: 'Article 14',
       text:
@@ -276,14 +276,14 @@ void main() {
   });
 
   test('domain filters search one corpus — no second collection', () async {
-    await _index(
+    await index(
       id: 'note1',
       title: 'Article 14 notes',
       text: 'Fundamental Rights equality before law Article 14.',
       contentType: kNotesPdfContentType,
       sourceType: RagSourceType.pdf,
     );
-    await _index(
+    await index(
       id: 'pyq1',
       title: 'FR PYQ 2019',
       text: 'Fundamental Rights previous year question on Article 14 equality.',
@@ -292,7 +292,7 @@ void main() {
       linkedCollection: 'pyqs',
       year: 2019,
     );
-    await _index(
+    await index(
       id: 'syl1',
       title: 'Polity syllabus FR',
       text: 'Syllabus topic Fundamental Rights Articles 12 to 35.',
@@ -300,7 +300,7 @@ void main() {
       sourceType: RagSourceType.chapter,
       linkedCollection: 'chapters',
     );
-    await _index(
+    await index(
       id: 'ca1',
       title: 'Maharashtra CA',
       text: 'Current affairs Maharashtra budget and irrigation scheme.',
@@ -309,7 +309,7 @@ void main() {
       linkedCollection: 'currentAffairs',
       topicId: 'mh',
     );
-    await _index(
+    await index(
       id: 'ai1',
       title: 'AI Teacher FR lesson',
       text: 'Classroom lesson on Fundamental Rights and Article 32.',
@@ -365,14 +365,14 @@ void main() {
   });
 
   test('multi-RAG retrieve routes, scores confidence, and cites sources', () async {
-    await _index(
+    await index(
       id: 'note1',
       title: 'Article 14 notes',
       text: 'Fundamental Rights equality before law Article 14.',
       contentType: kNotesPdfContentType,
       sourceType: RagSourceType.pdf,
     );
-    await _index(
+    await index(
       id: 'pyq1',
       title: 'FR PYQ',
       text: 'Fundamental Rights PYQ Article 14 previous year.',
@@ -381,7 +381,7 @@ void main() {
       linkedCollection: 'pyqs',
       year: 2018,
     );
-    await _index(
+    await index(
       id: 'syl1',
       title: 'FR syllabus',
       text: 'Syllabus covers Fundamental Rights Articles 12 to 35.',
@@ -389,7 +389,7 @@ void main() {
       sourceType: RagSourceType.chapter,
       linkedCollection: 'chapters',
     );
-    await _index(
+    await index(
       id: 'ca1',
       title: 'Maharashtra current affairs',
       text: 'Current affairs Maharashtra cabinet decision on water.',
@@ -398,7 +398,7 @@ void main() {
       linkedCollection: 'currentAffairs',
       topicId: 'mh',
     );
-    await _index(
+    await index(
       id: 'ai1',
       title: 'AI Teacher FR',
       text: 'AI Teacher classroom lesson Fundamental Rights Article 32.',
@@ -474,13 +474,13 @@ void main() {
   });
 
   test('existing all-published retrieval still excludes unpublished', () async {
-    await _index(
+    await index(
       id: 'pub',
       title: 'Visible FR',
       text: 'Fundamental Rights Article 14 equality.',
       contentType: kNotesPdfContentType,
     );
-    await _index(
+    await index(
       id: 'hid',
       title: 'Hidden FR',
       text: 'Fundamental Rights Article 14 equality.',

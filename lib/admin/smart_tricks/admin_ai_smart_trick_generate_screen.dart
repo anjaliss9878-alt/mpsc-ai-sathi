@@ -95,7 +95,7 @@ class _AdminAiSmartTrickGenerateScreenState
         ),
         const SizedBox(height: 14),
         DropdownButtonFormField<int>(
-          value: _count,
+          initialValue: _count,
           decoration: const InputDecoration(labelText: 'Number of smart tricks'),
           items: [
             for (final n in [1, 3, 5])

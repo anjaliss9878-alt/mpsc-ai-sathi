@@ -6,6 +6,7 @@ import 'package:mpsc_combine_ai/screens/ai_teacher_classroom/widgets/ai_lesson_p
 import 'package:mpsc_combine_ai/screens/ai_teacher_classroom/widgets/ai_teacher_lecture_page.dart';
 import 'package:mpsc_combine_ai/screens/ai_teacher_classroom/widgets/classroom_avatar.dart';
 import 'package:mpsc_combine_ai/screens/ai_teacher_classroom/widgets/lesson_ask_ai_panel.dart';
+import 'package:mpsc_combine_ai/screens/ai_teacher_classroom/widgets/lesson_transcript.dart';
 import 'package:mpsc_combine_ai/screens/ai_teacher_classroom/widgets/rendered_video_player.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/full_lesson_narration.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/generated_lesson.dart';
@@ -75,15 +76,41 @@ class _AiLessonStudioState extends State<AiLessonStudio>
     );
     _tabs.addListener(_onTab);
     _syncPlaybackOwner();
+    if (widget.audioFailed && !_hasMuxedVideo) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.audioFailed && !_hasMuxedVideo) {
+          _showAudioError();
+        }
+      });
+    }
   }
 
   @override
   void didUpdateWidget(covariant AiLessonStudio oldWidget) {
     super.didUpdateWidget(oldWidget);
     final wasMuxed = (oldWidget.videoPlaybackUrl ?? '').trim().isNotEmpty;
+    if (!oldWidget.audioFailed && widget.audioFailed && !_hasMuxedVideo) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.audioFailed && !_hasMuxedVideo) {
+          _showAudioError();
+        }
+      });
+    }
     if (_hasMuxedVideo != wasMuxed || oldWidget.audio != widget.audio) {
+      if (oldWidget.audio != widget.audio && _engine != null) {
+        _tearDownEngine();
+      }
       _syncPlaybackOwner();
     }
+  }
+
+  void _showAudioError() {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) {
+      debugPrint('[TTS] $kAudioUnavailable');
+      return;
+    }
+    messenger.showSnackBar(const SnackBar(content: Text(kAudioUnavailable)));
   }
 
   void _syncPlaybackOwner() {
@@ -153,7 +180,17 @@ class _AiLessonStudioState extends State<AiLessonStudio>
     if (_started || _hasMuxedVideo) return;
     _started = true;
     try {
-      await engine.attachContinuousAudio(audio);
+      if (audio.useDeviceSpeech) {
+        engine.attachDeviceSpeech(audio);
+      } else {
+        try {
+          await engine.attachContinuousAudio(audio);
+        } catch (e) {
+          debugPrint('[TTS] AI audio could not be loaded ($e); '
+              'falling back to device speech.');
+          engine.attachDeviceSpeech(audio);
+        }
+      }
       if (!mounted || _hasMuxedVideo) {
         engine.stop();
         return;
@@ -171,6 +208,7 @@ class _AiLessonStudioState extends State<AiLessonStudio>
       if (!mounted || !identical(_engine, engine)) return;
       _started = false;
       setState(() => _audioAttachFailed = true);
+      _showAudioError();
     }
   }
 
@@ -284,7 +322,6 @@ class _VideoTab extends StatelessWidget {
     if (waiting && engine == null && (videoPlaybackUrl ?? '').isEmpty) {
       return const DhadaProgress(message: 'Generating AI Teacher voice...');
     }
-
     final muxedUrl = (videoPlaybackUrl ?? '').trim();
     final Widget player;
     if (muxedUrl.isNotEmpty) {
@@ -349,34 +386,6 @@ class _VideoTab extends StatelessWidget {
 
     return Column(
       children: [
-        if (audioFailed || audioRetrying)
-          Material(
-            color: const Color(0xFFFFF4E5),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      audioRetrying
-                          ? 'AI Teacher चा आवाज पुन्हा तयार होत आहे...'
-                          : kAudioUnavailable,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        height: 1.4,
-                      ),
-                    ),
-                  ),
-                  if (!audioRetrying && onRetryAudio != null)
-                    FilledButton.icon(
-                      onPressed: onRetryAudio,
-                      icon: const Icon(Icons.refresh_rounded, size: 18),
-                      label: const Text('Retry Voice'),
-                    ),
-                ],
-              ),
-            ),
-          ),
         Expanded(
           child: ColoredBox(color: Colors.black, child: player),
         ),
@@ -384,10 +393,10 @@ class _VideoTab extends StatelessWidget {
           color: Colors.white,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Row(
+            child: Wrap(
               children: [
                 TextButton.icon(
-                  onPressed: () => _showTranscript(context, lesson),
+                  onPressed: () => showLessonTranscript(context, lesson),
                   icon: const Icon(Icons.closed_caption_rounded, size: 18),
                   label: const Text('Transcript'),
                 ),
@@ -410,6 +419,15 @@ class _VideoTab extends StatelessWidget {
                   icon: const Icon(Icons.download_rounded, size: 18),
                   label: const Text('Download'),
                 ),
+                if (muxedUrl.isEmpty &&
+                    audioFailed &&
+                    !audioRetrying &&
+                    onRetryAudio != null)
+                  TextButton.icon(
+                    onPressed: onRetryAudio,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Retry Voice'),
+                  ),
               ],
             ),
           ),
@@ -455,33 +473,6 @@ class _SlidePreview extends StatelessWidget {
       embedded: false,
     );
   }
-}
-
-void _showTranscript(BuildContext context, GeneratedLesson lesson) {
-  final lines = lesson.script.isNotEmpty
-      ? lesson.script
-      : lesson.slides.map((s) => s.narration).where((s) => s.trim().isNotEmpty);
-  showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (context) {
-      return ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-        children: [
-          const Text(
-            'व्याख्यान Transcript',
-            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
-          ),
-          const SizedBox(height: 12),
-          for (final line in lines)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Text(line, style: const TextStyle(height: 1.45)),
-            ),
-        ],
-      );
-    },
-  );
 }
 
 class _NotesTab extends StatelessWidget {

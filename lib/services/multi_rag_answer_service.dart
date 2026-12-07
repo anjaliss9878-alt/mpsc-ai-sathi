@@ -45,10 +45,9 @@ class MultiRagAnswerService {
   MultiRagAnswerService({
     MultiRagRetriever? retrieval,
     RagBackendClient? backend,
-    MultiRagContextBuilder contextBuilder = multiRagContextBuilder,
+    this._contextBuilder = multiRagContextBuilder,
   })  : _retrieval = retrieval ?? multiRagRetrievalService,
-        _backend = backend ?? ragBackendClient,
-        _contextBuilder = contextBuilder;
+        _backend = backend ?? ragBackendClient;
 
   final MultiRagRetriever _retrieval;
   final RagBackendClient _backend;

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
+import 'dart:developer';
 
 import 'package:http/http.dart' as http;
 import 'package:mpsc_combine_ai/utils/ai_generation_error.dart';
@@ -139,7 +140,7 @@ class GeminiRestClient {
       },
     });
 
-    print('[AI-CHAPTER] gemini_request_started model=$modelName');
+    log('[AI-CHAPTER] gemini_request_started model=$modelName');
     http.Response response;
     try {
       response = await _client
@@ -167,7 +168,7 @@ class GeminiRestClient {
 
     if (response.statusCode != 200) {
       final classified = _classifyHttp(response.statusCode, response.body);
-      print(
+      log(
         '[AI-CHAPTER] gemini_http status=${response.statusCode} '
         'model=$modelName reason=$classified',
       );
@@ -177,7 +178,7 @@ class GeminiRestClient {
         model: modelName,
       );
     }
-    print(
+    log(
       '[AI-CHAPTER] gemini_http status=${response.statusCode} model=$modelName',
     );
 
@@ -195,20 +196,20 @@ class GeminiRestClient {
         model: modelName,
       );
     }
-    print(
+    log(
       '[AI-CHAPTER] gemini_response_received model=$modelName chars=${text.trim().length}',
     );
 
     var jsonText = text.trim();
     final decodedMap = tryDecodeJsonObject(jsonText);
     if (decodedMap == null) {
-      print(
+      log(
         '[AI-CHAPTER] response_parsing failure '
         'finishReason=${firstCandidate?['finishReason']} chars=${jsonText.length}',
       );
       throw const GeminiApiException('response parsing error');
     }
-    print(
+    log(
       '[AI-CHAPTER] response_parsing success keys=${decodedMap.keys.join(',')}',
     );
     return decodedMap;
@@ -276,7 +277,7 @@ class GeminiRestClient {
       },
       'contents': contents,
     });
-    print('[AI-CHAPTER] gemini_request_started model=$modelName');
+    log('[AI-CHAPTER] gemini_request_started model=$modelName');
     http.Response response;
     try {
       response = await _client
@@ -303,7 +304,7 @@ class GeminiRestClient {
     }
     if (response.statusCode != 200) {
       final classified = _classifyHttp(response.statusCode, response.body);
-      print(
+      log(
         '[AI-CHAPTER] gemini_http status=${response.statusCode} '
         'model=$modelName reason=$classified',
       );
@@ -313,7 +314,7 @@ class GeminiRestClient {
         model: modelName,
       );
     }
-    print(
+    log(
       '[AI-CHAPTER] gemini_http status=${response.statusCode} model=$modelName',
     );
     final decoded = jsonDecode(response.body) as Map<String, dynamic>;

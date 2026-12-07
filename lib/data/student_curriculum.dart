@@ -35,7 +35,10 @@ List<ChapterItem> selectStudentCurriculumChapters(List<ChapterItem> all) {
 String chapterSyllabusAreaId(ChapterItem chapter) {
   for (final raw in chapter.tags) {
     final tag = raw.trim().toLowerCase();
-    if (tag.isEmpty || tag == 'chapter' || tag == 'topic' || tag == 'subtopic') {
+    if (tag.isEmpty ||
+        tag == 'chapter' ||
+        tag == 'topic' ||
+        tag == 'subtopic') {
       continue;
     }
     return tag;
@@ -149,7 +152,13 @@ bool subjectBelongsToExam(SubjectItem subject, String examId) {
   if (examId == kGroupBCombinedExamId) {
     return isGroupBCombinedSubjectId(subject.id);
   }
-  if (isGroupBCombinedSubjectId(subject.id)) return false;
+  if (examId == kGroupCPrelimsExamId) {
+    return isGroupCPrelimsSubjectId(subject.id);
+  }
+  if (isGroupBCombinedSubjectId(subject.id) ||
+      isGroupCPrelimsSubjectId(subject.id)) {
+    return false;
+  }
   if (subject.examId == examId) return true;
   return examId == kDefaultExamId &&
       (subject.examId.isEmpty || subject.examId == kDefaultExamId);
@@ -157,22 +166,21 @@ bool subjectBelongsToExam(SubjectItem subject, String examId) {
 
 /// Admin CMS subject membership for an exam.
 ///
-/// Includes every Firestore subject tagged with [examId], plus Group B
-/// canonical-id recovery when `examId` is stale/wrong. Unlike
+/// Includes every Firestore subject tagged with [examId], plus canonical-id
+/// recovery when `examId` is stale/wrong. Unlike
 /// [subjectsForExam], this does **not** collapse Group B Combined to the
 /// four curriculum paper subjects only.
 bool adminSubjectBelongsToExam(SubjectItem subject, String examId) {
   if (examId.isEmpty) return true;
+  if (isGroupBCombinedSubjectId(subject.id)) {
+    return examId == kGroupBCombinedExamId;
+  }
+  if (isGroupCPrelimsSubjectId(subject.id)) {
+    return examId == kGroupCPrelimsExamId;
+  }
   if (subject.examId == examId) return true;
-  if (examId == kGroupBCombinedExamId && isGroupBCombinedSubjectId(subject.id)) {
-    return true;
-  }
-  if (examId == kDefaultExamId &&
-      !isGroupBCombinedSubjectId(subject.id) &&
-      (subject.examId.isEmpty || subject.examId == kDefaultExamId)) {
-    return true;
-  }
-  return false;
+  return examId == kDefaultExamId &&
+      (subject.examId.isEmpty || subject.examId == kDefaultExamId);
 }
 
 List<SubjectItem> adminSubjectsForExam(
@@ -184,8 +192,9 @@ List<SubjectItem> adminSubjectsForExam(
 }
 
 List<SubjectItem> subjectsForExam(List<SubjectItem> subjects, String examId) {
-  final matched = subjects.where((s) => subjectBelongsToExam(s, examId)).toList()
-    ..sort((a, b) => a.order.compareTo(b.order));
+  final matched =
+      subjects.where((s) => subjectBelongsToExam(s, examId)).toList()
+        ..sort((a, b) => a.order.compareTo(b.order));
   if (examId != kGroupBCombinedExamId) return matched;
   final byId = {for (final s in matched) s.id: s};
   return [

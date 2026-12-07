@@ -9,12 +9,18 @@ class TestQuestion {
     required this.options,
     required this.correctIndex,
     required this.explanation,
+    this.subjectId = '',
+    this.subjectTitle = '',
+    this.chapterId = '',
   });
 
   final String question;
   final List<String> options;
   final int correctIndex;
   final String explanation;
+  final String subjectId;
+  final String subjectTitle;
+  final String chapterId;
 
   factory TestQuestion.fromMap(Map<String, dynamic> map) {
     return TestQuestion(
@@ -22,6 +28,9 @@ class TestQuestion {
       options: asStringList(map['options']),
       correctIndex: asInt(map['correctIndex']),
       explanation: map['explanation'] as String? ?? '',
+      subjectId: map['subjectId'] as String? ?? '',
+      subjectTitle: map['subjectTitle'] as String? ?? '',
+      chapterId: map['chapterId'] as String? ?? '',
     );
   }
 
@@ -31,6 +40,9 @@ class TestQuestion {
       'options': options,
       'correctIndex': correctIndex,
       'explanation': explanation,
+      'subjectId': subjectId,
+      'subjectTitle': subjectTitle,
+      'chapterId': chapterId,
     };
   }
 }
@@ -58,6 +70,8 @@ class TestItem {
     this.chapterId = '',
     this.topicId = '',
     this.topicIds = const [],
+    this.courseSlotId = '',
+    this.courseTestType = 'standard',
     this.difficulty = 'Medium',
     this.instructions = '',
     this.published = true,
@@ -79,6 +93,8 @@ class TestItem {
   final String chapterId;
   final String topicId;
   final List<String> topicIds;
+  final String courseSlotId;
+  final String courseTestType;
   final String difficulty;
   final String instructions;
   final bool published;
@@ -121,6 +137,8 @@ class TestItem {
           ? topicId
           : (topicIds.isNotEmpty ? topicIds.first : ''),
       topicIds: topicIds,
+      courseSlotId: map['courseSlotId'] as String? ?? '',
+      courseTestType: map['courseTestType'] as String? ?? 'standard',
       difficulty: map['difficulty'] as String? ?? 'Medium',
       instructions: map['instructions'] as String? ?? '',
       published: published && contentWorkflowPublishedFlag(status),
@@ -148,6 +166,8 @@ class TestItem {
       'chapterId': chapterId,
       'topicId': topicId,
       'topicIds': ids,
+      'courseSlotId': courseSlotId,
+      'courseTestType': courseTestType,
       'difficulty': difficulty,
       'instructions': instructions,
       'published': published && contentWorkflowPublishedFlag(status),
@@ -157,6 +177,7 @@ class TestItem {
   }
 
   TestItem copyWith({
+    String? id,
     String? title,
     String? subtitle,
     int? durationSeconds,
@@ -170,6 +191,8 @@ class TestItem {
     String? chapterId,
     String? topicId,
     List<String>? topicIds,
+    String? courseSlotId,
+    String? courseTestType,
     String? difficulty,
     String? instructions,
     bool? published,
@@ -177,7 +200,7 @@ class TestItem {
   }) {
     final nextStatus = status ?? this.status;
     return TestItem(
-      id: id,
+      id: id ?? this.id,
       title: title ?? this.title,
       subtitle: subtitle ?? this.subtitle,
       durationSeconds: durationSeconds ?? this.durationSeconds,
@@ -191,6 +214,8 @@ class TestItem {
       chapterId: chapterId ?? this.chapterId,
       topicId: topicId ?? this.topicId,
       topicIds: topicIds ?? this.topicIds,
+      courseSlotId: courseSlotId ?? this.courseSlotId,
+      courseTestType: courseTestType ?? this.courseTestType,
       difficulty: difficulty ?? this.difficulty,
       instructions: instructions ?? this.instructions,
       published: published ?? contentWorkflowPublishedFlag(nextStatus),

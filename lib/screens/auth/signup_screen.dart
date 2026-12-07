@@ -1,6 +1,8 @@
 import 'package:firebase_auth/firebase_auth.dart' show User;
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/models/student_profile.dart';
+import 'package:mpsc_combine_ai/screens/auth/phone_otp_screen.dart';
+import 'package:mpsc_combine_ai/screens/legal/legal_policies_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_brand.dart';
@@ -92,10 +94,10 @@ class _SignupScreenState extends State<SignupScreen> {
           content: Text(
             profileSaveFailed
                 ? 'खाते यशस्वीरित्या तयार झाले! प्रोफाइल कृपया नंतर पूर्ण करा.\n'
-                    '(Account created successfully! Please complete your '
-                    'profile later.)'
+                      '(Account created successfully! Please complete your '
+                      'profile later.)'
                 : 'खाते यशस्वीरित्या तयार झाले! स्वागत आहे.\n'
-                    '(Account created successfully! Welcome.)',
+                      '(Account created successfully! Welcome.)',
           ),
         ),
       );
@@ -133,9 +135,8 @@ class _SignupScreenState extends State<SignupScreen> {
                 labelText: 'पूर्ण नाव',
                 prefixIcon: Icon(Icons.person_outline_rounded),
               ),
-              validator: (value) => (value == null || value.trim().isEmpty)
-                  ? 'नाव टाका'
-                  : null,
+              validator: (value) =>
+                  (value == null || value.trim().isEmpty) ? 'नाव टाका' : null,
             ),
             const SizedBox(height: 14),
             TextFormField(
@@ -221,13 +222,28 @@ class _SignupScreenState extends State<SignupScreen> {
               isLoading: _isLoading,
               onPressed: _submit,
             ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _isLoading
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const PhoneOtpScreen(),
+                      ),
+                    ),
+              icon: const Icon(Icons.phone_android_rounded),
+              label: const Text('Continue with Phone (OTP)'),
+            ),
             const SizedBox(height: 12),
             Center(
               child: TextButton(
-                onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
+                onPressed: _isLoading
+                    ? null
+                    : () => Navigator.of(context).pop(),
                 child: const Text('आधीच खाते आहे? लॉगिन करा'),
               ),
             ),
+            const LegalPoliciesEntryLink(),
           ],
         ),
       ),

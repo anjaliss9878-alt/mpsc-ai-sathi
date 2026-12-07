@@ -171,10 +171,9 @@ class _AdminTeachingSlideFormScreenState extends State<AdminTeachingSlideFormScr
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: _slides.length,
-            onReorder: (oldIndex, newIndex) {
+            onReorderItem: (oldIndex, newIndex) {
               setState(() {
                 final reordered = List.of(_slides);
-                if (newIndex > oldIndex) newIndex -= 1;
                 final moved = reordered.removeAt(oldIndex);
                 reordered.insert(newIndex, moved);
                 _slides = reordered;

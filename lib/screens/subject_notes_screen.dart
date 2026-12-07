@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/data/student_curriculum.dart';
 import 'package:mpsc_combine_ai/models/chapter_item.dart';
@@ -31,12 +29,6 @@ class SubjectNotesScreen extends StatefulWidget {
 
 class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
   String _query = '';
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(notesRepository.ensureDefaultExam());
-  }
 
   List<T> _filterNamed<T>(
     List<T> items,

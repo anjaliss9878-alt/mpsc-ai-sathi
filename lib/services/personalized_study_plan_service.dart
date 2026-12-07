@@ -15,10 +15,10 @@ class PersonalizedStudyPlanService {
     AiWeaknessTracker? weakness,
     SyllabusProgressTracker? syllabus,
     StudentProgressRepository? progress,
-  })  : _planner = planner ?? dailyPlannerService,
-        _weakness = weakness ?? aiWeaknessTracker,
-        _syllabus = syllabus ?? syllabusProgressTracker,
-        _progress = progress ?? studentProgressRepository;
+  }) : _planner = planner ?? dailyPlannerService,
+       _weakness = weakness ?? aiWeaknessTracker,
+       _syllabus = syllabus ?? syllabusProgressTracker,
+       _progress = progress ?? studentProgressRepository;
 
   final DailyPlannerService _planner;
   final AiWeaknessTracker _weakness;
@@ -26,16 +26,16 @@ class PersonalizedStudyPlanService {
   final StudentProgressRepository _progress;
 
   PlannerPrefs prefsFrom(StudentProfile profile) => PlannerPrefs(
-        targetExam: profile.targetExam.isEmpty
-            ? kTargetExamGroupBCombined
-            : profile.targetExam,
-        examDate: profile.examDate,
-        dailyHours: profile.dailyStudyHours,
-        assignedSubjectIds: profile.assignedSubjectIds,
-        preparationDurationDays: profile.preparationDurationDays,
-        preparationStage: profile.preparationStage,
-        preferredLanguage: profile.preferredLanguage,
-      );
+    targetExam: profile.targetExam.isEmpty
+        ? kTargetExamGroupBCombined
+        : profile.targetExam,
+    examDate: profile.examDate,
+    dailyHours: profile.dailyStudyHours,
+    assignedSubjectIds: profile.assignedSubjectIds,
+    preparationDurationDays: profile.preparationDurationDays,
+    preparationStage: profile.preparationStage,
+    preferredLanguage: profile.preferredLanguage,
+  );
 
   Future<DailyStudyPlan> createAndSave({
     required String uid,
@@ -46,8 +46,10 @@ class PersonalizedStudyPlanService {
     final clock = now ?? DateTime.now();
     final prefs = prefsFrom(profile);
     var syllabus = await _syllabus.load(uid);
-    if (!syllabus.hasSyllabus &&
-        isGroupBCombinedTargetExam(prefs.targetExam)) {
+    if (!syllabus.hasSyllabus && isGroupCPrelimsTargetExam(prefs.targetExam)) {
+      syllabus = groupCPrelimsFallbackSyllabus();
+    }
+    if (!syllabus.hasSyllabus && isGroupBCombinedTargetExam(prefs.targetExam)) {
       syllabus = groupBFallbackSyllabus();
     }
     final weakness = await _weakness.load(uid, syllabus: syllabus, now: clock);
@@ -95,10 +97,7 @@ class PersonalizedStudyPlanService {
       ],
       ...plan.adaptationNotes,
       if (horizon.length > 1)
-        'This week: ${[
-          for (var i = 0; i < horizon.length && i < 7; i++)
-            'Day ${i + 1} ${horizon[i].tasks.where((t) => t.type == DailyPlanTaskType.study).map((t) => t.subject).toSet().take(3).join(', ')}'
-        ].join(' · ')}',
+        'This week: ${[for (var i = 0; i < horizon.length && i < 7; i++) 'Day ${i + 1} ${horizon[i].tasks.where((t) => t.type == DailyPlanTaskType.study).map((t) => t.subject).toSet().take(3).join(', ')}'].join(' · ')}',
     ];
     plan = plan.copyWith(adaptationNotes: notes);
     if (plan.tasks.isNotEmpty) {

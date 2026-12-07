@@ -10,15 +10,14 @@ import 'package:mpsc_combine_ai/screens/study_content/study_content_screen.dart'
 import 'package:mpsc_combine_ai/screens/study_planner_screen.dart';
 import 'package:mpsc_combine_ai/screens/syllabus/syllabus_tracker_screen.dart';
 import 'package:mpsc_combine_ai/screens/topic_list_screen.dart';
-import 'package:mpsc_combine_ai/screens/weakness/ai_weakness_tracker_screen.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/ai_lesson_repository.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/lesson_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
-import 'package:mpsc_combine_ai/services/ai_weakness_tracker.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 
 class HomeUpgradeSections extends StatelessWidget {
   const HomeUpgradeSections({super.key, required this.horizontalPadding});
@@ -31,20 +30,42 @@ class HomeUpgradeSections extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (enableAiVideoFeature) ...[
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              8,
+              horizontalPadding,
+              0,
+            ),
+            child: const _MiniTitle('AI Teacher'),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              10,
+              horizontalPadding,
+              0,
+            ),
+            child: _AiTeacherSearchCard(),
+          ),
+        ],
         Padding(
-          padding: EdgeInsets.fromLTRB(horizontalPadding, 8, horizontalPadding, 0),
-          child: const _MiniTitle('AI Teacher'),
-        ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(horizontalPadding, 10, horizontalPadding, 0),
-          child: _AiTeacherSearchCard(),
-        ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(horizontalPadding, 24, horizontalPadding, 0),
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            24,
+            horizontalPadding,
+            0,
+          ),
           child: const _MiniTitle("Today's Practice"),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(horizontalPadding, 10, horizontalPadding, 0),
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            10,
+            horizontalPadding,
+            0,
+          ),
           child: Row(
             children: [
               Expanded(
@@ -53,7 +74,9 @@ class HomeUpgradeSections extends StatelessWidget {
                   title: 'Daily MCQ',
                   subtitle: "Solve today's questions",
                   onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const McqPracticeScreen()),
+                    MaterialPageRoute<void>(
+                      builder: (_) => const McqPracticeScreen(),
+                    ),
                   ),
                 ),
               ),
@@ -74,11 +97,17 @@ class HomeUpgradeSections extends StatelessWidget {
           ),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(horizontalPadding, 10, horizontalPadding, 0),
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            10,
+            horizontalPadding,
+            0,
+          ),
           child: _MiniActionCard(
             icon: Icons.auto_stories_rounded,
             title: 'AI Study Content',
-            subtitle: 'Topic notes from approved books, then MCQ / PYQ / revision',
+            subtitle:
+                'Topic notes from approved books, then MCQ / PYQ / revision',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => const StudyContentScreen(),
@@ -106,74 +135,95 @@ class HomeUpgradeSections extends StatelessWidget {
             ),
             child: _SyllabusProgressCard(uid: uid),
           ),
-        if (uid != null)
+        if (uid != null) ...[
+          if (enableAiVideoFeature) ...[
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                horizontalPadding,
+                24,
+                horizontalPadding,
+                0,
+              ),
+              child: const _MiniTitle('Recent AI Lessons'),
+            ),
+            SizedBox(
+              height: 108,
+              child: StreamBuilder<List<AiLesson>>(
+                stream: aiLessonRepository.watchMine(uid, limit: 8),
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return const SizedBox.shrink();
+                  }
+                  final items = (snapshot.data ?? const <AiLesson>[])
+                      .where((e) => e.topic.trim().isNotEmpty)
+                      .toList();
+                  if (items.isEmpty) {
+                    return Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        horizontalPadding,
+                        12,
+                        horizontalPadding,
+                        0,
+                      ),
+                      child: const Text(
+                        'No AI lessons yet. Enter a topic to start.',
+                        style: TextStyle(color: AppColors.textSecondary),
+                      ),
+                    );
+                  }
+                  return ListView.separated(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPadding,
+                      12,
+                      horizontalPadding,
+                      0,
+                    ),
+                    scrollDirection: Axis.horizontal,
+                    itemCount: items.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 10),
+                    itemBuilder: (context, i) {
+                      final lesson = items[i];
+                      return ActionChip(
+                        avatar: const Icon(
+                          Icons.school_rounded,
+                          size: 18,
+                          color: AppColors.navy,
+                        ),
+                        label: Text(lesson.topic),
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => AiTeacherClassroomScreen(
+                                initialTopic: lesson.topic,
+                                subjectTitle: lesson.subjectTitle,
+                                autoTeachChapter: true,
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
           Padding(
             padding: EdgeInsets.fromLTRB(
               horizontalPadding,
-              12,
+              24,
               horizontalPadding,
               0,
             ),
-            child: _WeaknessTrackerCard(uid: uid),
-          ),
-        if (uid != null) ...[
-          Padding(
-            padding: EdgeInsets.fromLTRB(horizontalPadding, 24, horizontalPadding, 0),
-            child: const _MiniTitle('Recent AI Lessons'),
-          ),
-          SizedBox(
-            height: 108,
-            child: StreamBuilder<List<AiLesson>>(
-              stream: aiLessonRepository.watchMine(uid, limit: 8),
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return const SizedBox.shrink();
-                }
-                final items = (snapshot.data ?? const <AiLesson>[])
-                    .where((e) => e.topic.trim().isNotEmpty)
-                    .toList();
-                if (items.isEmpty) {
-                  return Padding(
-                    padding: EdgeInsets.fromLTRB(horizontalPadding, 12, horizontalPadding, 0),
-                    child: const Text(
-                      'No AI lessons yet. Enter a topic to start.',
-                      style: TextStyle(color: AppColors.textSecondary),
-                    ),
-                  );
-                }
-                return ListView.separated(
-                  padding: EdgeInsets.fromLTRB(horizontalPadding, 12, horizontalPadding, 0),
-                  scrollDirection: Axis.horizontal,
-                  itemCount: items.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 10),
-                  itemBuilder: (context, i) {
-                    final lesson = items[i];
-                    return ActionChip(
-                      avatar: const Icon(Icons.school_rounded, size: 18, color: AppColors.navy),
-                      label: Text(lesson.topic),
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => AiTeacherClassroomScreen(
-                              initialTopic: lesson.topic,
-                              subjectTitle: lesson.subjectTitle,
-                              autoTeachChapter: true,
-                            ),
-                          ),
-                        );
-                      },
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(horizontalPadding, 24, horizontalPadding, 0),
             child: const _MiniTitle('Progress by Subject'),
           ),
           Padding(
-            padding: EdgeInsets.fromLTRB(horizontalPadding, 10, horizontalPadding, 0),
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              10,
+              horizontalPadding,
+              0,
+            ),
             child: StreamBuilder(
               stream: notesRepository.watchPublishedSubjects(
                 examId: kGroupBCombinedExamId,
@@ -192,7 +242,9 @@ class HomeUpgradeSections extends StatelessWidget {
                     final bySubject = <String, List<double>>{};
                     for (final p in progress) {
                       if (p.subjectId.trim().isEmpty) continue;
-                      bySubject.putIfAbsent(p.subjectId, () => []).add(p.fraction);
+                      bySubject
+                          .putIfAbsent(p.subjectId, () => [])
+                          .add(p.fraction);
                     }
                     return Column(
                       children: [
@@ -205,7 +257,8 @@ class HomeUpgradeSections extends StatelessWidget {
                               onTap: () {
                                 Navigator.of(context).push(
                                   MaterialPageRoute<void>(
-                                    builder: (_) => TopicListScreen(subject: subject),
+                                    builder: (_) =>
+                                        TopicListScreen(subject: subject),
                                   ),
                                 );
                               },
@@ -244,6 +297,7 @@ class _AiTeacherSearchCardState extends State<_AiTeacherSearchCard> {
   }
 
   void _go() {
+    if (!enableAiVideoFeature) return;
     final topic = _controller.text.trim();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -266,7 +320,10 @@ class _AiTeacherSearchCardState extends State<_AiTeacherSearchCard> {
           children: [
             const Text(
               'Enter any topic — get a complete lesson in one tap',
-              style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -274,7 +331,8 @@ class _AiTeacherSearchCardState extends State<_AiTeacherSearchCard> {
               textInputAction: TextInputAction.go,
               onSubmitted: (_) => _go(),
               decoration: const InputDecoration(
-                hintText: 'e.g. Ganga River, soils of Maharashtra, Parliament, monsoon, Indian Constitution',
+                hintText:
+                    'e.g. Ganga River, soils of Maharashtra, Parliament, monsoon, Indian Constitution',
                 prefixIcon: Icon(Icons.psychology_rounded),
               ),
             ),
@@ -310,10 +368,10 @@ class _TodayPlannerCard extends StatelessWidget {
         final subtitle = snapshot.hasError
             ? 'Could not load the plan'
             : plan == null
-                ? "Create today's personalized study plan"
-                : remaining == 0
-                    ? "Today's tasks complete"
-                    : '$remaining tasks left · ${(progress * 100).round()}%';
+            ? "Create today's personalized study plan"
+            : remaining == 0
+            ? "Today's tasks complete"
+            : '$remaining tasks left · ${(progress * 100).round()}%';
         return Card(
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -383,8 +441,8 @@ class _SyllabusProgressCard extends StatefulWidget {
 }
 
 class _SyllabusProgressCardState extends State<_SyllabusProgressCard> {
-  late final Stream<SyllabusProgressSnapshot> _stream =
-      syllabusProgressTracker.watch(widget.uid);
+  late final Stream<SyllabusProgressSnapshot> _stream = syllabusProgressTracker
+      .watch(widget.uid);
 
   @override
   Widget build(BuildContext context) {
@@ -395,10 +453,10 @@ class _SyllabusProgressCardState extends State<_SyllabusProgressCard> {
         final subtitle = snapshot.hasError
             ? 'Could not load progress'
             : data == null
-                ? 'View syllabus progress'
-                : !data.hasSyllabus
-                    ? 'Progress will appear when subjects are published'
-                    : '${data.completedTopics}/${data.totalTopics} topics · ${data.overallPercent.round()}%';
+            ? 'View syllabus progress'
+            : !data.hasSyllabus
+            ? 'Progress will appear when subjects are published'
+            : '${data.completedTopics}/${data.totalTopics} topics · ${data.overallPercent.round()}%';
         return Card(
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -458,92 +516,6 @@ class _SyllabusProgressCardState extends State<_SyllabusProgressCard> {
   }
 }
 
-class _WeaknessTrackerCard extends StatefulWidget {
-  const _WeaknessTrackerCard({required this.uid});
-
-  final String uid;
-
-  @override
-  State<_WeaknessTrackerCard> createState() => _WeaknessTrackerCardState();
-}
-
-class _WeaknessTrackerCardState extends State<_WeaknessTrackerCard> {
-  late final Stream<WeaknessSnapshot> _stream =
-      aiWeaknessTracker.watch(widget.uid);
-
-  @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<WeaknessSnapshot>(
-      stream: _stream,
-      builder: (context, snapshot) {
-        final data = snapshot.data;
-        final analysis = data?.analysis;
-        final subtitle = snapshot.hasError
-            ? 'Could not load analysis'
-            : analysis == null || !analysis.hasPerformance
-                ? 'Weak topics will appear after tests or quizzes'
-                : analysis.priorityWeakAreas.isEmpty
-                    ? 'No weak topics · accuracy ${analysis.overallAccuracy.round()}%'
-                    : '${analysis.priorityWeakAreas.length} weak topics · ${analysis.overallAccuracy.round()}%';
-        return Card(
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const AiWeaknessTrackerScreen(),
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppColors.orange.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.insights_rounded,
-                      color: AppColors.orange,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'AI Weakness Tracker',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          subtitle,
-                          style: const TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: AppColors.orange,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
 class _MiniTitle extends StatelessWidget {
   const _MiniTitle(this.title);
 
@@ -565,9 +537,9 @@ class _MiniTitle extends StatelessWidget {
         Text(
           title,
           style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary,
-              ),
+            fontWeight: FontWeight.w800,
+            color: AppColors.textPrimary,
+          ),
         ),
       ],
     );
@@ -602,12 +574,18 @@ class _MiniActionCard extends StatelessWidget {
               const SizedBox(height: 10),
               Text(
                 title,
-                style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                ),
               ),
               const SizedBox(height: 2),
               Text(
                 subtitle,
-                style: const TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
+                style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 12.5,
+                ),
               ),
             ],
           ),

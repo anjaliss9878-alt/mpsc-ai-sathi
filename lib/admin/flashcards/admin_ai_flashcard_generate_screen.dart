@@ -95,7 +95,7 @@ class _AdminAiFlashcardGenerateScreenState
         ),
         const SizedBox(height: 14),
         DropdownButtonFormField<int>(
-          value: _count,
+          initialValue: _count,
           decoration: const InputDecoration(labelText: 'Number of flashcards'),
           items: [
             for (final n in [3, 5, 8, 10])

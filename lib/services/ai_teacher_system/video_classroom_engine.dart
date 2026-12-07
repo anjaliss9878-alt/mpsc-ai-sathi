@@ -35,8 +35,8 @@ class ClassroomMemoryGuard {
 ///
 /// Pipeline: **Lesson → Scene → Animation → Voice → Interaction**
 ///
-/// Plays one continuous Gemini TTS Marathi lecture file and syncs slides
-/// to character/beat timestamps. Never synthesizes sentence-by-sentence TTS.
+/// Plays a continuous Gemini lecture file, or speaks its slide cues using the
+/// device speech engine if file synthesis or playback fails.
 class VideoClassroomEngine extends ChangeNotifier {
   VideoClassroomEngine({
     LessonAudioPlayer? audio,
@@ -47,12 +47,10 @@ class VideoClassroomEngine extends ChangeNotifier {
   }) : _audio = audio ?? LessonAudioPlayer() {
     _progressSub = _audio.progressStream.listen((p) {
       if (_disposed) return;
-      if (_lessonAudio != null) {
+      if (_lessonAudio != null && !_deviceSpeech) {
         _syncContinuousFromProgress(p);
-      } else {
-        _speechProgress = p;
-        _syncPointerFromSpeech();
-        _syncActiveKeywordFromSpeech();
+      } else if (_lessonAudio == null) {
+        _updateSpeechProgress(p);
       }
       notifyListeners();
     });
@@ -75,6 +73,7 @@ class VideoClassroomEngine extends ChangeNotifier {
   VoidCallback? onScrollToPremium;
 
   StreamSubscription<double>? _progressSub;
+  Timer? _timelineTimer;
 
   GeneratedLesson _lesson = welcomeLesson;
   List<TeachingBeat> _beats = const [];
@@ -102,6 +101,7 @@ class VideoClassroomEngine extends ChangeNotifier {
   bool _conceptTransition = false;
   bool _disposed = false;
   LessonAudioBundle? _lessonAudio;
+  bool _deviceSpeech = false;
 
   // ── Public state ─────────────────────────────────────────────────────────
 
@@ -161,7 +161,13 @@ class VideoClassroomEngine extends ChangeNotifier {
       final total = _audio.duration > Duration.zero
           ? _audio.duration
           : audio.duration;
-      if (total <= Duration.zero) return 0;
+      if (_deviceSpeech || total <= Duration.zero) {
+        if (audio.spans.isEmpty) return 0;
+        return ((_spanIndex + _speechProgress) / audio.spans.length).clamp(
+          0.0,
+          1.0,
+        );
+      }
       return (_audio.position.inMilliseconds / total.inMilliseconds).clamp(
         0.0,
         1.0,
@@ -185,7 +191,9 @@ class VideoClassroomEngine extends ChangeNotifier {
     int startSlide = 0,
   }) {
     ClassroomMemoryGuard.trimLessonCaches();
+    _stopTimelineTimer();
     _lessonAudio = null;
+    _deviceSpeech = false;
     _lesson = ensureClassroomVideoScenes(lesson);
     _beatsForLesson = null;
     _ensureBeats();
@@ -221,10 +229,24 @@ class VideoClassroomEngine extends ChangeNotifier {
     }
     if (actual > Duration.zero) next = next.withDuration(actual);
     _lessonAudio = next;
+    _deviceSpeech = false;
     _spanIndex = 0;
     if (next.spans.isNotEmpty) {
       _applySpanVisuals(0, notify: false);
     }
+    notifyListeners();
+  }
+
+  /// Browser/platform TTS speaks the existing script without generating a file.
+  void attachDeviceSpeech(LessonAudioBundle bundle) {
+    if (_disposed) return;
+    if (bundle.spans.isEmpty) {
+      throw StateError('Device speech has no narration spans');
+    }
+    _lessonAudio = bundle;
+    _deviceSpeech = true;
+    _spanIndex = 0;
+    _applySpanVisuals(0, notify: false);
     notifyListeners();
   }
 
@@ -245,6 +267,10 @@ class VideoClassroomEngine extends ChangeNotifier {
       if (_spanIndex >= spans.length) _spanIndex = 0;
       _audio.releasePauseGate();
       _isPaused = false;
+      if (_deviceSpeech) {
+        _startDeviceSpeech(_spanIndex);
+        return;
+      }
       debugPrint('[TTS] buttonPressed=true');
       _audio.unlockWebPlayback();
       _startContinuous(from: _spanStart(_spanIndex));
@@ -270,7 +296,7 @@ class VideoClassroomEngine extends ChangeNotifier {
 
   void resume() {
     if (_disposed) return;
-    if (_lessonAudio != null && _isPaused) {
+    if (_lessonAudio != null && !_deviceSpeech && _isPaused) {
       _isPaused = false;
       _isPlaying = true;
       notifyListeners();
@@ -301,6 +327,7 @@ class VideoClassroomEngine extends ChangeNotifier {
   void stop() {
     if (_disposed) return;
     _bumpSession();
+    _stopTimelineTimer();
     unawaited(_audio.stop(emitIdle: true));
     _isPlaying = false;
     _isPaused = false;
@@ -440,6 +467,15 @@ class VideoClassroomEngine extends ChangeNotifier {
     final f = fraction.clamp(0.0, 1.0);
     final audio = _lessonAudio;
     if (audio != null) {
+      if (_deviceSpeech) {
+        if (audio.spans.isNotEmpty) {
+          jumpToSpan(
+            (f * (audio.spans.length - 1)).round(),
+            autoPlay: _isPlaying || _isPaused,
+          );
+        }
+        return;
+      }
       final total = _audio.duration > Duration.zero
           ? _audio.duration
           : audio.duration;
@@ -489,6 +525,18 @@ class VideoClassroomEngine extends ChangeNotifier {
     if (bundle == null || bundle.spans.isEmpty) return;
     final i = spanIndex.clamp(0, bundle.spans.length - 1);
     _applySpanVisuals(i, resetSpeechProgress: false);
+    if (_deviceSpeech) {
+      if (autoPlay) {
+        _startDeviceSpeech(i);
+      } else {
+        _bumpSession();
+        unawaited(_audio.stop());
+        _isPlaying = false;
+        _isPaused = false;
+        notifyListeners();
+      }
+      return;
+    }
     final from = _spanStart(i);
     if (!autoPlay) {
       unawaited(_audio.seekTo(from));
@@ -579,7 +627,51 @@ class VideoClassroomEngine extends ChangeNotifier {
     _isPlaying = true;
     _isPaused = false;
     notifyListeners();
+    _startDurationlessTimeline(sessionId);
     unawaited(_runContinuous(sessionId, from: from));
+  }
+
+  void _startDeviceSpeech(int start) {
+    _bumpSession();
+    final sessionId = _playSessionId;
+    _isPlaying = true;
+    _isPaused = false;
+    notifyListeners();
+    unawaited(_runDeviceSpeech(sessionId, start));
+  }
+
+  Future<void> _runDeviceSpeech(int sessionId, int start) async {
+    try {
+      await _audio.stop();
+      final bundle = _lessonAudio;
+      if (bundle == null) return;
+      for (var i = start; i < bundle.spans.length; i++) {
+        if (_disposed || sessionId != _playSessionId) return;
+        while (_isPaused && sessionId == _playSessionId && !_disposed) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        if (_disposed || sessionId != _playSessionId) return;
+        _applySpanVisuals(i);
+        await _speakDeviceSpanWithClock(
+          sessionId,
+          spanIndex: i,
+          text: bundle.spans[i].text,
+        );
+      }
+      if (!_disposed && sessionId == _playSessionId) {
+        await _finishLesson();
+      }
+    } catch (e, st) {
+      debugPrint('[TTS] Device speech playback failed: $e\n$st');
+      if (!_disposed && sessionId == _playSessionId) {
+        _isPlaying = false;
+        _isPaused = false;
+        _caption = kVoiceFailed;
+        notifyListeners();
+      }
+    } finally {
+      _voiceGate.release();
+    }
   }
 
   Future<void> _runContinuous(int sessionId, {required Duration from}) async {
@@ -593,12 +685,12 @@ class VideoClassroomEngine extends ChangeNotifier {
       result = await _audio.playContinuous(from: from);
     } catch (e) {
       debugPrint('[TTS] playbackStarted=false');
-      debugPrint('[TTS] error=${e.runtimeType}');
+      debugPrint(
+        '[TTS] AI audio playback failed: $e; falling back to device speech.',
+      );
       if (sessionId == _playSessionId && !_disposed) {
-        _isPlaying = false;
-        _isPaused = false;
-        _caption = kVoiceFailed;
-        notifyListeners();
+        _deviceSpeech = true;
+        _startDeviceSpeech(_spanIndex);
       }
       return;
     } finally {
@@ -606,9 +698,11 @@ class VideoClassroomEngine extends ChangeNotifier {
     }
     if (sessionId != _playSessionId || _disposed || _isPaused) return;
     if (result == ContinuousPlayResult.error && !_disposed) {
-      _isPlaying = false;
-      _caption = kVoiceFailed;
-      notifyListeners();
+      debugPrint(
+        '[TTS] AI audio playback failed; falling back to device speech.',
+      );
+      _deviceSpeech = true;
+      _startDeviceSpeech(_spanIndex);
       return;
     }
     if (result != ContinuousPlayResult.completed) return;
@@ -654,10 +748,16 @@ class VideoClassroomEngine extends ChangeNotifier {
     final total = _audio.duration > Duration.zero
         ? _audio.duration
         : bundle.duration;
+    if (total <= Duration.zero) {
+      // A position of zero is not a trustworthy timeline. The engine-owned
+      // clock advances these visuals until the media reports its duration.
+      return;
+    }
     final pos = total <= Duration.zero
         ? Duration.zero
         : Duration(milliseconds: (fileProgress * total.inMilliseconds).round());
     var idx = spanIndexAtPosition(spans: bundle.spans, position: pos);
+    if (idx < _spanIndex) return;
     final span = bundle.spans[idx];
     final spanMs = (span.end - span.start).inMilliseconds;
     final local = spanMs <= 0
@@ -666,7 +766,7 @@ class VideoClassroomEngine extends ChangeNotifier {
     if (idx != _spanIndex) {
       _applySpanVisuals(idx, notify: false, resetSpeechProgress: false);
     }
-    _speechProgress = local;
+    _updateSpeechProgress(local);
     final slide = currentSlide;
     if (slide != null && slide.animationSteps > 1) {
       final target = slide.animationSteps;
@@ -677,6 +777,134 @@ class VideoClassroomEngine extends ChangeNotifier {
     }
     _syncPointerFromSpeech();
     _syncActiveKeywordFromSpeech();
+  }
+
+  void _updateSpeechProgress(double value) {
+    final next = value.clamp(0.0, 1.0);
+    if (next < _speechProgress) return;
+    _speechProgress = next;
+    _syncPointerFromSpeech();
+    _syncActiveKeywordFromSpeech();
+  }
+
+  Duration _expectedSpanDuration(int spanIndex) {
+    final spans = _lessonAudio?.spans;
+    if (spans == null || spanIndex < 0 || spanIndex >= spans.length) {
+      return const Duration(seconds: 3);
+    }
+    final span = spans[spanIndex];
+    var duration = span.end - span.start;
+    if (duration <= Duration.zero) {
+      duration = Duration(
+        milliseconds: (span.text.trim().length / 14 * 1000).round(),
+      );
+    }
+    final speed = _playbackSpeed.clamp(0.5, 1.5);
+    return Duration(
+      milliseconds: (duration.inMilliseconds / speed).round().clamp(900, 90000),
+    );
+  }
+
+  Future<void> _speakDeviceSpanWithClock(
+    int sessionId, {
+    required int spanIndex,
+    required String text,
+  }) async {
+    final expected = _expectedSpanDuration(spanIndex);
+    var elapsed = 0;
+    var completed = false;
+    Object? failure;
+    final finished = Completer<void>();
+    final speech = _audio
+        .speakAndWait(text, deviceSpeechOnly: true)
+        .then<void>(
+          (_) {
+            completed = true;
+            if (!finished.isCompleted) finished.complete();
+          },
+          onError: (Object error) {
+            failure = error;
+            if (!finished.isCompleted) finished.complete();
+          },
+        );
+
+    while (!completed &&
+        failure == null &&
+        elapsed < expected.inMilliseconds &&
+        !_disposed &&
+        sessionId == _playSessionId) {
+      await Future.any([
+        finished.future,
+        Future<void>.delayed(const Duration(milliseconds: 80)),
+      ]);
+      if (completed || failure != null) break;
+      if (_disposed || sessionId != _playSessionId) return;
+      if (_isPaused) continue;
+      elapsed += 80;
+      _updateSpeechProgress(elapsed / expected.inMilliseconds.clamp(1, 90000));
+      notifyListeners();
+    }
+
+    if (failure != null) throw failure!;
+    if (completed || _disposed || sessionId != _playSessionId) return;
+
+    debugPrint(
+      '[TTS] device speech progress fallback advanced span $spanIndex',
+    );
+    await _audio.stop();
+    await speech;
+  }
+
+  void _startDurationlessTimeline(int sessionId) {
+    _stopTimelineTimer();
+    if (_lessonAudio == null ||
+        !_hasDurationlessTimeline ||
+        _disposed ||
+        sessionId != _playSessionId) {
+      return;
+    }
+    var elapsed = 0;
+    _timelineTimer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
+      if (_disposed || sessionId != _playSessionId || !_isPlaying) {
+        timer.cancel();
+        if (identical(_timelineTimer, timer)) _timelineTimer = null;
+        return;
+      }
+      if (_audio.duration > Duration.zero ||
+          (_lessonAudio?.duration ?? Duration.zero) > Duration.zero) {
+        timer.cancel();
+        _timelineTimer = null;
+        return;
+      }
+      if (_isPaused) return;
+      final expected = _expectedSpanDuration(_spanIndex);
+      elapsed += 100;
+      _updateSpeechProgress(elapsed / expected.inMilliseconds);
+      if (elapsed >= expected.inMilliseconds) {
+        final spans = _lessonAudio?.spans ?? const <BeatAudioSpan>[];
+        final next = (_spanIndex + 1).clamp(0, spans.length - 1);
+        if (next > _spanIndex) {
+          _applySpanVisuals(next);
+        } else {
+          _speechProgress = 0.999;
+        }
+        elapsed = 0;
+      }
+      notifyListeners();
+    });
+  }
+
+  bool get _hasDurationlessTimeline {
+    final bundle = _lessonAudio;
+    return bundle != null &&
+        bundle.spans.isNotEmpty &&
+        _audio.duration <= Duration.zero &&
+        bundle.duration <= Duration.zero;
+  }
+
+  void _stopTimelineTimer() {
+    _timelineTimer?.cancel();
+    _timelineTimer = null;
   }
 
   Future<void> _finishLesson({bool offerQuiz = true}) async {
@@ -792,6 +1020,7 @@ class VideoClassroomEngine extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _stopTimelineTimer();
     _bumpSession();
     unawaited(_progressSub?.cancel());
     unawaited(_audio.dispose());

@@ -13,7 +13,8 @@ import 'package:mpsc_combine_ai/theme/app_colors.dart';
 /// Holds the editable text-field state for one embedded [TestQuestion].
 class _QuestionForm {
   _QuestionForm({TestQuestion? from})
-      : questionController = TextEditingController(text: from?.question ?? ''),
+      : original = from,
+        questionController = TextEditingController(text: from?.question ?? ''),
         explanationController =
             TextEditingController(text: from?.explanation ?? ''),
         optionControllers = List.generate(
@@ -24,6 +25,7 @@ class _QuestionForm {
         ),
         correctIndex = from?.correctIndex ?? 0;
 
+  final TestQuestion? original;
   final TextEditingController questionController;
   final TextEditingController explanationController;
   final List<TextEditingController> optionControllers;
@@ -35,6 +37,9 @@ class _QuestionForm {
       options: optionControllers.map((c) => c.text.trim()).toList(),
       correctIndex: correctIndex,
       explanation: explanationController.text.trim(),
+      subjectId: original?.subjectId ?? '',
+      subjectTitle: original?.subjectTitle ?? '',
+      chapterId: original?.chapterId ?? '',
     );
   }
 
@@ -48,9 +53,10 @@ class _QuestionForm {
 }
 
 class AdminTestFormScreen extends StatefulWidget {
-  const AdminTestFormScreen({super.key, this.existing});
+  const AdminTestFormScreen({super.key, this.existing, this.onSaveCourseTest});
 
   final TestItem? existing;
+  final Future<void> Function(TestItem test)? onSaveCourseTest;
 
   @override
   State<AdminTestFormScreen> createState() => _AdminTestFormScreenState();
@@ -116,7 +122,7 @@ class _AdminTestFormScreenState extends State<AdminTestFormScreen> {
       showAdminMessage(context, 'Title is required.');
       return;
     }
-    if (!_index.isComplete) {
+    if (widget.onSaveCourseTest == null && !_index.isComplete) {
       showAdminMessage(context, 'Select subject, chapter and topic.');
       return;
     }
@@ -145,13 +151,19 @@ class _AdminTestFormScreenState extends State<AdminTestFormScreen> {
         subjectId: _index.subjectId,
         chapterId: _index.chapterId,
         topicId: _index.topicId,
-        topicIds: _index.topicId.isEmpty ? const [] : [_index.topicId],
+        topicIds: widget.onSaveCourseTest != null
+            ? widget.existing?.topicIds ?? const []
+            : (_index.topicId.isEmpty ? const [] : [_index.topicId]),
+        courseSlotId: widget.existing?.courseSlotId ?? '',
+        courseTestType: widget.existing?.courseTestType ?? 'standard',
         difficulty: _difficulty,
         instructions: _instructionsController.text.trim(),
         published: contentWorkflowPublishedFlag(_status),
         status: _status,
       );
-      if (widget.existing == null) {
+      if (widget.onSaveCourseTest != null) {
+        await widget.onSaveCourseTest!(test);
+      } else if (widget.existing == null) {
         await testRepository.add(test);
         await auditLogRepository.log(action: 'create', module: 'Tests', targetLabel: test.title);
       } else {
@@ -174,17 +186,19 @@ class _AdminTestFormScreenState extends State<AdminTestFormScreen> {
       onSave: _save,
       saveLabel: _status == NoteWorkflowStatus.published ? 'Save & Publish' : 'Save Draft',
       children: [
-        const AdminSectionLabel(label: 'Content index'),
-        ContentIndexPicker(
-          initial: _index,
-          onChanged: (v) => _index = v,
-        ),
-        const SizedBox(height: 14),
-        WorkflowStatusDropdown(
-          value: _status,
-          onChanged: (v) => setState(() => _status = v),
-        ),
-        const SizedBox(height: 14),
+        if (widget.onSaveCourseTest == null) ...[
+          const AdminSectionLabel(label: 'Content index'),
+          ContentIndexPicker(
+            initial: _index,
+            onChanged: (v) => _index = v,
+          ),
+          const SizedBox(height: 14),
+          WorkflowStatusDropdown(
+            value: _status,
+            onChanged: (v) => setState(() => _status = v),
+          ),
+          const SizedBox(height: 14),
+        ],
         TextField(
           controller: _titleController,
           decoration: const InputDecoration(labelText: 'Test title (e.g. Full Mock Test #1)'),
@@ -226,7 +240,7 @@ class _AdminTestFormScreenState extends State<AdminTestFormScreen> {
         ),
         const SizedBox(height: 14),
         DropdownButtonFormField<String>(
-          value: _difficulty,
+          initialValue: _difficulty,
           decoration: const InputDecoration(labelText: 'Difficulty'),
           items: const [
             DropdownMenuItem(value: 'Easy', child: Text('Easy')),
@@ -336,26 +350,30 @@ class _QuestionCardState extends State<_QuestionCard> {
               decoration: const InputDecoration(labelText: 'Question text'),
             ),
             const SizedBox(height: 10),
-            ...List.generate(4, (i) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  children: [
-                    Radio<int>(
-                      value: i,
-                      groupValue: form.correctIndex,
-                      onChanged: (value) => setState(() => form.correctIndex = value ?? 0),
+            RadioGroup<int>(
+              groupValue: form.correctIndex,
+              onChanged: (value) =>
+                  setState(() => form.correctIndex = value ?? 0),
+              child: Column(
+                children: List.generate(4, (i) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        Radio<int>(value: i),
+                        Expanded(
+                          child: TextField(
+                            controller: form.optionControllers[i],
+                            decoration:
+                                InputDecoration(labelText: 'Option ${i + 1}'),
+                          ),
+                        ),
+                      ],
                     ),
-                    Expanded(
-                      child: TextField(
-                        controller: form.optionControllers[i],
-                        decoration: InputDecoration(labelText: 'Option ${i + 1}'),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
+                  );
+                }),
+              ),
+            ),
             TextField(
               controller: form.explanationController,
               minLines: 1,

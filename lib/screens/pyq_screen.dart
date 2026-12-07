@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/models/pyq_item.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
+import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/link_launcher.dart';
 import 'package:mpsc_combine_ai/services/pyq_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
@@ -10,7 +11,18 @@ import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 
 class PyqScreen extends StatefulWidget {
-  const PyqScreen({super.key});
+  const PyqScreen({
+    super.key,
+    this.initialSubjectIds = const [],
+    this.examId,
+    this.title = 'Previous Year Questions',
+    this.repository,
+  });
+
+  final List<String> initialSubjectIds;
+  final String? examId;
+  final String title;
+  final PyqRepository? repository;
 
   @override
   State<PyqScreen> createState() => _PyqScreenState();
@@ -20,13 +32,79 @@ class _PyqScreenState extends State<PyqScreen> {
   int? _year;
   String? _exam;
   String _query = '';
+  bool _hasPaidAccess = false;
+  bool _accessLoaded = false;
+
+  Stream<List<PyqItem>> get _publishedPyqs {
+    final repository = widget.repository;
+    return repository == null
+        ? pyqRepository.watchPublished()
+        : repository.watchPublished();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPaidAccess();
+  }
+
+  Future<void> _loadPaidAccess() async {
+    final uid = authService.currentUser?.uid;
+    if (uid == null) {
+      if (mounted) setState(() => _accessLoaded = true);
+      return;
+    }
+    try {
+      final canAccess = await groupCContentAccess.canAccessPaidContent(uid);
+      if (mounted) {
+        setState(() {
+          _hasPaidAccess = canAccess;
+          _accessLoaded = true;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _accessLoaded = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'कोर्स प्रवेश तपासता आला नाही. कृपया पुन्हा प्रयत्न करा.\n'
+            '(Could not verify course enrollment: $e)',
+          ),
+        ),
+      );
+    }
+  }
+
+  bool _isGroupC(PyqItem item) =>
+      item.targetGroup == 'groupC' || item.targetGroup == 'both';
+
+  Future<void> _promptEnrollment() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Group C Course'),
+        content: const Text(
+          'हा प्रश्न कोर्समध्ये प्रवेश घेतलेल्या विद्यार्थ्यांसाठी आहे. '
+          'मोफत डेमोसाठी FREE DEMO चिन्ह असलेले प्रश्न उघडा.\n'
+          '(Enroll in the Group C course to unlock this item.)',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('समजले / OK'),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Previous Year Questions')),
+      appBar: AppBar(title: Text(widget.title)),
       body: StreamBuilder<List<PyqItem>>(
-        stream: pyqRepository.watchPublished(),
+        stream: _publishedPyqs,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return ErrorState(
@@ -35,19 +113,20 @@ class _PyqScreenState extends State<PyqScreen> {
           }
           if (!snapshot.hasData) return const LoadingState();
 
-          final all = snapshot.data!;
-          final years = all
-              .map((e) => e.year)
-              .whereType<int>()
-              .toSet()
-              .toList()
+          final all = snapshot.data!.where((item) {
+            return (widget.examId == null || item.examId == widget.examId) &&
+                (widget.initialSubjectIds.isEmpty ||
+                    widget.initialSubjectIds.contains(item.subjectId));
+          }).toList();
+          final years = all.map((e) => e.year).whereType<int>().toSet().toList()
             ..sort((a, b) => b.compareTo(a));
-          final exams = all
-              .map((e) => e.examName.trim())
-              .where((e) => e.isNotEmpty)
-              .toSet()
-              .toList()
-            ..sort();
+          final exams =
+              all
+                  .map((e) => e.examName.trim())
+                  .where((e) => e.isNotEmpty)
+                  .toSet()
+                  .toList()
+                ..sort();
 
           var items = all;
           if (_year != null) {
@@ -133,8 +212,10 @@ class _PyqScreenState extends State<PyqScreen> {
               const SizedBox(height: 8),
               Expanded(
                 child: items.isEmpty
-                    ? const EmptyState(
-                        message: 'No PYQs match these filters.',
+                    ? EmptyState(
+                        message: all.isEmpty
+                            ? 'या विषयाचे मागील प्रश्न लवकरच अपलोड होतील.'
+                            : 'निवडलेल्या फिल्टरसाठी प्रश्न उपलब्ध नाहीत.',
                         icon: Icons.history_edu_outlined,
                       )
                     : ListView.separated(
@@ -143,11 +224,17 @@ class _PyqScreenState extends State<PyqScreen> {
                         separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, index) {
                           final item = items[index];
+                          final locked =
+                              _isGroupC(item) &&
+                              !item.isFreePreview &&
+                              !_hasPaidAccess;
                           return Card(
                             child: ListTile(
-                              leading: const Icon(
-                                Icons.description_rounded,
-                                color: AppColors.navy,
+                              leading: Icon(
+                                locked
+                                    ? Icons.lock_outline_rounded
+                                    : Icons.description_rounded,
+                                color: locked ? Colors.grey : AppColors.navy,
                               ),
                               title: Text(
                                 item.title,
@@ -160,9 +247,17 @@ class _PyqScreenState extends State<PyqScreen> {
                                   if (item.year != null) '${item.year}',
                                   if (item.examName.isNotEmpty) item.examName,
                                   if (item.subtitle.isNotEmpty) item.subtitle,
+                                  if (item.isCancelled) 'CANCELLED (Bonus)',
+                                  if (item.isFreePreview) 'FREE DEMO',
                                 ].join(' · '),
                               ),
-                              trailing: const Icon(Icons.chevron_right_rounded),
+                              trailing: item.isFreePreview
+                                  ? const _FreeDemoBadge()
+                                  : Icon(
+                                      locked
+                                          ? Icons.lock_outline_rounded
+                                          : Icons.chevron_right_rounded,
+                                    ),
                               onTap: () => _openItem(context, item),
                             ),
                           );
@@ -177,6 +272,14 @@ class _PyqScreenState extends State<PyqScreen> {
   }
 
   Future<void> _openItem(BuildContext context, PyqItem item) async {
+    if (_isGroupC(item) && !item.isFreePreview) {
+      if (!_accessLoaded) await _loadPaidAccess();
+      if (!context.mounted) return;
+      if (!_hasPaidAccess) {
+        await _promptEnrollment();
+        return;
+      }
+    }
     if (item.isStructuredQuestion) {
       await showModalBottomSheet<void>(
         context: context,
@@ -185,6 +288,7 @@ class _PyqScreenState extends State<PyqScreen> {
       );
       return;
     }
+    if (!context.mounted) return;
     if (item.fileUrl.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No file linked for this PYQ yet.')),
@@ -193,6 +297,27 @@ class _PyqScreenState extends State<PyqScreen> {
     }
     await openExternalLink(context, item.fileUrl);
   }
+}
+
+class _FreeDemoBadge extends StatelessWidget {
+  const _FreeDemoBadge();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+    decoration: BoxDecoration(
+      color: Colors.green.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: const Text(
+      'FREE DEMO',
+      style: TextStyle(
+        color: Colors.green,
+        fontSize: 10,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
 }
 
 class _StructuredPyqAttemptSheet extends StatefulWidget {
@@ -205,14 +330,15 @@ class _StructuredPyqAttemptSheet extends StatefulWidget {
       _StructuredPyqAttemptSheetState();
 }
 
-class _StructuredPyqAttemptSheetState extends State<_StructuredPyqAttemptSheet> {
+class _StructuredPyqAttemptSheetState
+    extends State<_StructuredPyqAttemptSheet> {
   int? _selected;
   bool _saved = false;
 
   PyqItem get item => widget.item;
 
   Future<void> _persist() async {
-    if (_saved) return;
+    if (_saved || item.isCancelled) return;
     _saved = true;
     await TestResultRepository.instance.savePracticeAttempt(
       title: item.title.isNotEmpty ? item.title : 'PYQ',
@@ -226,6 +352,9 @@ class _StructuredPyqAttemptSheetState extends State<_StructuredPyqAttemptSheet> 
           correctIndex: item.correctIndex,
           selectedIndex: _selected,
           explanation: item.explanation,
+          subjectId: item.subjectId,
+          subjectTitle: item.subject,
+          chapterId: item.chapterId,
         ),
       ],
     );
@@ -233,7 +362,8 @@ class _StructuredPyqAttemptSheetState extends State<_StructuredPyqAttemptSheet> 
 
   @override
   Widget build(BuildContext context) {
-    final revealed = item.options.isEmpty || _selected != null;
+    final revealed =
+        item.isCancelled || item.options.isEmpty || _selected != null;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -243,16 +373,27 @@ class _StructuredPyqAttemptSheetState extends State<_StructuredPyqAttemptSheet> 
             children: [
               Text(
                 item.title,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w700),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
               ),
+              if (item.isCancelled) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Text(
+                    'CANCELLED by MPSC (bonus question) – not counted in your '
+                    'score.',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
               const SizedBox(height: 8),
-              Text(
-                item.question,
-                style: const TextStyle(height: 1.45),
-              ),
+              Text(item.question, style: const TextStyle(height: 1.45)),
               if (item.options.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 ...List.generate(item.options.length, (i) {
@@ -261,7 +402,7 @@ class _StructuredPyqAttemptSheetState extends State<_StructuredPyqAttemptSheet> 
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: OutlinedButton(
-                      onPressed: _selected == null
+                      onPressed: _selected == null && !item.isCancelled
                           ? () {
                               setState(() => _selected = i);
                               _persist();
@@ -271,8 +412,8 @@ class _StructuredPyqAttemptSheetState extends State<_StructuredPyqAttemptSheet> 
                         alignment: Alignment.centerLeft,
                         foregroundColor: selected
                             ? (i == item.correctIndex
-                                ? Colors.green.shade800
-                                : Colors.red.shade700)
+                                  ? Colors.green.shade800
+                                  : Colors.red.shade700)
                             : AppColors.navy,
                       ),
                       child: Text('$letter. ${item.options[i]}'),

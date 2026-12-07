@@ -11,7 +11,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 /// Console by the project owner.
 class AdminRepository {
   AdminRepository({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseFirestore.instance;
+    : _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _firestore;
 
@@ -19,9 +19,16 @@ class AdminRepository {
   static const String legacyCollection = 'admins';
 
   Future<bool> isAdmin(String uid) async {
-    final primary = await _firestore.collection(collection).doc(uid).get();
+    const server = GetOptions(source: Source.server);
+    final primary = await _firestore
+        .collection(collection)
+        .doc(uid)
+        .get(server);
     if (primary.exists) return true;
-    final legacy = await _firestore.collection(legacyCollection).doc(uid).get();
+    final legacy = await _firestore
+        .collection(legacyCollection)
+        .doc(uid)
+        .get(server);
     return legacy.exists;
   }
 

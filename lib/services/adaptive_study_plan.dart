@@ -510,14 +510,14 @@ class AdaptiveStudyPlanBuilder {
     }
     final weakList = weakness?.weakTopics ?? <WeakTopicSignal>[];
     final strongList = weakness?.strongTopics ?? <WeakTopicSignal>[];
-    final weak = [
+    final weak = {
       for (final s in weakList)
         if (s.subjectTitle.isNotEmpty) s.subjectTitle else s.label,
-    ].toSet().take(5).toList();
-    final strong = [
+    }.take(5).toList();
+    final strong = {
       for (final s in strongList)
         if (s.subjectTitle.isNotEmpty) s.subjectTitle else s.label,
-    ].toSet().take(5).toList();
+    }.take(5).toList();
     return WeeklyPlannerProgress(
       completedTasks: completed,
       totalTasks: total,

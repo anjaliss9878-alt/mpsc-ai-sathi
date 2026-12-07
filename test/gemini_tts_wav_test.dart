@@ -1,9 +1,38 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:mpsc_combine_ai/services/ai_video_render/gemini_tts_synthesizer.dart';
 
 void main() {
+  test('incomplete Gemini audio is rejected instead of muxed', () async {
+    final service = GeminiTtsSynthesizer(
+      apiKey: 'test',
+      client: MockClient((_) async => http.Response(jsonEncode({
+        'candidates': [
+          {
+            'finishReason': 'MAX_TOKENS',
+            'content': {
+              'parts': [
+                {'inlineData': {'data': base64Encode(List<int>.filled(480, 0))}},
+              ],
+            },
+          },
+        ],
+      }), 200)),
+    );
+    await expectLater(
+      service.synthesizeMarathiFaculty('धडा'),
+      throwsA(isA<StateError>().having(
+        (error) => error.message,
+        'message',
+        contains('incomplete'),
+      )),
+    );
+  });
+
   test('raw PCM is wrapped as WAV with the mime sample rate', () {
     final pcm = Uint8List.fromList(List<int>.filled(480, 0));
     final wav = GeminiTtsSynthesizer.ensureWav(

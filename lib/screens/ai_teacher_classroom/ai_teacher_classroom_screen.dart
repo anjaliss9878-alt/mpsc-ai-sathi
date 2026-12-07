@@ -22,6 +22,7 @@ import 'package:mpsc_combine_ai/services/ai_tts_service.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/utils/ai_generation_error.dart';
+import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 import 'package:mpsc_combine_ai/utils/student_copy.dart';
 import 'package:mpsc_combine_ai/widgets/dhada_progress.dart';
 
@@ -82,6 +83,7 @@ class _AiTeacherClassroomScreenState extends State<AiTeacherClassroomScreen> {
         widget.teachingSubject ??
         detectMpscTeachingSubject(seed, hint: widget.subjectTitle);
     _topicCtrl.addListener(_onTopicChanged);
+    if (!enableAiVideoFeature) return;
     if ((widget.autoTeachChapter || seed.trim().isNotEmpty) &&
         seed.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -155,7 +157,7 @@ class _AiTeacherClassroomScreenState extends State<AiTeacherClassroomScreen> {
         teachingSubject: _teacher,
         forceRegenerate: forceNew,
       );
-      if (!mounted) return;
+      if (!mounted || generateSeq != _generateSeq) return;
       if (lesson.slides.isEmpty) {
         throw const LessonGenerationException('scene generation: slides empty');
       }
@@ -175,7 +177,7 @@ class _AiTeacherClassroomScreenState extends State<AiTeacherClassroomScreen> {
         audio = await _narrate(lesson, topic);
       } catch (e) {
         aiChapterLog('ui_tts_error', {'error': '$e'});
-        if (!mounted) return;
+        if (!mounted || generateSeq != _generateSeq) return;
         setState(() {
           _lesson = lesson;
           _audio = null;
@@ -187,7 +189,7 @@ class _AiTeacherClassroomScreenState extends State<AiTeacherClassroomScreen> {
       }
 
       if (!mounted || generateSeq != _generateSeq) return;
-      if (audio.bytes.isEmpty) {
+      if (audio.bytes.isEmpty && !audio.useDeviceSpeech) {
         setState(() {
           _lesson = lesson;
           _audio = null;
@@ -318,12 +320,12 @@ class _AiTeacherClassroomScreenState extends State<AiTeacherClassroomScreen> {
     GeneratedLesson lesson,
     String topic,
   ) async {
-    final audio = await aiLearningEngine.narrate(
+    final audio = await aiLearningEngine.narrateForPlayback(
       lesson: lesson,
       topic: topic,
       subject: _teacher,
     );
-    if (audio.bytes.isEmpty) {
+    if (audio.bytes.isEmpty && !audio.useDeviceSpeech) {
       throw const AiTtsException(
         'Gemini TTS returned empty audio',
         statusCode: 502,
@@ -407,6 +409,7 @@ class _AiTeacherClassroomScreenState extends State<AiTeacherClassroomScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!enableAiVideoFeature) return const SizedBox.shrink();
     final lesson = _lesson;
     return Scaffold(
       backgroundColor: ClassroomTheme.ice,

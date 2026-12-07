@@ -149,7 +149,7 @@ class _AdminSmartTrickFormScreenState extends State<AdminSmartTrickFormScreen> {
         ),
         const SizedBox(height: 14),
         DropdownButtonFormField<String>(
-          value: _language,
+          initialValue: _language,
           decoration: const InputDecoration(labelText: 'Language'),
           items: const [
             DropdownMenuItem(value: 'mr', child: Text('Marathi')),

@@ -2,6 +2,7 @@ import 'package:mpsc_combine_ai/data/diagnostic_questions.dart';
 import 'package:mpsc_combine_ai/data/student_curriculum.dart';
 import 'package:mpsc_combine_ai/data/student_onboarding.dart';
 import 'package:mpsc_combine_ai/models/test_result.dart';
+import 'package:mpsc_combine_ai/services/mcq_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/weakness_analysis.dart';
 
@@ -115,20 +116,50 @@ List<String> diagnosticImprovementLines({
 class DiagnosticService {
   DiagnosticService({
     StudentProgressRepository? progress,
+    McqRepository? mcqs,
     this.thresholds = WeaknessThresholds.defaults,
-  }) : _progressOverride = progress;
+  }) : _progressOverride = progress,
+       _mcqsOverride = mcqs;
 
   final StudentProgressRepository? _progressOverride;
+  final McqRepository? _mcqsOverride;
   final WeaknessThresholds thresholds;
 
   StudentProgressRepository get _progress =>
       _progressOverride ?? studentProgressRepository;
 
-  List<DiagnosticQuestion> questionsForExam(String targetExam) {
-    if (isGroupBCombinedTargetExam(targetExam) || targetExam.trim().isEmpty) {
-      return groupBDiagnosticQuestions();
+  Future<List<DiagnosticQuestion>> questionsForExam(String targetExam) async {
+    final examId = examIdFromStudentTargetExam(targetExam);
+    final items = await (_mcqsOverride ?? mcqRepository).watchPublished().first;
+    final questions = <DiagnosticQuestion>[];
+    for (final item in items) {
+      if (item.examId != examId) continue;
+      final tags = item.tags
+          .map((tag) => tag.trim().toLowerCase())
+          .where((tag) => tag.startsWith('diagnostic:'))
+          .toList();
+      if (tags.isEmpty) continue;
+      final area = tags.length == 1
+          ? tags.single.substring('diagnostic:'.length).trim()
+          : '';
+      if (area.isEmpty ||
+          item.question.trim().isEmpty ||
+          item.options.length < 2 ||
+          item.options.any((option) => option.trim().isEmpty) ||
+          item.correctIndex < 0 ||
+          item.correctIndex >= item.options.length) {
+        throw FormatException('Invalid diagnostic MCQ: ${item.id}');
+      }
+      questions.add(DiagnosticQuestion(
+        id: item.id,
+        areaId: area,
+        question: item.question,
+        options: item.options,
+        correctIndex: item.correctIndex,
+        explanation: item.explanation,
+      ));
     }
-    return groupBDiagnosticQuestions();
+    return questions;
   }
 
   DiagnosticAttemptResult score({
@@ -166,7 +197,10 @@ class DiagnosticService {
       final attempted = entry.value[0];
       final areaCorrect = entry.value[1];
       final percent = attempted == 0 ? 0.0 : (areaCorrect / attempted) * 100;
-      final chapter = groupBChapterForArea(entry.key);
+      final chapter = isGroupBCombinedTargetExam(targetExam) ||
+              targetExam.trim().isEmpty
+          ? groupBChapterForArea(entry.key)
+          : null;
       areaResults.add(
         DiagnosticAreaResult(
           areaId: entry.key,

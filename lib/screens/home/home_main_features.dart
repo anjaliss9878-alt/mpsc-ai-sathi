@@ -8,8 +8,10 @@ import 'package:mpsc_combine_ai/screens/pyq_screen.dart';
 import 'package:mpsc_combine_ai/screens/study_content/study_content_screen.dart';
 import 'package:mpsc_combine_ai/screens/study_planner_screen.dart';
 import 'package:mpsc_combine_ai/screens/syllabus/syllabus_tracker_screen.dart';
+import 'package:mpsc_combine_ai/screens/videos_screen.dart';
 import 'package:mpsc_combine_ai/screens/weakness/ai_weakness_tracker_screen.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 
 enum MainFeatureId {
   dailyPlanner,
@@ -21,6 +23,7 @@ enum MainFeatureId {
   syllabusTracker,
   jobAlerts,
   onDemandAiVideo,
+  videoLibrary,
   studyContent,
 }
 
@@ -42,7 +45,7 @@ class MainFeatureSpec {
   String get cardKey => 'main-feature-${id.name}';
 }
 
-/// The nine Home-screen Main Features and the existing screens they open.
+/// Home-screen features and the existing screens they open.
 const List<MainFeatureSpec> kMainFeatures = [
   MainFeatureSpec(
     id: MainFeatureId.dailyPlanner,
@@ -108,9 +111,17 @@ const List<MainFeatureSpec> kMainFeatures = [
     buildScreen: _aiVideo,
   ),
   MainFeatureSpec(
+    id: MainFeatureId.videoLibrary,
+    title: 'Study Videos',
+    subtitle: 'Watch published YouTube lessons by subject.',
+    icon: Icons.ondemand_video_rounded,
+    buildScreen: _videos,
+  ),
+  MainFeatureSpec(
     id: MainFeatureId.studyContent,
     title: 'AI Study Content',
-    subtitle: 'Notes from approved books, then MCQ and AI-based PYQ Connections.',
+    subtitle:
+        'Notes from approved books, then MCQ and AI-based PYQ Connections.',
     icon: Icons.auto_stories_rounded,
     buildScreen: _studyContent,
   ),
@@ -125,9 +136,13 @@ Widget _doubts() => const AiTeacherScreen();
 Widget _syllabus() => const SyllabusTrackerScreen();
 Widget _jobs() => const JobAlertsScreen();
 Widget _aiVideo() => const AiTeacherHubScreen();
+Widget _videos() => const VideosScreen();
 Widget _studyContent() => const StudyContentScreen();
 
 void openMainFeature(BuildContext context, MainFeatureSpec feature) {
+  if (feature.id == MainFeatureId.onDemandAiVideo && !enableAiVideoFeature) {
+    return;
+  }
   Navigator.of(
     context,
   ).push(MaterialPageRoute<void>(builder: (_) => feature.buildScreen()));
@@ -138,6 +153,8 @@ const List<MainFeatureId> kHomeMainFeatureIds = [
   MainFeatureId.dailyPlanner,
   MainFeatureId.weaknessTracker,
   MainFeatureId.jobAlerts,
+  if (enableAiVideoFeature) MainFeatureId.onDemandAiVideo,
+  MainFeatureId.videoLibrary,
 ];
 
 List<MainFeatureSpec> homeMainFeatures() => [
@@ -157,7 +174,7 @@ class HomeMainFeaturesSection extends StatelessWidget {
     final features = homeMainFeatures();
     final width = MediaQuery.sizeOf(context).width;
     final crossAxisCount = width >= 720 ? 3 : 2;
-    final aspectRatio = width >= 720 ? 1.25 : 1.02;
+    final aspectRatio = width >= 720 ? 1.4 : 1.12;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -168,7 +185,7 @@ class HomeMainFeaturesSection extends StatelessWidget {
               width: 4,
               height: 20,
               decoration: BoxDecoration(
-                color: AppColors.sky,
+                color: AppColors.gold,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -245,7 +262,7 @@ class MainFeatureCard extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: AppColors.navy.withValues(alpha: 0.08),
+                    color: AppColors.gold.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(feature.icon, color: AppColors.navy, size: 22),
@@ -276,7 +293,7 @@ class MainFeatureCard extends StatelessWidget {
                 Icon(
                   Icons.arrow_forward_ios_rounded,
                   size: 12,
-                  color: AppColors.sky.withValues(alpha: 0.85),
+                  color: AppColors.gold,
                 ),
               ],
             ),

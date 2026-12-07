@@ -9,6 +9,7 @@ import 'package:mpsc_combine_ai/rag/rag_router.dart';
 import 'package:mpsc_combine_ai/rag/rag_source_filter.dart';
 import 'package:mpsc_combine_ai/rag/student_rag_query.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
+import 'package:mpsc_combine_ai/services/daily_ai_usage_repository.dart';
 import 'package:mpsc_combine_ai/services/multi_rag_retrieval.dart';
 import 'package:mpsc_combine_ai/services/rag_grounded_learning_service.dart';
 import 'package:mpsc_combine_ai/services/rag_monitor.dart';
@@ -387,7 +388,7 @@ Future<RagTeacherAnswer> answerWithStudentRag({
   String chapterId = '',
   String subjectId = '',
   String topicId = '',
-}) {
+}) async {
   final uid = authService.currentUser?.uid ?? '';
   if (uid.isEmpty) {
     return ragGroundedLearningService.answer(
@@ -397,6 +398,7 @@ Future<RagTeacherAnswer> answerWithStudentRag({
       subjectHint: subjectHint,
     );
   }
+  await dailyAiUsageRepository.consumeQuery(uid);
   return personalizedMultiRagService.answer(
     uid: uid,
     requesterUid: uid,

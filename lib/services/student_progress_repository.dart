@@ -23,7 +23,7 @@ import 'package:mpsc_combine_ai/utils/json_list.dart';
 /// - `videoProgress/{videoId}`
 class StudentProgressRepository {
   StudentProgressRepository({FirebaseFirestore? firestore})
-      : _db = firestore ?? FirebaseFirestore.instance;
+    : _db = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _db;
 
@@ -47,9 +47,10 @@ class StudentProgressRepository {
     final snap = await _col(uid, 'dailyGoals').doc(key).get();
     if (!snap.exists || snap.data() == null) {
       final empty = StudyGoal.emptyForToday();
-      await _col(uid, 'dailyGoals')
-          .doc(key)
-          .set(empty.toMap(), SetOptions(merge: true));
+      await _col(
+        uid,
+        'dailyGoals',
+      ).doc(key).set(empty.toMap(), SetOptions(merge: true));
       return empty;
     }
     return StudyGoal.fromMap(snap.data()!, key);
@@ -57,7 +58,9 @@ class StudentProgressRepository {
 
   Future<void> saveTodayGoal(String uid, StudyGoal goal) async {
     final key = StudyGoal.todayKey();
-    await _col(uid, 'dailyGoals').doc(key).set(
+    await _col(uid, 'dailyGoals')
+        .doc(key)
+        .set(
           goal.copyWith(updatedAt: DateTime.now()).toMap(),
           SetOptions(merge: true),
         );
@@ -112,23 +115,23 @@ class StudentProgressRepository {
   }
 
   Stream<int> watchStudyStreak(String uid) {
-    return _col(uid, 'dailyGoals')
-        .snapshots()
-        .asyncMap((_) => computeStudyStreak(uid));
+    return _col(
+      uid,
+      'dailyGoals',
+    ).snapshots().asyncMap((_) => computeStudyStreak(uid));
   }
 
   // ── Continue learning ─────────────────────────────────────────────────
 
   Stream<List<ContinueSession>> watchContinueSessions(String uid) {
     return _col(uid, 'continueLearning').snapshots().map((snap) {
-      final list = snap.docs
-          .map((d) => ContinueSession.fromMap(d.data(), d.id))
-          .toList()
-        ..sort((a, b) {
-          final aAt = a.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-          final bAt = b.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-          return bAt.compareTo(aAt);
-        });
+      final list =
+          snap.docs.map((d) => ContinueSession.fromMap(d.data(), d.id)).toList()
+            ..sort((a, b) {
+              final aAt = a.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+              final bAt = b.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+              return bAt.compareTo(aAt);
+            });
       return list;
     });
   }
@@ -151,23 +154,23 @@ class StudentProgressRepository {
       payload: payload,
       updatedAt: DateTime.now(),
     );
-    await _col(uid, 'continueLearning')
-        .doc(id)
-        .set(session.toMap(), SetOptions(merge: true));
+    await _col(
+      uid,
+      'continueLearning',
+    ).doc(id).set(session.toMap(), SetOptions(merge: true));
   }
 
   // ── Bookmarks ─────────────────────────────────────────────────────────
 
   Stream<List<BookmarkItem>> watchBookmarks(String uid) {
     return _col(uid, 'bookmarks').snapshots().map((snap) {
-      final list = snap.docs
-          .map((d) => BookmarkItem.fromMap(d.data(), d.id))
-          .toList()
-        ..sort((a, b) {
-          final aAt = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-          final bAt = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-          return bAt.compareTo(aAt);
-        });
+      final list =
+          snap.docs.map((d) => BookmarkItem.fromMap(d.data(), d.id)).toList()
+            ..sort((a, b) {
+              final aAt = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+              final bAt = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+              return bAt.compareTo(aAt);
+            });
       return list;
     });
   }
@@ -213,20 +216,22 @@ class StudentProgressRepository {
 
   Stream<List<PersistedTestAttempt>> watchTestAttempts(String uid) {
     return _col(uid, 'testAttempts').snapshots().map((snap) {
-      final list = snap.docs
-          .map((d) => PersistedTestAttempt.fromMap(d.data(), d.id))
-          .toList()
-        ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
+      final list =
+          snap.docs
+              .map((d) => PersistedTestAttempt.fromMap(d.data(), d.id))
+              .toList()
+            ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
       return list;
     });
   }
 
   Future<List<PersistedTestAttempt>> getTestAttempts(String uid) async {
     final snap = await _col(uid, 'testAttempts').get();
-    final list = snap.docs
-        .map((d) => PersistedTestAttempt.fromMap(d.data(), d.id))
-        .toList()
-      ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
+    final list =
+        snap.docs
+            .map((d) => PersistedTestAttempt.fromMap(d.data(), d.id))
+            .toList()
+          ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
     return list;
   }
 
@@ -267,6 +272,9 @@ class StudentProgressRepository {
               'correctIndex': q.correctIndex,
               'selectedIndex': q.selectedIndex,
               'explanation': q.explanation,
+              'subjectId': q.subjectId,
+              'subjectTitle': q.subjectTitle,
+              'chapterId': q.chapterId,
             },
           )
           .toList(),
@@ -313,20 +321,18 @@ class StudentProgressRepository {
 
   Stream<List<CertificateItem>> watchCertificates(String uid) {
     return _col(uid, 'certificates').snapshots().map((snap) {
-      final list = snap.docs
-          .map((d) => CertificateItem.fromMap(d.data(), d.id))
-          .toList()
-        ..sort((a, b) => b.issuedAt.compareTo(a.issuedAt));
+      final list =
+          snap.docs.map((d) => CertificateItem.fromMap(d.data(), d.id)).toList()
+            ..sort((a, b) => b.issuedAt.compareTo(a.issuedAt));
       return list;
     });
   }
 
   Future<List<CertificateItem>> getCertificates(String uid) async {
     final snap = await _col(uid, 'certificates').get();
-    final list = snap.docs
-        .map((d) => CertificateItem.fromMap(d.data(), d.id))
-        .toList()
-      ..sort((a, b) => b.issuedAt.compareTo(a.issuedAt));
+    final list =
+        snap.docs.map((d) => CertificateItem.fromMap(d.data(), d.id)).toList()
+          ..sort((a, b) => b.issuedAt.compareTo(a.issuedAt));
     return list;
   }
 
@@ -359,10 +365,10 @@ class StudentProgressRepository {
   }
 
   Future<void> saveStudyPlan(String uid, StudyPlan plan) async {
-    await _col(uid, 'studyPlans').doc(plan.weekKey).set(
-          plan.toMap(),
-          SetOptions(merge: true),
-        );
+    await _col(
+      uid,
+      'studyPlans',
+    ).doc(plan.weekKey).set(plan.toMap(), SetOptions(merge: true));
   }
 
   // ── Personalized daily plans (same studyPlans collection, date-keyed) ─
@@ -385,8 +391,12 @@ class StudentProgressRepository {
   }
 
   Future<void> saveDailyPlan(String uid, DailyStudyPlan plan) async {
-    await _col(uid, 'studyPlans').doc(plan.dateKey).set(
-          plan.copyWith(generatedAt: plan.generatedAt ?? DateTime.now()).toMap(),
+    await _col(uid, 'studyPlans')
+        .doc(plan.dateKey)
+        .set(
+          plan
+              .copyWith(generatedAt: plan.generatedAt ?? DateTime.now())
+              .toMap(),
           SetOptions(merge: true),
         );
   }
@@ -625,15 +635,15 @@ class StudentProgressRepository {
       subjectId: subjectId,
       status: status,
       studyMinutes: (existing?.studyMinutes ?? 0) + extraStudyMinutes,
-      revisionCount: (existing?.revisionCount ?? 0) + (incrementRevision ? 1 : 0),
+      revisionCount:
+          (existing?.revisionCount ?? 0) + (incrementRevision ? 1 : 0),
       completedAt: completedAt,
       lastStudiedAt: now,
       history: trimmed,
     );
-    await _syllabusCol(uid).doc(chapterId).set(
-          next.toMap(),
-          SetOptions(merge: true),
-        );
+    await _syllabusCol(
+      uid,
+    ).doc(chapterId).set(next.toMap(), SetOptions(merge: true));
   }
 
   /// Planner study/revision completion updates syllabus without looping
@@ -695,14 +705,13 @@ class StudentProgressRepository {
 
   Stream<List<VideoProgress>> watchVideoProgress(String uid) {
     return _col(uid, 'videoProgress').snapshots().map((snap) {
-      final list = snap.docs
-          .map((d) => VideoProgress.fromMap(d.data(), d.id))
-          .toList()
-        ..sort((a, b) {
-          final aAt = a.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-          final bAt = b.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-          return bAt.compareTo(aAt);
-        });
+      final list =
+          snap.docs.map((d) => VideoProgress.fromMap(d.data(), d.id)).toList()
+            ..sort((a, b) {
+              final aAt = a.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+              final bAt = b.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+              return bAt.compareTo(aAt);
+            });
       return list;
     });
   }
@@ -724,18 +733,15 @@ class StudentProgressRepository {
     double playbackSpeed = 1.0,
   }) async {
     final clamped = progress.clamp(0.0, 1.0);
-    await _col(uid, 'videoProgress').doc(videoId).set(
-      {
-        'videoId': videoId,
-        'title': title,
-        'subject': subject,
-        'progress': clamped,
-        'completed': completed ?? clamped >= 0.95,
-        'playbackSpeed': playbackSpeed,
-        'updatedAt': DateTime.now().toIso8601String(),
-      },
-      SetOptions(merge: true),
-    );
+    await _col(uid, 'videoProgress').doc(videoId).set({
+      'videoId': videoId,
+      'title': title,
+      'subject': subject,
+      'progress': clamped,
+      'completed': completed ?? clamped >= 0.95,
+      'playbackSpeed': playbackSpeed,
+      'updatedAt': DateTime.now().toIso8601String(),
+    }, SetOptions(merge: true));
     await upsertContinueSession(
       uid: uid,
       id: 'video_$videoId',
@@ -802,7 +808,8 @@ class PersistedTestAttempt {
       maxScore: (map['maxScore'] as num?)?.toDouble() ?? 0,
       percentage: (map['percentage'] as num?)?.toDouble() ?? 0,
       timeTakenSeconds: (map['timeTakenSeconds'] as num?)?.toInt() ?? 0,
-      kind: map['kind'] as String? ?? _kindFromTitle(map['testTitle'] as String?),
+      kind:
+          map['kind'] as String? ?? _kindFromTitle(map['testTitle'] as String?),
       subjectId: map['subjectId'] as String? ?? '',
       chapterId: map['chapterId'] as String? ?? '',
       areaId: map['areaId'] as String? ?? '',
@@ -813,24 +820,27 @@ class PersistedTestAttempt {
           correctIndex: (m['correctIndex'] as num?)?.toInt() ?? 0,
           selectedIndex: (m['selectedIndex'] as num?)?.toInt(),
           explanation: m['explanation'] as String?,
+          subjectId: m['subjectId'] as String? ?? '',
+          subjectTitle: m['subjectTitle'] as String? ?? '',
+          chapterId: m['chapterId'] as String? ?? '',
         );
       }).toList(),
     );
   }
 
   TestResult toTestResult() => TestResult(
-        testTitle: testTitle,
-        dateTime: dateTime,
-        totalQuestions: totalQuestions,
-        attempted: attempted,
-        correct: correct,
-        wrong: wrong,
-        score: score,
-        maxScore: maxScore,
-        percentage: percentage,
-        timeTakenSeconds: timeTakenSeconds,
-        questionResults: questionResults,
-      );
+    testTitle: testTitle,
+    dateTime: dateTime,
+    totalQuestions: totalQuestions,
+    attempted: attempted,
+    correct: correct,
+    wrong: wrong,
+    score: score,
+    maxScore: maxScore,
+    percentage: percentage,
+    timeTakenSeconds: timeTakenSeconds,
+    questionResults: questionResults,
+  );
 }
 
 String _kindFromTitle(String? title) {

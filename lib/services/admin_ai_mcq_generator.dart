@@ -11,11 +11,10 @@ import 'package:mpsc_combine_ai/utils/json_list.dart';
 /// Always [NoteWorkflowStatus.draft] — never auto-published.
 class AdminAiMcqGenerator {
   AdminAiMcqGenerator({
-    RagGroundedLearningService? rag,
-    GeminiRestClient? gemini,
+    this._rag,
+    this._gemini,
     this.apiKey = '',
-  })  : _rag = rag,
-        _gemini = gemini;
+  });
 
   final RagGroundedLearningService? _rag;
   final GeminiRestClient? _gemini;

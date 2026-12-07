@@ -1,3 +1,5 @@
+// ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
+
 import 'dart:async';
 import 'dart:html' as html;
 
@@ -12,6 +14,7 @@ class WebHtmlAudio {
   StreamSubscription<html.Event>? _timeSub;
   StreamSubscription<html.Event>? _errorSub;
   bool _playing = false;
+  bool _playStarted = false;
 
   bool get hasSource {
     final src = _el?.src ?? '';
@@ -32,6 +35,7 @@ class WebHtmlAudio {
   }
 
   bool get isPlaying => _playing && !(_el?.paused ?? true);
+  bool get hasStarted => _playStarted;
 
   void Function()? onEnded;
   void Function(Duration position, Duration duration)? onTimeUpdate;
@@ -44,6 +48,10 @@ class WebHtmlAudio {
       ..controls = false
       ..style.display = 'none';
     html.document.body?.append(el);
+    el.onPlay.listen((_) {
+      _playing = true;
+      _playStarted = true;
+    });
     _endedSub = el.onEnded.listen((_) {
       _playing = false;
       onEnded?.call();
@@ -63,6 +71,7 @@ class WebHtmlAudio {
     if (url.trim().isEmpty) return;
     final el = _ensure();
     if (el.src == url) return;
+    _playStarted = false;
     el.src = url;
     el.load();
   }
@@ -104,6 +113,7 @@ class WebHtmlAudio {
 
   void stop() {
     _playing = false;
+    _playStarted = false;
     try {
       _el?.pause();
       _el?.currentTime = 0;

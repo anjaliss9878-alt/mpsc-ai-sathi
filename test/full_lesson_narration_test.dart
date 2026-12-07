@@ -13,26 +13,29 @@ import 'package:mpsc_combine_ai/services/ai_tts_service.dart';
 void main() {
   final service = FullLessonNarrationService();
 
-  test('lecture script joins beats with single spaces and no stacked ellipses', () {
-    final script = service.buildLectureScript(
-      beats: const [
-        TeachingBeat(
-          kind: TeachingBeatKind.concept,
-          slideIndex: 0,
-          speakText: 'पहिली वाक्य।',
-        ),
-        TeachingBeat(
-          kind: TeachingBeatKind.example,
-          slideIndex: 0,
-          speakText: 'दुसरी वाक्य।',
-        ),
-      ],
-    );
-    expect(script, 'पहिली वाक्य। दुसरी वाक्य।');
-    expect(script.contains('......'), isFalse);
-    expect(script.contains('……'), isFalse);
-    expect(RegExp(r'\s{2,}').hasMatch(script), isFalse);
-  });
+  test(
+    'lecture script joins beats with single spaces and no stacked ellipses',
+    () {
+      final script = service.buildLectureScript(
+        beats: const [
+          TeachingBeat(
+            kind: TeachingBeatKind.concept,
+            slideIndex: 0,
+            speakText: 'पहिली वाक्य।',
+          ),
+          TeachingBeat(
+            kind: TeachingBeatKind.example,
+            slideIndex: 0,
+            speakText: 'दुसरी वाक्य।',
+          ),
+        ],
+      );
+      expect(script, 'पहिली वाक्य। दुसरी वाक्य।');
+      expect(script.contains('......'), isFalse);
+      expect(script.contains('……'), isFalse);
+      expect(RegExp(r'\s{2,}').hasMatch(script), isFalse);
+    },
+  );
 
   test('beat spans cover 0..duration with no gaps', () {
     const total = Duration(seconds: 40);
@@ -91,6 +94,38 @@ void main() {
     expect(scaled.spans.last.end, const Duration(seconds: 20));
   });
 
+  test(
+    'withDuration scales measured cue boundaries instead of text weights',
+    () {
+      final bundle = LessonAudioBundle(
+        bytes: Uint8List(8),
+        mimeType: 'audio/wav',
+        duration: const Duration(seconds: 10),
+        script: 'a b',
+        spans: const [
+          BeatAudioSpan(
+            beatIndex: 0,
+            slideIndex: 0,
+            text: 'a',
+            start: Duration.zero,
+            end: Duration(seconds: 2),
+          ),
+          BeatAudioSpan(
+            beatIndex: 1,
+            slideIndex: 1,
+            text: 'b',
+            start: Duration(seconds: 2),
+            end: Duration(seconds: 10),
+          ),
+        ],
+      );
+      final scaled = bundle.withDuration(const Duration(seconds: 20));
+      expect(scaled.spans.first.end, const Duration(seconds: 4));
+      expect(scaled.spans.last.start, const Duration(seconds: 4));
+      expect(scaled.spans.last.end, const Duration(seconds: 20));
+    },
+  );
+
   test('alignment spans map each beat from character timings', () {
     final spans = beatSpansFromAlignment(
       texts: const ['ab', 'cd'],
@@ -103,7 +138,10 @@ void main() {
     expect(spans, hasLength(2));
     expect(spans.first.start, Duration.zero);
     expect(spans.last.end, const Duration(milliseconds: 500));
-    expect(spans[0].end <= spans[1].start || spans[0].end == spans[1].start, isTrue);
+    expect(
+      spans[0].end <= spans[1].start || spans[0].end == spans[1].start,
+      isTrue,
+    );
   });
 
   test('synthesize posts one /ai/tts request for Gemini voice', () async {

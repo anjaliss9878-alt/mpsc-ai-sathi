@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mpsc_combine_ai/screens/ai_teacher_hub_screen.dart';
+import 'package:mpsc_combine_ai/screens/ai_teacher_classroom/ai_teacher_classroom_screen.dart';
 import 'package:mpsc_combine_ai/screens/ai_teacher_screen.dart';
 import 'package:mpsc_combine_ai/screens/current_affairs_screen.dart';
 import 'package:mpsc_combine_ai/screens/home/home_main_features.dart';
@@ -10,10 +11,59 @@ import 'package:mpsc_combine_ai/screens/pyq_screen.dart';
 import 'package:mpsc_combine_ai/screens/study_content/study_content_screen.dart';
 import 'package:mpsc_combine_ai/screens/study_planner_screen.dart';
 import 'package:mpsc_combine_ai/screens/syllabus/syllabus_tracker_screen.dart';
+import 'package:mpsc_combine_ai/screens/videos_screen.dart';
 import 'package:mpsc_combine_ai/screens/weakness/ai_weakness_tracker_screen.dart';
+import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 
 void main() {
-  testWidgets('Home Main Features shows the three Home cards only', (
+  test('AI Video Home exposure follows its feature flag', () {
+    expect(
+      kMainFeatures.any(
+        (feature) => feature.id == MainFeatureId.onDemandAiVideo,
+      ),
+      isTrue,
+    );
+    expect(
+      homeMainFeatures().any(
+        (feature) => feature.id == MainFeatureId.onDemandAiVideo,
+      ),
+      enableAiVideoFeature,
+    );
+    expect(
+      homeMainFeatures().any(
+        (feature) => feature.id == MainFeatureId.videoLibrary,
+      ),
+      isTrue,
+    );
+  });
+
+  testWidgets('disabled AI Teacher hub does not load its classroom', (
+    tester,
+  ) async {
+    if (enableAiVideoFeature) return;
+    await tester.pumpWidget(const MaterialApp(home: AiTeacherHubScreen()));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('AI शिक्षक'), findsNothing);
+  });
+
+  testWidgets('disabled classroom route does not render video UI', (
+    tester,
+  ) async {
+    if (enableAiVideoFeature) return;
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: AiTeacherClassroomScreen(initialTopic: 'Indian polity'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('AI शिक्षक'), findsNothing);
+  });
+
+  testWidgets('Home Main Features shows enabled Home cards only', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -30,8 +80,10 @@ void main() {
     );
 
     expect(find.text('Main Features'), findsOneWidget);
-    expect(find.byType(MainFeatureCard), findsNWidgets(3));
-    expect(homeMainFeatures(), hasLength(3));
+    expect(
+      find.byType(MainFeatureCard),
+      findsNWidgets(homeMainFeatures().length),
+    );
 
     for (final feature in homeMainFeatures()) {
       expect(find.text(feature.title), findsOneWidget);
@@ -43,7 +95,11 @@ void main() {
     expect(find.text('Smart Practice + Test Series'), findsNothing);
     expect(find.text('Instant Doubt Solving'), findsNothing);
     expect(find.text('Syllabus Tracker + Progress'), findsNothing);
-    expect(find.text('On-Demand AI Video'), findsNothing);
+    expect(
+      find.text('On-Demand AI Video'),
+      enableAiVideoFeature ? findsOneWidget : findsNothing,
+    );
+    expect(find.text('Study Videos'), findsOneWidget);
   });
 
   testWidgets('Main Features grid fits a phone-width Home layout', (
@@ -76,15 +132,19 @@ void main() {
     );
 
     expect(find.text('Main Features'), findsOneWidget);
-    expect(find.byType(MainFeatureCard), findsNWidgets(3));
+    expect(
+      find.byType(MainFeatureCard),
+      findsNWidgets(homeMainFeatures().length),
+    );
     expect(errors.where((e) => e.toString().contains('overflowed')), isEmpty);
   });
 
-  test('the three Home Main Feature cards open their existing screens', () {
+  test('Home Main Feature cards open their existing screens', () {
     final visible = homeMainFeatures();
     expect(visible[0].buildScreen(), isA<StudyPlannerScreen>());
     expect(visible[1].buildScreen(), isA<AiWeaknessTrackerScreen>());
     expect(visible[2].buildScreen(), isA<JobAlertsScreen>());
+    expect(visible[3].buildScreen(), isA<VideosScreen>());
   });
 
   test('other existing feature screens remain available', () {
@@ -97,6 +157,12 @@ void main() {
     expect(kMainFeatures[5].buildScreen(), isA<AiTeacherScreen>());
     expect(kMainFeatures[6].buildScreen(), isA<SyllabusTrackerScreen>());
     expect(kMainFeatures[8].buildScreen(), isA<AiTeacherHubScreen>());
+    expect(
+      kMainFeatures
+          .firstWhere((feature) => feature.id == MainFeatureId.videoLibrary)
+          .buildScreen(),
+      isA<VideosScreen>(),
+    );
     expect(kMainFeatures.last.buildScreen(), isA<StudyContentScreen>());
   });
 

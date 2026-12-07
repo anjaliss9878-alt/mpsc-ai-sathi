@@ -14,4 +14,12 @@ class AppColors {
   static const cardWhite = Colors.white;
   static const textPrimary = Color(0xFF0B2A4A);
   static const textSecondary = Color(0xFF5A6B85);
+
+  static const nightBackground = Color(0xFF121A24);
+  static const nightSurface = Color(0xFF1B2633);
+  static const nightSurfaceRaised = Color(0xFF243242);
+  static const nightTextPrimary = Color(0xFFF1F5F9);
+  static const nightTextSecondary = Color(0xFFBCC8D6);
+  static const nightSky = Color(0xFFAFC6FF);
+  static const nightOrange = Color(0xFFFFB28C);
 }

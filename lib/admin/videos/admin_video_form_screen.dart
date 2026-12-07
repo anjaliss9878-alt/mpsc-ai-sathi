@@ -31,6 +31,7 @@ class _AdminVideoFormScreenState extends State<AdminVideoFormScreen> {
   late String _sourceType = widget.existing?.sourceType ?? 'youtube';
   late String _thumbnailUrl = widget.existing?.thumbnailUrl ?? '';
   late bool _isFree = widget.existing?.isFree ?? true;
+  late bool _isFreePreview = widget.existing?.isFreePreview ?? false;
   bool _isSaving = false;
 
   @override
@@ -65,6 +66,7 @@ class _AdminVideoFormScreenState extends State<AdminVideoFormScreen> {
         thumbnailUrl: thumbnail,
         durationSeconds: minutes * 60,
         isFree: _isFree,
+        isFreePreview: _isFreePreview,
       );
       if (widget.existing == null) {
         await videoRepository.add(item);
@@ -166,6 +168,15 @@ class _AdminVideoFormScreenState extends State<AdminVideoFormScreen> {
           subtitle: const Text('Turn off to mark this as a Paid video'),
           value: _isFree,
           onChanged: (v) => setState(() => _isFree = v),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Free Preview / Demo'),
+          subtitle: const Text(
+            'Allow non-enrolled students to open this paid video.',
+          ),
+          value: _isFreePreview,
+          onChanged: (v) => setState(() => _isFreePreview = v),
         ),
       ],
     );

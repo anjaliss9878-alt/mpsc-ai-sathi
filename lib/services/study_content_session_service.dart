@@ -67,10 +67,10 @@ class StudyContentSession {
   RagQuickRevision? revision;
   RagTeacherAnswer? explanation;
 
-  List<String> get sourceIds => [
+  List<String> get sourceIds => {
         for (final h in hits)
           if (h.chunk.sourceId.isNotEmpty) h.chunk.sourceId,
-      ].toSet().toList();
+      }.toList();
 }
 
 /// Composes existing RAG retrieve + /rag/learn. Never falls back to generic Gemini.

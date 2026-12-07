@@ -37,6 +37,9 @@ class PyqItem {
     this.difficulty = 'Medium',
     this.source = '',
     this.status = NoteWorkflowStatus.published,
+    this.isFreePreview = false,
+    this.isCancelled = false,
+    this.marks = 1,
   });
 
   final String id;
@@ -65,6 +68,11 @@ class PyqItem {
   final String difficulty;
   final String source;
   final NoteWorkflowStatus status;
+  final bool isFreePreview;
+
+  /// MPSC-cancelled question (bonus); shown in study mode but never scored.
+  final bool isCancelled;
+  final double marks;
 
   String get groupId => targetGroup;
 
@@ -132,6 +140,9 @@ class PyqItem {
       difficulty: map['difficulty'] as String? ?? 'Medium',
       source: map['source'] as String? ?? '',
       status: status,
+      isFreePreview: map['isFreePreview'] == true,
+      isCancelled: map['isCancelled'] == true,
+      marks: (map['marks'] as num?)?.toDouble() ?? 1,
     );
   }
 
@@ -161,6 +172,9 @@ class PyqItem {
       'difficulty': difficulty,
       'source': source,
       'status': contentWorkflowStatusToString(status),
+      'isFreePreview': isFreePreview,
+      'isCancelled': isCancelled,
+      'marks': marks,
       'updatedAt': DateTime.now().toIso8601String(),
     };
   }
@@ -189,6 +203,9 @@ class PyqItem {
     String? difficulty,
     String? source,
     NoteWorkflowStatus? status,
+    bool? isFreePreview,
+    bool? isCancelled,
+    double? marks,
   }) {
     final nextStatus = status ?? this.status;
     return PyqItem(
@@ -215,6 +232,9 @@ class PyqItem {
       difficulty: difficulty ?? this.difficulty,
       source: source ?? this.source,
       status: nextStatus,
+      isFreePreview: isFreePreview ?? this.isFreePreview,
+      isCancelled: isCancelled ?? this.isCancelled,
+      marks: marks ?? this.marks,
     );
   }
 }

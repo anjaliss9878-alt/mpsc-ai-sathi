@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/screens/ai_teacher_classroom/ai_teacher_classroom_screen.dart'
     deferred as ai_classroom;
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 import 'package:mpsc_combine_ai/utils/student_copy.dart';
 import 'package:mpsc_combine_ai/widgets/dhada_progress.dart';
 
@@ -36,6 +37,7 @@ class _AiTeacherHubScreenState extends State<AiTeacherHubScreen> {
   }
 
   Future<void> _load() async {
+    if (!enableAiVideoFeature) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -62,6 +64,7 @@ class _AiTeacherHubScreenState extends State<AiTeacherHubScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!enableAiVideoFeature) return const SizedBox.shrink();
     if (_loading) {
       return Scaffold(
         backgroundColor: AppColors.background,

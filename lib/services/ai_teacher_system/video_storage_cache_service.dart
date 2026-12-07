@@ -146,7 +146,7 @@ class VideoStorageCacheService {
           response.bodyBytes.length < 10000) {
         return null;
       }
-      return tts_io.writeTtsCacheFile(
+      return await tts_io.writeTtsCacheFile(
         'aivideo_$key',
         response.bodyBytes,
         ext: 'mp4',

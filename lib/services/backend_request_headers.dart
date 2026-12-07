@@ -20,7 +20,7 @@ Future<Map<String, String>> backendJsonHeaders({
   IdTokenProvider? idToken,
 }) async {
   final headers = <String, String>{'Content-Type': 'application/json'};
-  final token = '${await (idToken ?? defaultBackendIdToken)() ?? ''}'.trim();
+  final token = (await (idToken ?? defaultBackendIdToken)() ?? '').trim();
   if (token.isNotEmpty) {
     headers['Authorization'] = 'Bearer $token';
   }

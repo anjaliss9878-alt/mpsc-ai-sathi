@@ -1,11 +1,11 @@
 {
-    "name": "MPSC AI SATHI",
-    "short_name": "AI SATHI",
+    "name": "MPSC AI SAARTHI",
+    "short_name": "AI SAARTHI",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0B2A4A",
     "theme_color": "#0B2A4A",
-    "description": "MPSC AI SATHI — यशाचा मार्ग, AI च्या सोबतीने",
+    "description": "MPSC AI SAARTHI — यशाचा मार्ग, AI च्या सोबतीने",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

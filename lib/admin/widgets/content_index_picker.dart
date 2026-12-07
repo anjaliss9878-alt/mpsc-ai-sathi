@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mpsc_combine_ai/admin/widgets/admin_content_index_helpers.dart';
 import 'package:mpsc_combine_ai/data/student_curriculum.dart';
 import 'package:mpsc_combine_ai/models/chapter_item.dart';
 import 'package:mpsc_combine_ai/models/content_index.dart';
@@ -29,7 +30,10 @@ class ContentIndexSelection {
   final String topicTitle;
 
   bool get isComplete =>
-      examId.isNotEmpty && subjectId.isNotEmpty && chapterId.isNotEmpty && topicId.isNotEmpty;
+      examId.isNotEmpty &&
+      subjectId.isNotEmpty &&
+      chapterId.isNotEmpty &&
+      topicId.isNotEmpty;
 }
 
 /// Reuses Part 1 `exams` / `subjects` / `chapters`. Group B/C is a field,
@@ -39,16 +43,20 @@ class ContentIndexPicker extends StatefulWidget {
     super.key,
     required this.initial,
     required this.onChanged,
+    this.repository,
   });
 
   final ContentIndexSelection initial;
   final ValueChanged<ContentIndexSelection> onChanged;
+  final NotesRepository? repository;
 
   @override
   State<ContentIndexPicker> createState() => _ContentIndexPickerState();
 }
 
 class _ContentIndexPickerState extends State<ContentIndexPicker> {
+  NotesRepository get _repository => widget.repository ?? notesRepository;
+
   late ContentIndexSelection _value;
   List<ExamItem> _exams = const [];
   List<SubjectItem> _subjects = const [];
@@ -63,18 +71,21 @@ class _ContentIndexPickerState extends State<ContentIndexPicker> {
   }
 
   Future<void> _load() async {
-    await notesRepository.ensureDefaultExam();
-    final exams = await notesRepository.getExamsOnce();
-    final subjects = await notesRepository.getSubjectsOnce();
+    await _repository.ensureDefaultExam();
+    final exams = await _repository.getExamsOnce();
+    final subjects = await _repository.getSubjectsOnce();
     if (!mounted) return;
     setState(() {
-      _exams = exams.isEmpty ? [ExamItem.mpscCombine()] : exams;
+      _exams = adminContentIndexExamChoices(exams);
       _subjects = subjects;
     });
     await _loadChapters(_value.subjectId, keepChapter: true);
   }
 
-  Future<void> _loadChapters(String subjectId, {bool keepChapter = false}) async {
+  Future<void> _loadChapters(
+    String subjectId, {
+    bool keepChapter = false,
+  }) async {
     if (subjectId.isEmpty) {
       setState(() {
         _rootChapters = const [];
@@ -82,7 +93,7 @@ class _ContentIndexPickerState extends State<ContentIndexPicker> {
       });
       return;
     }
-    final all = await notesRepository.getChaptersOnce(subjectId);
+    final all = await _repository.getChaptersOnce(subjectId);
     final roots = all.where((c) => c.parentChapterId.isEmpty).toList();
     var chapterId = keepChapter ? _value.chapterId : '';
     if (chapterId.isNotEmpty && !roots.any((c) => c.id == chapterId)) {
@@ -124,7 +135,10 @@ class _ContentIndexPickerState extends State<ContentIndexPicker> {
               topicId: topicId,
               subjectTitle: _subjectTitle(subjectId),
               chapterTitle: _titleOf(_rootChapters, chapterId),
-              topicTitle: _titleOf(_topics.isEmpty ? _rootChapters : _topics, topicId),
+              topicTitle: _titleOf(
+                _topics.isEmpty ? _rootChapters : _topics,
+                topicId,
+              ),
             ),
     );
   }
@@ -151,14 +165,15 @@ class _ContentIndexPickerState extends State<ContentIndexPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final exams = _exams.isEmpty ? [ExamItem.mpscCombine()] : _exams;
+    final exams = adminContentIndexExamChoices(_exams);
     final subjects = adminSubjectsForExam(_subjects, _value.examId);
     final topicItems = _topics.isEmpty && _value.chapterId.isNotEmpty
         ? [
             ChapterItem(
               id: _value.chapterId,
               subjectId: _value.subjectId,
-              title: '${_value.chapterTitle.isEmpty ? "Chapter" : _value.chapterTitle} (use as topic)',
+              title:
+                  '${_value.chapterTitle.isEmpty ? "Chapter" : _value.chapterTitle} (use as topic)',
               order: 0,
             ),
           ]
@@ -168,7 +183,9 @@ class _ContentIndexPickerState extends State<ContentIndexPicker> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DropdownButtonFormField<String>(
-          value: exams.any((e) => e.id == _value.examId) ? _value.examId : exams.first.id,
+          initialValue: exams.any((e) => e.id == _value.examId)
+              ? _value.examId
+              : exams.first.id,
           decoration: const InputDecoration(labelText: 'Exam'),
           items: [
             for (final e in exams)
@@ -177,17 +194,14 @@ class _ContentIndexPickerState extends State<ContentIndexPicker> {
           onChanged: (v) {
             if (v == null) return;
             _emit(
-              ContentIndexSelection(
-                examId: v,
-                targetGroup: _value.targetGroup,
-              ),
+              ContentIndexSelection(examId: v, targetGroup: _value.targetGroup),
             );
             _loadChapters('');
           },
         ),
         const SizedBox(height: 12),
         DropdownButtonFormField<TargetGroup>(
-          value: _value.targetGroup,
+          initialValue: _value.targetGroup,
           decoration: const InputDecoration(labelText: 'Target'),
           items: [
             for (final g in TargetGroup.values)
@@ -195,14 +209,14 @@ class _ContentIndexPickerState extends State<ContentIndexPicker> {
           ],
           onChanged: (v) {
             if (v == null) return;
-            _emit(
-              _value.copy(targetGroup: v),
-            );
+            _emit(_value.copy(targetGroup: v));
           },
         ),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
-          value: subjects.any((s) => s.id == _value.subjectId) ? _value.subjectId : null,
+          initialValue: subjects.any((s) => s.id == _value.subjectId)
+              ? _value.subjectId
+              : null,
           decoration: const InputDecoration(labelText: 'Subject'),
           items: [
             for (final s in subjects)
@@ -223,7 +237,7 @@ class _ContentIndexPickerState extends State<ContentIndexPicker> {
         ),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
-          value: _rootChapters.any((c) => c.id == _value.chapterId)
+          initialValue: _rootChapters.any((c) => c.id == _value.chapterId)
               ? _value.chapterId
               : null,
           decoration: const InputDecoration(labelText: 'Chapter'),
@@ -234,7 +248,7 @@ class _ContentIndexPickerState extends State<ContentIndexPicker> {
           onChanged: (v) {
             if (v == null) return;
             _loadChapters(_value.subjectId, keepChapter: false).then((_) async {
-              final all = await notesRepository.getChaptersOnce(_value.subjectId);
+              final all = await _repository.getChaptersOnce(_value.subjectId);
               final topics = all.where((c) => c.parentChapterId == v).toList();
               if (!mounted) return;
               setState(() => _topics = topics);
@@ -255,7 +269,9 @@ class _ContentIndexPickerState extends State<ContentIndexPicker> {
         ),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
-          value: topicItems.any((t) => t.id == _value.topicId) ? _value.topicId : null,
+          initialValue: topicItems.any((t) => t.id == _value.topicId)
+              ? _value.topicId
+              : null,
           decoration: const InputDecoration(labelText: 'Topic'),
           items: [
             for (final t in topicItems)
@@ -263,12 +279,7 @@ class _ContentIndexPickerState extends State<ContentIndexPicker> {
           ],
           onChanged: (v) {
             if (v == null) return;
-            _emit(
-              _value.copy(
-                topicId: v,
-                topicTitle: _titleOf(topicItems, v),
-              ),
-            );
+            _emit(_value.copy(topicId: v, topicTitle: _titleOf(topicItems, v)));
           },
         ),
       ],

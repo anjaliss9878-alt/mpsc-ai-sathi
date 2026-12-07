@@ -104,6 +104,26 @@ void main() {
     expect(seconds[1], closeTo(4, 0.01));
   });
 
+  test('slide holds include pauses before the next aligned narration', () {
+    const spans = [
+      BeatAudioSpan(
+        beatIndex: 0,
+        slideIndex: 0,
+        text: 'पहिली',
+        start: Duration.zero,
+        end: Duration(seconds: 2),
+      ),
+      BeatAudioSpan(
+        beatIndex: 1,
+        slideIndex: 1,
+        text: 'दुसरी',
+        start: Duration(seconds: 4),
+        end: Duration(seconds: 10),
+      ),
+    ];
+    expect(slideSecondsFromSpans(spans: spans, slideCount: 2), [4, 6]);
+  });
+
   test('lecture uses TTS slide holds when durationSeconds is present', () {
     const lecture = ClassroomLecture(
       title: 'चाचणी',

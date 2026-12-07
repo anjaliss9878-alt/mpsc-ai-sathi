@@ -4,12 +4,14 @@ import 'package:mpsc_combine_ai/screens/mcq_practice_screen.dart';
 import 'package:mpsc_combine_ai/screens/mock_tests_screen.dart';
 import 'package:mpsc_combine_ai/screens/pyq_screen.dart';
 import 'package:mpsc_combine_ai/screens/revision/revision_hub_screen.dart';
+import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/study_planner_screen.dart';
 import 'package:mpsc_combine_ai/screens/syllabus/syllabus_subject_screen.dart';
 import 'package:mpsc_combine_ai/services/ai_weakness_tracker.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 
 /// Student weakness overview from real tests + classroom quizzes + syllabus.
@@ -100,6 +102,14 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
                         icon: const Icon(Icons.quiz_outlined),
                         label: const Text('Take a test'),
                       ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: _openRevisionCourse,
+                        icon: const Icon(Icons.flag_rounded),
+                        label: const Text(
+                          'Open 40-Day Group C Revision Course',
+                        ),
+                      ),
                     ],
                   );
                 }
@@ -107,6 +117,12 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
                   padding: const EdgeInsets.all(16),
                   children: [
                     _OverviewCard(snapshot: data, analysis: analysis),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _openRevisionCourse,
+                      icon: const Icon(Icons.flag_rounded),
+                      label: const Text('40-Day Group C Revision + PYQ Course'),
+                    ),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
                       onPressed: () => Navigator.of(context).push(
@@ -164,6 +180,14 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
     );
   }
 
+  Future<void> _openRevisionCourse() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const GroupCRevisionCourseScreen(),
+      ),
+    );
+  }
+
   Future<void> _openAction(
     BuildContext context,
     WeaknessAction action,
@@ -179,9 +203,9 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
           MaterialPageRoute<void>(builder: (_) => const McqPracticeScreen()),
         );
       case WeaknessActionKind.pyq:
-        await Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const PyqScreen()),
-        );
+        await Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const PyqScreen()));
       case WeaknessActionKind.test:
         await Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const MockTestsScreen()),
@@ -198,9 +222,7 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
       case WeaknessActionKind.syllabus:
         if (topic.subjectId.isEmpty) {
           await Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => const StudyPlannerScreen(),
-            ),
+            MaterialPageRoute<void>(builder: (_) => const StudyPlannerScreen()),
           );
           return;
         }
@@ -223,9 +245,9 @@ class _SectionTitle extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(
         text,
-        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-            ),
+        style: Theme.of(
+          context,
+        ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
       ),
     );
   }
@@ -273,7 +295,10 @@ class _OverviewCard extends StatelessWidget {
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
               for (final line in analysis.diagnosticComparisons)
-                Text(line, style: const TextStyle(color: AppColors.textSecondary)),
+                Text(
+                  line,
+                  style: const TextStyle(color: AppColors.textSecondary),
+                ),
             ],
             const SizedBox(height: 8),
             Text(
@@ -281,7 +306,10 @@ class _OverviewCard extends StatelessWidget {
               'Improving ${snapshot.thresholds.improvingMin.round()}–${(snapshot.thresholds.strongMin - 1).round()}% · '
               'Weak ${snapshot.thresholds.weakMin.round()}–${(snapshot.thresholds.improvingMin - 1).round()}% · '
               'Critical < ${snapshot.thresholds.weakMin.round()}%',
-              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
             ),
           ],
         ),
@@ -332,15 +360,28 @@ class _WeakAreaCard extends StatelessWidget {
             if (topic.repeatedMistakes)
               const Text(
                 'Repeated mistakes',
-                style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  color: AppColors.orange,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             const SizedBox(height: 6),
             Wrap(
               spacing: 6,
               children: [
-                for (final action in topic.actions.take(3))
+                for (final action
+                    in topic.actions
+                        .where(
+                          (action) =>
+                              enableAiVideoFeature ||
+                              action.kind != WeaknessActionKind.aiTeacher,
+                        )
+                        .take(3))
                   ActionChip(
-                    label: Text(action.label, style: const TextStyle(fontSize: 12)),
+                    label: Text(
+                      action.label,
+                      style: const TextStyle(fontSize: 12),
+                    ),
                     onPressed: () => onAction(action),
                   ),
               ],
@@ -381,10 +422,10 @@ class _SubjectGroups extends StatelessWidget {
                     child: Text(
                       s.diagnosticPercent == null
                           ? '${s.subjectTitle}: ${s.accuracyPercent.round()}% '
-                              '(${s.correct}/${s.attempted}) · ${s.trend.label}'
+                                '(${s.correct}/${s.attempted}) · ${s.trend.label}'
                           : '${s.subjectTitle}: ${s.diagnosticPercent!.round()}% → '
-                              '${s.latestPercent.round()}% '
-                              '(${s.correct}/${s.attempted}) · ${s.band.label}',
+                                '${s.latestPercent.round()}% '
+                                '(${s.correct}/${s.attempted}) · ${s.band.label}',
                     ),
                   ),
             ],
@@ -413,17 +454,20 @@ class _TopicTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: ListTile(
-        title: Text(topic.label, style: const TextStyle(fontWeight: FontWeight.w700)),
+        title: Text(
+          topic.label,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
         subtitle: Text(
           topic.hasPerformance
               ? '${topic.subjectTitle.isEmpty ? '' : '${topic.subjectTitle} · '}'
-                  'Overall ${topic.accuracyPercent.round()}% · '
-                  'Latest ${topic.latestPercent.round()}% · '
-                  'Best ${topic.bestPercent.round()}% · '
-                  '${topic.attempted} questions · '
-                  'Correct ${topic.correct} / Wrong ${topic.wrong} · '
-                  '${topic.band.label} · ${topic.trend.label}'
-                  '${topic.syllabusStatus == null ? '' : ' · ${_statusMr(topic.syllabusStatus!)}'}'
+                    'Overall ${topic.accuracyPercent.round()}% · '
+                    'Latest ${topic.latestPercent.round()}% · '
+                    'Best ${topic.bestPercent.round()}% · '
+                    '${topic.attempted} questions · '
+                    'Correct ${topic.correct} / Wrong ${topic.wrong} · '
+                    '${topic.band.label} · ${topic.trend.label}'
+                    '${topic.syllabusStatus == null ? '' : ' · ${_statusMr(topic.syllabusStatus!)}'}'
               : 'Not enough data',
         ),
         trailing: _BandChip(band: topic.band),
@@ -455,7 +499,9 @@ class _SyllabusMix extends StatelessWidget {
                 )
               else
                 for (final t in items)
-                  Text('${t.subjectTitle} → ${t.label} (${t.accuracyPercent.round()}%)'),
+                  Text(
+                    '${t.subjectTitle} → ${t.label} (${t.accuracyPercent.round()}%)',
+                  ),
             ],
           ),
         ),
@@ -473,13 +519,11 @@ class _SyllabusMix extends StatelessWidget {
 }
 
 class _ActionsList extends StatelessWidget {
-  const _ActionsList({
-    required this.analysis,
-    required this.onAction,
-  });
+  const _ActionsList({required this.analysis, required this.onAction});
 
   final WeaknessAnalysisResult analysis;
-  final void Function(WeaknessAction action, TopicWeaknessReport topic) onAction;
+  final void Function(WeaknessAction action, TopicWeaknessReport topic)
+  onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -493,10 +537,20 @@ class _ActionsList extends StatelessWidget {
     return Column(
       children: [
         for (final topic in topics)
-          for (final action in topic.actions.take(2))
+          for (final action
+              in topic.actions
+                  .where(
+                    (action) =>
+                        enableAiVideoFeature ||
+                        action.kind != WeaknessActionKind.aiTeacher,
+                  )
+                  .take(2))
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.chevron_right_rounded, color: AppColors.orange),
+              leading: const Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.orange,
+              ),
               title: Text(action.label),
               subtitle: Text(topic.label),
               onTap: () => onAction(action, topic),

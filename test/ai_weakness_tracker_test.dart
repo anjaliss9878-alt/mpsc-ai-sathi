@@ -1,6 +1,5 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mpsc_combine_ai/data/diagnostic_questions.dart';
 import 'package:mpsc_combine_ai/data/student_onboarding.dart';
 import 'package:mpsc_combine_ai/models/chapter_item.dart';
 import 'package:mpsc_combine_ai/models/student_profile.dart';
@@ -14,6 +13,8 @@ import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
+
+import 'diagnostic_questions_fixture.dart';
 
 class _FixedSyllabus extends SyllabusProgressTracker {
   _FixedSyllabus(this.snapshot);
@@ -125,7 +126,11 @@ void main() {
     expect(t.bandFor(49), WeaknessBand.weak);
     expect(t.bandFor(0), WeaknessBand.weak);
 
-    const custom = WeaknessThresholds(strongMin: 90, improvingMin: 70, weakMin: 50);
+    const custom = WeaknessThresholds(
+      strongMin: 90,
+      improvingMin: 70,
+      weakMin: 50,
+    );
     expect(custom.bandFor(85), WeaknessBand.improving);
     expect(custom.bandFor(49), WeaknessBand.critical);
   });
@@ -217,11 +222,7 @@ void main() {
     );
 
     final empty = analyzeWeakness(
-      WeaknessAnalysisInput(
-        now: now,
-        syllabus: _syllabus(),
-        samples: const [],
-      ),
+      WeaknessAnalysisInput(now: now, syllabus: _syllabus(), samples: const []),
     );
     expect(empty.hasPerformance, isFalse);
     expect(empty.overallTrend, PerformanceTrend.insufficient);
@@ -233,9 +234,7 @@ void main() {
       WeaknessAnalysisInput(
         now: now,
         syllabus: _syllabus(),
-        samples: [
-          _sample(at: now, correct: 0, attempted: 0),
-        ],
+        samples: [_sample(at: now, correct: 0, attempted: 0)],
       ),
     );
     expect(result.hasPerformance, isFalse);
@@ -243,24 +242,27 @@ void main() {
     expect(result.topics, isEmpty);
   });
 
-  test('repeated mistakes, stale revision, and exam importance raise priority', () {
-    final result = analyzeWeakness(
-      WeaknessAnalysisInput(
-        now: now,
-        syllabus: _syllabus(),
-        samples: [
-          _sample(at: DateTime(2026, 8, 1), correct: 3, attempted: 10),
-          _sample(at: DateTime(2026, 8, 18), correct: 2, attempted: 10),
-        ],
-      ),
-    );
-    final rights = result.topics.singleWhere((t) => t.chapterId == 'rights');
-    expect(rights.repeatedMistakes, isTrue);
-    expect(rights.examImportant, isTrue);
-    expect(rights.priority, greaterThan(40));
-    expect(rights.band, WeaknessBand.weak);
-    expect(result.weakCompleted.any((t) => t.chapterId == 'rights'), isTrue);
-  });
+  test(
+    'repeated mistakes, stale revision, and exam importance raise priority',
+    () {
+      final result = analyzeWeakness(
+        WeaknessAnalysisInput(
+          now: now,
+          syllabus: _syllabus(),
+          samples: [
+            _sample(at: DateTime(2026, 8, 1), correct: 3, attempted: 10),
+            _sample(at: DateTime(2026, 8, 18), correct: 2, attempted: 10),
+          ],
+        ),
+      );
+      final rights = result.topics.singleWhere((t) => t.chapterId == 'rights');
+      expect(rights.repeatedMistakes, isTrue);
+      expect(rights.examImportant, isTrue);
+      expect(rights.priority, greaterThan(40));
+      expect(rights.band, WeaknessBand.weak);
+      expect(result.weakCompleted.any((t) => t.chapterId == 'rights'), isTrue);
+    },
+  );
 
   test('syllabus mix distinguishes incomplete vs completed weakness', () {
     final result = analyzeWeakness(
@@ -316,7 +318,10 @@ void main() {
 
   test('student data is isolated by uid', () async {
     final db = FakeFirebaseFirestore();
-    await db.collection('subjects').doc('pol').set(
+    await db
+        .collection('subjects')
+        .doc('pol')
+        .set(
           SubjectItem(
             id: 'pol',
             title: 'Polity',
@@ -325,7 +330,10 @@ void main() {
             order: 1,
           ).toMap(),
         );
-    await db.collection('chapters').doc('rights').set(
+    await db
+        .collection('chapters')
+        .doc('rights')
+        .set(
           ChapterItem(
             id: 'rights',
             subjectId: 'pol',
@@ -391,7 +399,10 @@ void main() {
 
   test('MCQ practice attempts update weakness with kind mcq', () async {
     final db = FakeFirebaseFirestore();
-    await db.collection('subjects').doc('geo').set(
+    await db
+        .collection('subjects')
+        .doc('geo')
+        .set(
           SubjectItem(
             id: 'geo',
             title: 'Geography',
@@ -400,7 +411,10 @@ void main() {
             order: 1,
           ).toMap(),
         );
-    await db.collection('chapters').doc('monsoon').set(
+    await db
+        .collection('chapters')
+        .doc('monsoon')
+        .set(
           ChapterItem(
             id: 'monsoon',
             subjectId: 'geo',
@@ -446,6 +460,63 @@ void main() {
     expect(snap.weakTopics, isNotEmpty);
   });
 
+  test(
+    'full-length tagged wrong answers create chapter weakness signals',
+    () async {
+      final db = FakeFirebaseFirestore();
+      final progress = StudentProgressRepository(firestore: db);
+      await progress.saveTestAttempt(
+        'student_a',
+        TestResult(
+          testTitle: 'MPSC Group C Full-Length Mock 1',
+          dateTime: now,
+          totalQuestions: 2,
+          attempted: 2,
+          correct: 0,
+          wrong: 2,
+          score: 0,
+          maxScore: 4,
+          percentage: 0,
+          timeTakenSeconds: 120,
+          questionResults: const [
+            QuestionResult(
+              question: 'Question one',
+              options: ['A', 'B', 'C', 'D'],
+              correctIndex: 0,
+              selectedIndex: 1,
+              subjectId: 'pol',
+              subjectTitle: 'Polity',
+              chapterId: 'rights',
+            ),
+            QuestionResult(
+              question: 'Question two',
+              options: ['A', 'B', 'C', 'D'],
+              correctIndex: 0,
+              selectedIndex: 2,
+              subjectId: 'pol',
+              subjectTitle: 'Polity',
+              chapterId: 'rights',
+            ),
+          ],
+        ),
+      );
+      final tracker = FirestoreAiWeaknessTracker(
+        progress: progress,
+        classroom: LessonProgressRepository(firestore: db),
+        syllabus: _FixedSyllabus(_syllabus()),
+        profiles: ProfileRepository(firestore: db),
+      );
+
+      final snapshot = await tracker.load('student_a', now: now);
+      expect(snapshot.signals, hasLength(1));
+      expect(snapshot.signals.single.chapterId, 'rights');
+      expect(snapshot.signals.single.subjectId, 'pol');
+      expect(snapshot.signals.single.attempted, 2);
+      expect(snapshot.signals.single.wrong, 2);
+      expect(snapshot.weakTopics.single.label, 'Fundamental Rights');
+    },
+  );
+
   test('0% with real attempts is Weak, unattempted topics are omitted', () {
     final result = analyzeWeakness(
       WeaknessAnalysisInput(
@@ -460,7 +531,10 @@ void main() {
     expect(result.topics.single.accuracyPercent, 0);
     expect(result.topics.single.band, WeaknessBand.weak);
     expect(result.topics.any((t) => t.chapterId == 'earth'), isFalse);
-    expect(result.topics.any((t) => t.band == WeaknessBand.insufficient), isFalse);
+    expect(
+      result.topics.any((t) => t.band == WeaknessBand.insufficient),
+      isFalse,
+    );
   });
 
   test('PYQ without chapter metadata is not guessed onto a topic', () {
@@ -487,170 +561,178 @@ void main() {
     expect(result.topics, isEmpty);
   });
 
-  test('diagnostic area stays Economy; later MCQ updates latest band and planner',
-      () async {
-    final db = FakeFirebaseFirestore();
-    final progress = StudentProgressRepository(firestore: db);
-    final diagnostic = DiagnosticService(progress: progress);
-    final questions = groupBDiagnosticQuestions();
-    final selected = List<int?>.generate(questions.length, (i) {
-      if (questions[i].areaId == 'economy') {
-        return (questions[i].correctIndex + 1) % questions[i].options.length;
-      }
-      return questions[i].correctIndex;
-    });
-    final scored = diagnostic.score(
-      attemptId: 'diag_eco',
-      targetExam: kTargetExamGroupBCombined,
-      questions: questions,
-      selected: selected,
-      now: DateTime(2026, 9, 1, 10),
-    );
-    await diagnostic.persist('student_w', scored);
+  test(
+    'diagnostic area stays Economy; later MCQ updates latest band and planner',
+    () async {
+      final db = FakeFirebaseFirestore();
+      final progress = StudentProgressRepository(firestore: db);
+      final diagnostic = DiagnosticService(progress: progress);
+      final questions = groupBDiagnosticQuestions();
+      final selected = List<int?>.generate(questions.length, (i) {
+        if (questions[i].areaId == 'economy') {
+          return (questions[i].correctIndex + 1) % questions[i].options.length;
+        }
+        return questions[i].correctIndex;
+      });
+      final scored = diagnostic.score(
+        attemptId: 'diag_eco',
+        targetExam: kTargetExamGroupBCombined,
+        questions: questions,
+        selected: selected,
+        now: DateTime(2026, 9, 1, 10),
+      );
+      await diagnostic.persist('student_w', scored);
 
-    final profiles = ProfileRepository(firestore: db);
-    await profiles.saveProfile(
-      StudentProfile(
+      final profiles = ProfileRepository(firestore: db);
+      await profiles.saveProfile(
+        StudentProfile(
+          uid: 'student_w',
+          name: 'Asha',
+          email: 'a@x.com',
+          mobile: '9999999999',
+          targetExam: kTargetExamGroupBCombined,
+          dailyStudyHours: 5,
+          onboardingCompleted: true,
+          diagnosticCompleted: true,
+        ),
+      );
+
+      final syllabus = groupBFallbackSyllabus();
+      final tracker = FirestoreAiWeaknessTracker(
+        progress: progress,
+        classroom: LessonProgressRepository(firestore: db),
+        syllabus: _FixedSyllabus(syllabus),
+        profiles: profiles,
+      );
+
+      final afterDiag = await tracker.load(
+        'student_w',
+        syllabus: syllabus,
+        now: DateTime(2026, 9, 1, 11),
+      );
+      final economyTopics = afterDiag.signals
+          .where(
+            (s) =>
+                s.subjectTitle == 'Economy' || s.chapterId.contains('economy'),
+          )
+          .toList();
+      expect(economyTopics, isNotEmpty);
+      expect(
+        afterDiag.signals.any((s) => s.subjectTitle == 'General Ability Test'),
+        isFalse,
+      );
+      expect(economyTopics.first.isWeak, isTrue);
+
+      final economyChapter = groupBChapterForArea('economy')!;
+      await progress.saveTestAttempt(
+        'student_w',
+        TestResult(
+          testTitle: 'Basics of Indian Economy MCQ',
+          dateTime: DateTime(2026, 9, 2, 12),
+          totalQuestions: 10,
+          attempted: 10,
+          correct: 3,
+          wrong: 7,
+          score: 3,
+          maxScore: 10,
+          percentage: 30,
+          timeTakenSeconds: 60,
+          questionResults: const [],
+        ),
+        kind: 'mcq',
+        subjectId: economyChapter.subjectId,
+        chapterId: economyChapter.id,
+        areaId: 'economy',
+      );
+
+      final afterLow = await tracker.load(
+        'student_w',
+        syllabus: syllabus,
+        now: DateTime(2026, 9, 2, 13),
+      );
+      final low = afterLow.signals.singleWhere(
+        (s) => s.chapterId == economyChapter.id,
+      );
+      expect(low.scorePercent, 30);
+      expect(low.isWeak, isTrue);
+      expect(low.priority, greaterThan(0));
+
+      final lowPlan = DailyPlannerService().buildPlan(
         uid: 'student_w',
-        name: 'Asha',
-        email: 'a@x.com',
-        mobile: '9999999999',
-        targetExam: kTargetExamGroupBCombined,
-        dailyStudyHours: 5,
-        onboardingCompleted: true,
-        diagnosticCompleted: true,
-      ),
-    );
+        prefs: const PlannerPrefs(
+          targetExam: kTargetExamGroupBCombined,
+          examDate: '',
+          dailyHours: 5,
+          preparationDurationDays: 90,
+        ),
+        dateKey: '2026-09-02',
+        syllabus: syllabus,
+        weakness: afterLow,
+        now: DateTime(2026, 9, 2, 13),
+      );
+      expect(lowPlan.adaptationNotes.join(' '), contains('Weak: Economy'));
 
-    final syllabus = groupBFallbackSyllabus();
-    final tracker = FirestoreAiWeaknessTracker(
-      progress: progress,
-      classroom: LessonProgressRepository(firestore: db),
-      syllabus: _FixedSyllabus(syllabus),
-      profiles: profiles,
-    );
+      await progress.saveTestAttempt(
+        'student_w',
+        TestResult(
+          testTitle: 'Basics of Indian Economy MCQ 2',
+          dateTime: DateTime(2026, 9, 3, 12),
+          totalQuestions: 10,
+          attempted: 10,
+          correct: 9,
+          wrong: 1,
+          score: 9,
+          maxScore: 10,
+          percentage: 90,
+          timeTakenSeconds: 50,
+          questionResults: const [],
+        ),
+        kind: 'mcq',
+        subjectId: economyChapter.subjectId,
+        chapterId: economyChapter.id,
+        areaId: 'economy',
+      );
 
-    final afterDiag = await tracker.load(
-      'student_w',
-      syllabus: syllabus,
-      now: DateTime(2026, 9, 1, 11),
-    );
-    final economyTopics = afterDiag.signals
-        .where((s) => s.subjectTitle == 'Economy' || s.chapterId.contains('economy'))
-        .toList();
-    expect(economyTopics, isNotEmpty);
-    expect(
-      afterDiag.signals.any((s) => s.subjectTitle == 'General Ability Test'),
-      isFalse,
-    );
-    expect(economyTopics.first.isWeak, isTrue);
+      final afterHigh = await tracker.load(
+        'student_w',
+        syllabus: syllabus,
+        now: DateTime(2026, 9, 3, 13),
+      );
+      final high = afterHigh.signals.singleWhere(
+        (s) => s.chapterId == economyChapter.id,
+      );
+      expect(high.scorePercent, 90);
+      expect(high.isStrong, isTrue);
+      expect(high.isWeak, isFalse);
 
-    final economyChapter = groupBChapterForArea('economy')!;
-    await progress.saveTestAttempt(
-      'student_w',
-      TestResult(
-        testTitle: 'Basics of Indian Economy MCQ',
-        dateTime: DateTime(2026, 9, 2, 12),
-        totalQuestions: 10,
-        attempted: 10,
-        correct: 3,
-        wrong: 7,
-        score: 3,
-        maxScore: 10,
-        percentage: 30,
-        timeTakenSeconds: 60,
-        questionResults: const [],
-      ),
-      kind: 'mcq',
-      subjectId: economyChapter.subjectId,
-      chapterId: economyChapter.id,
-      areaId: 'economy',
-    );
-
-    final afterLow = await tracker.load(
-      'student_w',
-      syllabus: syllabus,
-      now: DateTime(2026, 9, 2, 13),
-    );
-    final low = afterLow.signals.singleWhere(
-      (s) => s.chapterId == economyChapter.id,
-    );
-    expect(low.scorePercent, 30);
-    expect(low.isWeak, isTrue);
-    expect(low.priority, greaterThan(0));
-
-    final lowPlan = DailyPlannerService().buildPlan(
-      uid: 'student_w',
-      prefs: const PlannerPrefs(
-        targetExam: kTargetExamGroupBCombined,
-        examDate: '',
-        dailyHours: 5,
-        preparationDurationDays: 90,
-      ),
-      dateKey: '2026-09-02',
-      syllabus: syllabus,
-      weakness: afterLow,
-      now: DateTime(2026, 9, 2, 13),
-    );
-    expect(lowPlan.adaptationNotes.join(' '), contains('Weak: Economy'));
-
-    await progress.saveTestAttempt(
-      'student_w',
-      TestResult(
-        testTitle: 'Basics of Indian Economy MCQ 2',
-        dateTime: DateTime(2026, 9, 3, 12),
-        totalQuestions: 10,
-        attempted: 10,
-        correct: 9,
-        wrong: 1,
-        score: 9,
-        maxScore: 10,
-        percentage: 90,
-        timeTakenSeconds: 50,
-        questionResults: const [],
-      ),
-      kind: 'mcq',
-      subjectId: economyChapter.subjectId,
-      chapterId: economyChapter.id,
-      areaId: 'economy',
-    );
-
-    final afterHigh = await tracker.load(
-      'student_w',
-      syllabus: syllabus,
-      now: DateTime(2026, 9, 3, 13),
-    );
-    final high = afterHigh.signals.singleWhere(
-      (s) => s.chapterId == economyChapter.id,
-    );
-    expect(high.scorePercent, 90);
-    expect(high.isStrong, isTrue);
-    expect(high.isWeak, isFalse);
-
-    final highPlan = DailyPlannerService().buildPlan(
-      uid: 'student_w',
-      prefs: const PlannerPrefs(
-        targetExam: kTargetExamGroupBCombined,
-        examDate: '',
-        dailyHours: 5,
-        preparationDurationDays: 90,
-      ),
-      dateKey: '2026-09-03',
-      syllabus: syllabus,
-      weakness: afterHigh,
-      now: DateTime(2026, 9, 3, 13),
-    );
-    expect(highPlan.adaptationNotes.join(' '), isNot(contains('Weak: Economy')));
-    expect(
-      highPlan.tasks.any(
-        (t) =>
-            t.subject == 'History' ||
-            t.subject == 'Marathi' ||
-            t.subject == 'Current Affairs' ||
-            t.subject == 'Geography' ||
-            t.subject == 'Polity',
-      ),
-      isTrue,
-    );
-  });
+      final highPlan = DailyPlannerService().buildPlan(
+        uid: 'student_w',
+        prefs: const PlannerPrefs(
+          targetExam: kTargetExamGroupBCombined,
+          examDate: '',
+          dailyHours: 5,
+          preparationDurationDays: 90,
+        ),
+        dateKey: '2026-09-03',
+        syllabus: syllabus,
+        weakness: afterHigh,
+        now: DateTime(2026, 9, 3, 13),
+      );
+      expect(
+        highPlan.adaptationNotes.join(' '),
+        isNot(contains('Weak: Economy')),
+      );
+      expect(
+        highPlan.tasks.any(
+          (t) =>
+              t.subject == 'History' ||
+              t.subject == 'Marathi' ||
+              t.subject == 'Current Affairs' ||
+              t.subject == 'Geography' ||
+              t.subject == 'Polity',
+        ),
+        isTrue,
+      );
+    },
+  );
 }

@@ -1,21 +1,32 @@
 # Admin Panel — Setup Guide
 
-MPSC COMBINE AI now has a full Firestore-backed content layer plus a
-separate **Admin Panel** for managing it. This doc covers the one-time
-setup needed to use it.
+MPSC COMBINE AI has a Firestore-backed content layer and an **Admin Panel**
+managed from the same app and login. This doc covers the one-time setup needed
+to use it.
 
 ## 1. Architecture at a glance
 
 - **Firebase project**: `mpsc-3f4ef` (already wired into `lib/firebase_options.dart`).
-- **Student app** entry point: `lib/main.dart`.
-- **Admin Panel** entry point: `lib/admin_main.dart` — a completely separate
-  `MaterialApp` (`AdminApp`) that is never bundled into the student mobile
-  build. It shares the same Firestore models/repositories as the student
-  app, so any change made there is instantly visible in the student app
-  via `.snapshots()` streams — no app update required.
+- **App entry point**: `lib/main.dart`. All users sign in through one login;
+  the app checks the authenticated UID against `admin/{uid}` (then legacy
+  `admins/{uid}`) and routes allow-listed users to the Admin Dashboard.
+  Other authenticated users go to the Student app. Admin routes retain a
+  separate allow-list guard, and Firestore rules continue to enforce access.
+- **Legacy web launcher**: `lib/admin_main.dart` forwards to `lib/main.dart`;
+  new builds should use the shared entry point directly.
+- Admin content and student screens share Firestore models/repositories, so
+  published changes are visible through live `.snapshots()` streams.
 - **Content collections** (all top-level in Firestore):
   `subjects`, `chapters`, `notes`, `mcqs`, `pyqs`, `tests`, `currentAffairs`,
   `videos`, `liveClasses`, `faculty`, `liveClassAttendance`.
+
+Group C pricing is managed in **Group C Course Upload → Pricing & Offer**
+and stored on `crashCourses/group_c` as `sellingPrice`, `mrp`, and
+`offerLabel`. The student card shows the saved values or an empty state.
+The dashboard's **Clear Old Dummy/Starter Data** action deletes only
+unchanged, identifiable Group C starter MCQs. It preserves shared syllabus
+IDs and edited records; older unmarked samples must be reviewed and deleted
+individually in the relevant admin content list.
 - **Admin allow-list**: `admin/{uid}` — a Firebase Auth user can open the
   Admin Panel only if a document with their UID exists in this collection.
   This collection is **not writable by any client** (see `firestore.rules`),
@@ -23,6 +34,15 @@ setup needed to use it.
 
   > Both the app (`AdminRepository`) and `firestore.rules` / `storage.rules`
   > accept **either** `admin/{uid}` (singular) **or** `admins/{uid}` (plural).
+  > Firebase Authentication verifies the email and password; authorization
+  > uses the authenticated UID, not the document's email or a `role` field
+  > on a student profile. The optional email in the allow-list is informational.
+  > The app checks the allow-list from the server and requires connectivity.
+  > Rules enforce access independently, including after an admin is removed.
+  > An open admin screen is not automatically closed on allow-list removal;
+  > Firestore and Storage reject subsequent privileged operations. All
+  > allow-listed UIDs have the same rules-level privileges, regardless of
+  > any `role` field on their allow-list document.
   > If Notes Save still returns `permission-denied`, the rules file on the
   > Firebase project is stale — redeploy from this repo (step 2).
 
@@ -63,27 +83,107 @@ while Notes create/update/delete still fail with Firestore `permission-denied`.
      tab, next to the user you just created).
    - Fields: add `email` (string) with their email — used only for your
      own reference, not by the security rules.
-3. That's it — this user can now sign in to the Admin Panel.
+3. That's it — this user can sign in through the common login and will be
+   routed to the Admin Dashboard.
 
-## 4. Run the Admin Panel
+## 4. Run the app
 
 ```bash
-flutter run -d chrome -t lib/admin_main.dart
+flutter run -d chrome -t lib/main.dart
 ```
 
-(Or build it for web hosting: `flutter build web -t lib/admin_main.dart`.)
+(Or build it for web hosting: `flutter build web -t lib/main.dart`.)
 
-Sign in with the admin email/password from step 3. On first login, use:
+Sign in with the admin email/password from step 3. Other accounts are routed
+to the Student app. On first admin login, use:
 
 - **"Import MPSC structure"** — seeds all **10 subjects** and **every topic**
   (chapters) idempotently by `slug`. Safe to re-run; does not wipe existing
   PDF/AI summary content on topics that already exist.
-- **"Import MPSC structure + samples"** — same curriculum plus starter
-  MCQ/Test/CA/Video/PYQ samples for empty collections.
+Sample and starter-content import actions are no longer available on the
+dashboard. Upload authored material through the content management screens.
+For onboarding diagnostics, publish MCQs for the student's exam and add one
+tag such as `diagnostic:history` or `diagnostic:polity` to each question.
+Students can skip the diagnostic when no tagged questions are published;
+loading errors are displayed separately.
 
-Student empty-state on Notes also offers **MPSC विषय रचना लोड करा**.
+### Group C crash course
 
-## 5. Run the student app (unchanged)
+In **Group C Course Upload → Content Upload**, select Polity and choose
+multiple chapter notes named `P 1.docx`, `P1.docx`, or `Polity 1.docx`
+through `P 10.docx`. Review the detected chapter in the preview; select it
+manually if the filename is not recognized. Polity MCQ banks named `PM1.docx`,
+`PM2.docx`, and so on are numbered sets; choose 25 or 50 questions per test.
+Re-uploading the same chapter or set updates its deterministic documents.
+Existing separately seeded chapter records and admin-authored titles are not
+deleted or renamed; review legacy content if it is still visible.
+
+For Geography, names such as `G 1.docx`, `Geo 1.docx`, and
+`Geography 1.docx` map to chapters 1–10; `GM1.docx`, `GM2.docx`, and so on
+identify MCQ sets. Embedded PNG, JPEG, WebP and GIF images are uploaded to
+Firebase Storage and appear inline, including inside scrollable tables; tap an
+image in student notes to zoom. On web, image loading can fall back to an HTML
+image when cross-origin decoding is blocked. Download URLs must still be valid;
+HTML fallback images may not appear in Flutter screenshots.
+Unsupported vector drawings and editable charts still generate a warning:
+review the preview and use a PDF for those visuals.
+Deploy the updated Storage rules before importing images. Identical images
+reuse deterministic chapter/index/content-hash paths, so a failed import
+cannot overwrite images in the existing note. Changed images use new paths;
+old image versions remain in Storage for later administrative review.
+
+For Economics (the **Economy** subject), `E 1.docx`, `Eco 1.docx`, and
+`Economics 1.docx` map to chapters 1–10; `EM1.docx`, `EM2.docx`, and so on
+identify MCQ sets. The same unsupported-chart warning and PDF limitation apply.
+
+For General Science (the **Science** subject), `S 1.docx`, `Sci 1.docx`, and
+`Science 1.docx` map to chapters 1–12; `SM1.docx`, `SM2.docx`, and so on
+identify MCQ sets. Common numeric subscript and superscript runs are retained;
+other runs use `_(...)` or `^(...)` notation. Office Math equations may lose
+structure: review the preview and use a PDF for unsupported diagrams and
+equations.
+
+For Current Affairs, `CA 1.docx`, `C 1.docx`, `Current 1.docx`, or
+`Module 1.docx` map to modules 1–8. `CAM1.docx` and `CM1.docx` identify the
+same MCQ set, and similarly for other set numbers; re-uploading either name
+updates the same test documents.
+
+For Maths / Reasoning, `M 1.docx`, `Math 1.docx`, `Maths 1.docx`,
+`MR 1.docx`, and `CSAT 1.docx` map to modules 1–8. `MM1.docx` and
+`MRM1.docx` identify the same numbered MCQ set. Office Math fractions are
+imported as `(numerator)/(denominator)`, with simple roots and scripts retained;
+review the preview for other equation structures and unsupported diagrams.
+The legacy curriculum retains separate
+arithmetic and reasoning subject IDs, with modules 1–5 and 6–8 respectively.
+
+The student course displays the seven Group C subjects and official chapter
+and module titles without requiring a starter import. Notes, questions,
+tests, videos and pricing come from Firestore. Use the course upload tabs to
+manage them and to set free-preview access.
+
+In the 40-day revision course, subject-revision days open the corresponding
+Group C notes. Both subject-test days show all published MCQ banks uploaded
+for that subject alongside any tests assigned to that specific day. Imported
+banks retain their free-preview setting; other banks require course enrollment.
+Bank and chapter-practice options are shuffled deterministically for display,
+including previously uploaded content. Position-dependent choices such as
+“वरील सर्व” stay in place; explanations should avoid referring to option
+letters or numbers. Saved in-progress bank answers retain their original
+indices so they remain valid after this update.
+
+The catalog lives at `crashCourses/group_c/subjects/{subjectId}/chapters/{chapterId}/topics/{topicId}`;
+it does not write to the existing `subjects`, `chapters`, MCQ, or RAG
+collections. Signed-in students can read this catalog; only allow-listed
+admins can write it. Chapter notes are available under Revision Notes. When
+the AI video feature is enabled, the subject AppBar's Chapter topics action
+opens this separate catalog and its AI classroom entry point.
+
+Rules also authorize the separate `group_c_crash_courses` collection and its
+descendants with the same permissions. The app and importer do not read or
+write that collection; adding the rule does not move or merge its data. Deploy
+the rules to the Firebase project used by the app and sign in before reading.
+
+## 5. Run the shared app
 
 ```bash
 flutter run -t lib/main.dart

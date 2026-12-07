@@ -1,35 +1,132 @@
 {
-  "version": "2.0.0",
-  "tasks": [
-    {
-      "label": "Ensure AI classroom worker",
-      "type": "shell",
-      "command": "powershell.exe",
-      "args": [
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        "${workspaceFolder}\\tool\\ensure_classroom_video_backend.ps1"
-      ],
-      "isBackground": true,
-      "problemMatcher": {
-        "owner": "ai-classroom-worker",
-        "pattern": {
-          "regexp": "^(.*)$",
-          "message": 1
-        },
-        "background": {
-          "activeOnStart": true,
-          "beginsPattern": "^Ensuring AI classroom worker",
-          "endsPattern": "^(AI classroom worker already ready|Starting classroom video backend)"
-        }
-      },
-      "presentation": {
-        "reveal": "silent",
-        "panel": "dedicated",
-        "clear": false
-      }
-    }
-  ]
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Ensure AI classroom worker",
+			"type": "shell",
+			"command": "powershell.exe",
+			"args": [
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"${workspaceFolder}\\tool\\ensure_classroom_video_backend.ps1"
+			],
+			"isBackground": true,
+			"problemMatcher": {
+				"owner": "ai-classroom-worker",
+				"pattern": {
+					"regexp": "^(.*)$",
+					"message": 1
+				},
+				"background": {
+					"activeOnStart": true,
+					"beginsPattern": "^Ensuring AI classroom worker",
+					"endsPattern": "^(AI classroom worker already ready|Starting classroom video backend)"
+				}
+			},
+			"presentation": {
+				"reveal": "silent",
+				"panel": "dedicated",
+				"clear": false
+			}
+		},
+		{
+			"label": "Run Flutter app in Chrome",
+			"type": "shell",
+			"command": "powershell.exe",
+			"args": [
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"${workspaceFolder}\\tool\\flutter_web.ps1",
+				"-Mode",
+				"run",
+				"-Port",
+				"8080"
+			],
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Run Flutter app in Chrome (direct)",
+			"type": "process",
+			"command": "powershell.exe",
+			"args": [
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"${workspaceFolder}\\tool\\flutter_safe.ps1",
+				"run",
+				"--device-id=chrome",
+				"--target",
+				"lib\\main.dart"
+			],
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Analyze Flutter lib (short-path SDK)",
+			"type": "process",
+			"command": "powershell.exe",
+			"args": [
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"${workspaceFolder}\\tool\\flutter_safe.ps1",
+				"analyze",
+				"lib"
+			],
+			"problemMatcher": []
+		},
+		{
+			"label": "Build Flutter Web (short-path SDK)",
+			"type": "process",
+			"command": "powershell.exe",
+			"args": [
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"${workspaceFolder}\\tool\\flutter_safe.ps1",
+				"build",
+				"web"
+			],
+			"problemMatcher": []
+		},
+		{
+			"label": "Build Windows (short-path SDK)",
+			"type": "process",
+			"command": "powershell.exe",
+			"args": [
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"${workspaceFolder}\\tool\\flutter_safe.ps1",
+				"build",
+				"windows"
+			],
+			"problemMatcher": []
+		},
+		{
+			"label": "Build Android APK (short-path SDK)",
+			"type": "process",
+			"command": "powershell.exe",
+			"args": [
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"${workspaceFolder}\\tool\\flutter_safe.ps1",
+				"build",
+				"apk",
+				"--debug"
+			],
+			"problemMatcher": []
+		}
+	]
 }

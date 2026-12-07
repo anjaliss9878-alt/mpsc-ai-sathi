@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/screens/auth/forgot_password_screen.dart';
+import 'package:mpsc_combine_ai/screens/auth/phone_otp_screen.dart';
 import 'package:mpsc_combine_ai/screens/auth/signup_screen.dart';
+import 'package:mpsc_combine_ai/screens/legal/legal_policies_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/theme/app_brand.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
@@ -118,6 +120,18 @@ class _LoginScreenState extends State<LoginScreen> {
               isLoading: _isLoading,
               onPressed: _submit,
             ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _isLoading
+                  ? null
+                  : () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const PhoneOtpScreen(),
+                        ),
+                      ),
+              icon: const Icon(Icons.phone_android_rounded),
+              label: const Text('Continue with Phone (OTP)'),
+            ),
             const SizedBox(height: 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -138,6 +152,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ],
             ),
+            const LegalPoliciesEntryLink(),
           ],
         ),
       ),

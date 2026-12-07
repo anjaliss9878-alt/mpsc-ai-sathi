@@ -227,7 +227,7 @@ class VideoGenerationPipeline {
         }
 
         if (cached != null && cached.lesson.slides.length >= kMinEduSlides) {
-          return _finishFromLesson(
+          return await _finishFromLesson(
             lesson: cached.lesson,
             topic: trimmed,
             fromCache: true,
@@ -345,7 +345,7 @@ class VideoGenerationPipeline {
 
       await _videoCache.writeLesson(trimmed, lesson);
 
-      return _finishFromLesson(
+      return await _finishFromLesson(
         lesson: lesson,
         topic: trimmed,
         fromCache: false,

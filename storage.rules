@@ -43,6 +43,11 @@ service firebase.storage {
       allow write: if isAdmin();
     }
 
+    match /group_c_notes/{subjectId}/{noteId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
     match /audio/{fileName} {
       allow read: if isSignedIn();
       allow write: if isSignedIn()

@@ -5,6 +5,7 @@ class WebHtmlAudio {
   Duration get position => Duration.zero;
   Duration get duration => Duration.zero;
   bool get isPlaying => false;
+  bool get hasStarted => false;
 
   void Function()? onEnded;
   void Function(Duration position, Duration duration)? onTimeUpdate;

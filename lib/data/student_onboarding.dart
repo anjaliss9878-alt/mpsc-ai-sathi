@@ -1,5 +1,7 @@
 import 'package:mpsc_combine_ai/data/mpsc_group_b_chapters.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_b_structure.dart';
+import 'package:mpsc_combine_ai/data/mpsc_group_c_prelims.dart';
+import 'package:mpsc_combine_ai/data/subject_notes_data.dart';
 import 'package:mpsc_combine_ai/data/student_curriculum.dart';
 import 'package:mpsc_combine_ai/models/chapter_item.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
@@ -11,12 +13,14 @@ import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
 const List<String> kOnboardingTargetExamOptions = [
   'MPSC Group B Combined',
   'MPSC Rajyaseva',
+  kTargetExamGroupCPrelims,
   'MPSC Group C',
   'UPSC',
   'Other',
 ];
 
 const String kTargetExamGroupBCombined = 'MPSC Group B Combined';
+const String kTargetExamGroupCPrelims = 'MPSC Combine Group C Prelims';
 
 /// Target exam labels for Signup / Profile / Planner.
 /// New onboarding options come first; legacy labels stay so existing
@@ -71,6 +75,7 @@ int resolvedPreparationDays({
     final left = exam.difference(today).inDays;
     if (left > 0) return left;
   }
+
   if (preparationDurationDays > 0) return preparationDurationDays;
   return 90;
 }
@@ -82,11 +87,19 @@ bool isGroupBCombinedTargetExam(String exam) {
       t.contains(kGroupBCombinedExamId);
 }
 
+bool isGroupCPrelimsTargetExam(String exam) {
+  final target = exam.toLowerCase();
+  return target.contains('group c') ||
+      target.contains('गट क') ||
+      target.contains(kGroupCPrelimsExamId);
+}
+
 /// Maps a student profile `targetExam` label to the Firestore exam document id
 /// used by notes, RAG sources, and retrieval filters.
 String examIdFromStudentTargetExam(String targetExam) {
   if (targetExam.trim().isEmpty) return kGroupBCombinedExamId;
   if (isGroupBCombinedTargetExam(targetExam)) return kGroupBCombinedExamId;
+  if (isGroupCPrelimsTargetExam(targetExam)) return kGroupCPrelimsExamId;
   return kDefaultExamId;
 }
 
@@ -136,7 +149,8 @@ SyllabusProgressSnapshot groupBFallbackSyllabus() {
     topics: [
       for (final chapter in mpscGroupBCombinedChapters())
         SyllabusTopicProgress(
-          subject: subjects[chapter.subjectId] ??
+          subject:
+              subjects[chapter.subjectId] ??
               SubjectItem(
                 id: chapter.subjectId,
                 title: chapter.subjectId,
@@ -147,6 +161,49 @@ SyllabusProgressSnapshot groupBFallbackSyllabus() {
           chapter: chapter,
           status: SyllabusTopicStatus.pending,
         ),
+    ],
+  );
+}
+
+/// In-memory Group C syllabus for planner/weakness classification when the
+/// student's published Firestore syllabus has not loaded yet.
+SyllabusProgressSnapshot groupCPrelimsFallbackSyllabus() {
+  final subjects = {
+    for (final seed in mpscGroupCPrelimsSubjects)
+      seed.id: SubjectItem(
+        id: seed.id,
+        title: seed.subject.title,
+        subtitle: 'MPSC Combine Group C Prelims',
+        iconName: seed.iconName,
+        order: mpscGroupCPrelimsSubjects.indexOf(seed),
+        slug: seed.slug,
+        nameEn: seed.subject.titleEn,
+        examId: kGroupCPrelimsExamId,
+        stageId: kExamStagePrelims,
+        paperId: kGroupCPrelimsPaper,
+      ),
+  };
+  return SyllabusProgressSnapshot(
+    topics: [
+      for (final seed in mpscGroupCPrelimsSubjects)
+        for (var order = 0; order < seed.topics.length; order++)
+          SyllabusTopicProgress(
+            subject: subjects[seed.id]!,
+            chapter: ChapterItem(
+              id: groupCPrelimsChapterId(
+                subject: seed,
+                topicTitle: seed.topics[order],
+                order: order,
+              ),
+              subjectId: seed.id,
+              title: seed.topics[order],
+              order: order,
+              slug: topicSlug(seed.slug, seed.topics[order], order),
+              examId: kGroupCPrelimsExamId,
+              tags: [seed.subject.titleEn, 'Group C'],
+            ),
+            status: SyllabusTopicStatus.pending,
+          ),
     ],
   );
 }

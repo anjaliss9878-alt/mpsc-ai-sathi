@@ -55,15 +55,15 @@ const String kGeminiTtsModel = 'gemini-3.1-flash-tts-preview';
 class AiTtsService {
   AiTtsService({
     http.Client? client,
-    List<String>? backendBases,
-    IdTokenProvider? idToken,
-  }) : _client = client ?? http.Client(),
-       _backendBases = backendBases,
-       _idToken = idToken;
+    this._backendBases,
+    this._idToken,
+    this.synthesisTimeout,
+  }) : _client = client ?? http.Client();
 
   final http.Client _client;
   final List<String>? _backendBases;
   final IdTokenProvider? _idToken;
+  final Duration? synthesisTimeout;
   Future<void> _synthesizeGate = Future<void>.value();
 
   static const String shortMarathiTestScript =
@@ -184,16 +184,30 @@ class AiTtsService {
     final previous = _synthesizeGate;
     final released = Completer<void>();
     _synthesizeGate = released.future;
-    await previous;
+    var expired = false;
+    final timeout =
+        synthesisTimeout ??
+        (kIsWeb
+            ? const Duration(seconds: 30)
+            : Duration(seconds: 30 + 75 * chunkForBackend(script).length));
     try {
-      final audio = await _synthesizeViaBackend(
-        text: script,
-        subject: subject,
-        voiceId: voice,
-        modelId: model,
-      );
+      final audio = await (() async {
+        await previous;
+        if (expired) throw TimeoutException('AI TTS request expired');
+        return _synthesizeViaBackend(
+          text: script,
+          subject: subject,
+          voiceId: voice,
+          modelId: model,
+          isExpired: () => expired,
+        );
+      })().timeout(timeout);
       storeCachedAudio(key, audio);
       return audio;
+    } on TimeoutException {
+      expired = true;
+      debugPrint('[TTS] synthesis timed out after $timeout');
+      throw const AiTtsException('AI TTS synthesis timed out', statusCode: 504);
     } finally {
       released.complete();
     }
@@ -213,7 +227,10 @@ class AiTtsService {
     if (!localOnly && bases.length == 1) return bases.single;
     final found = await firstHealthyAiBackendBase(
       bases: bases,
-      waitForLocalWorker: localOnly,
+      // TTS playback has a browser speech fallback, so a debug worker that is
+      // still compiling must not delay the lesson by the render-worker grace
+      // period. Video rendering may keep its longer health retry separately.
+      waitForLocalWorker: false,
       healthStatus: (origin) async {
         final uri = Uri.parse('$origin/health');
         try {
@@ -245,6 +262,7 @@ class AiTtsService {
     required MpscTeachingSubject subject,
     required String voiceId,
     required String modelId,
+    required bool Function() isExpired,
   }) async {
     final base = await _pickHealthyBase();
     if (kReleaseMode || (kIsWeb && !isLoopbackHost(Uri.base.host))) {
@@ -264,6 +282,7 @@ class AiTtsService {
     debugPrint('[TTS] chunks=${chunks.length}');
     final clips = <LessonTtsAudio>[];
     for (var i = 0; i < chunks.length; i++) {
+      if (isExpired()) throw TimeoutException('AI TTS request expired');
       clips.add(
         await _requestChunkWithRetry(
           base: base,
@@ -273,6 +292,7 @@ class AiTtsService {
           modelId: modelId,
           chunkIndex: i,
           chunkCount: chunks.length,
+          isExpired: isExpired,
         ),
       );
     }
@@ -306,9 +326,11 @@ class AiTtsService {
     required String modelId,
     required int chunkIndex,
     required int chunkCount,
+    required bool Function() isExpired,
   }) async {
     AiTtsException? last;
     for (var attempt = 0; attempt < 3; attempt++) {
+      if (isExpired()) throw TimeoutException('AI TTS request expired');
       try {
         return await _requestChunk(
           base: base,
@@ -316,6 +338,7 @@ class AiTtsService {
           subject: subject,
           voiceId: voiceId,
           modelId: modelId,
+          isExpired: isExpired,
         );
       } on AiTtsException catch (e) {
         last = e;
@@ -337,9 +360,11 @@ class AiTtsService {
     required MpscTeachingSubject subject,
     required String voiceId,
     required String modelId,
+    required bool Function() isExpired,
   }) async {
     final uri = Uri.parse(aiTtsEndpoint(base));
     final headers = await backendJsonHeaders(idToken: _idToken);
+    if (isExpired()) throw TimeoutException('AI TTS request expired');
     debugPrint('[TTS] endpoint=$uri');
     debugPrint('[TTS] hasToken=${headers.containsKey('Authorization')}');
     final http.Response response;

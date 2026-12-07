@@ -381,7 +381,7 @@ class WorkflowStatusDropdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DropdownButtonFormField<NoteWorkflowStatus>(
-      value: value,
+      initialValue: value,
       decoration: const InputDecoration(labelText: 'Status'),
       items: [
         for (final s in NoteWorkflowStatus.values)

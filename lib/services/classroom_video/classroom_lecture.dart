@@ -85,60 +85,33 @@ class ClassroomLecture {
   /// generated TTS timeline, those holds are used (rescaled to [total]).
   List<Duration> slideDurations(Duration total) {
     if (slides.isEmpty) return const [];
-    final ms = total.inMilliseconds < 1000 ? 1000 : total.inMilliseconds;
-    final explicit = [
+    final ms = total.inMilliseconds;
+    if (ms <= 0) throw ArgumentError.value(total, 'total', 'Must be positive');
+    final hasExplicit = slides.every((slide) =>
+        slide.durationSeconds != null &&
+        slide.durationSeconds!.isFinite &&
+        slide.durationSeconds! > 0);
+    final weights = hasExplicit
+        ? [for (final slide in slides) slide.durationSeconds!]
+        : [
       for (final s in slides)
-        if (s.durationSeconds != null && s.durationSeconds! > 0)
-          Duration(
-            milliseconds: (s.durationSeconds! * 1000).round().clamp(400, ms),
-          ),
+        (s.spoken.trim().isEmpty
+                ? s.heading.length.clamp(1, 80)
+                : s.spoken.length)
+            .toDouble(),
     ];
-    if (explicit.length == slides.length) {
-      return _scaleDurations(explicit, ms);
-    }
-    final weights = [
-      for (final s in slides)
-        s.spoken.trim().isEmpty ? s.heading.length.clamp(1, 80) : s.spoken.length,
-    ];
-    final sum = weights.fold<int>(0, (a, b) => a + b);
-    if (sum <= 0) {
-      final each = (ms / slides.length).floor();
-      return [for (var i = 0; i < slides.length; i++) Duration(milliseconds: each)];
-    }
+    final sum = weights.fold<double>(0, (a, b) => a + b);
     final out = <Duration>[];
-    var used = 0;
+    var cumulative = 0.0;
+    var previous = 0;
     for (var i = 0; i < slides.length; i++) {
-      if (i == slides.length - 1) {
-        out.add(Duration(milliseconds: (ms - used).clamp(400, ms)));
-        break;
-      }
-      final part = ((ms * weights[i]) / sum).round().clamp(400, ms);
-      used += part;
-      out.add(Duration(milliseconds: part));
+      cumulative += weights[i];
+      final end = i == slides.length - 1 ? ms : (ms * cumulative / sum).round();
+      out.add(Duration(milliseconds: end - previous));
+      previous = end;
     }
     return out;
   }
-}
-
-List<Duration> _scaleDurations(List<Duration> parts, int totalMs) {
-  final sum = parts.fold<int>(0, (a, b) => a + b.inMilliseconds);
-  if (sum <= 0) {
-    final each = (totalMs / parts.length).floor().clamp(400, totalMs);
-    return [for (var i = 0; i < parts.length; i++) Duration(milliseconds: each)];
-  }
-  if ((sum - totalMs).abs() < 250) return parts;
-  final out = <Duration>[];
-  var used = 0;
-  for (var i = 0; i < parts.length; i++) {
-    if (i == parts.length - 1) {
-      out.add(Duration(milliseconds: (totalMs - used).clamp(400, totalMs)));
-      break;
-    }
-    final part = ((totalMs * parts[i].inMilliseconds) / sum).round().clamp(400, totalMs);
-    used += part;
-    out.add(Duration(milliseconds: part));
-  }
-  return out;
 }
 
 String stripJsonFences(String text) {

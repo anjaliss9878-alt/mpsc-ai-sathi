@@ -47,6 +47,15 @@ void main() {
     expect(data['examId'], kGroupBCombinedExamId);
   });
 
+  test('create note for Group C Prelims uses its examId', () async {
+    final id = await repo.saveNote(
+      subjectId: kGroupCPrelimsSubjectIds.first,
+      chapterId: 'group_c_topic',
+    );
+    final data = (await firestore.collection('notes').doc(id).get()).data()!;
+    expect(data['examId'], kGroupCPrelimsExamId);
+  });
+
   test('chapter-style update does not wipe importantPoints', () async {
     final id = await repo.saveNote(
       subjectId: 'sub1',
@@ -74,49 +83,52 @@ void main() {
     expect(note.videoUrl, 'https://example.com/v');
   });
 
-  test('notes-form update does not wipe videoUrl/keywords/mcqs when preserved', () async {
-    final id = await repo.saveNote(
-      subjectId: 'sub1',
-      chapterId: 'ch1',
-      importantPoints: const ['A'],
-      revisionSummary: const ['S'],
-      videoUrl: 'https://keep.me/video',
-      keywords: const ['polity'],
-      mcqs: const [
-        NoteMcq(
-          question: 'Q?',
-          options: ['1', '2', '3', '4'],
-          correctIndex: 0,
-        ),
-      ],
-    );
+  test(
+    'notes-form update does not wipe videoUrl/keywords/mcqs when preserved',
+    () async {
+      final id = await repo.saveNote(
+        subjectId: 'sub1',
+        chapterId: 'ch1',
+        importantPoints: const ['A'],
+        revisionSummary: const ['S'],
+        videoUrl: 'https://keep.me/video',
+        keywords: const ['polity'],
+        mcqs: const [
+          NoteMcq(
+            question: 'Q?',
+            options: ['1', '2', '3', '4'],
+            correctIndex: 0,
+          ),
+        ],
+      );
 
-    await repo.saveNote(
-      noteId: id,
-      subjectId: 'sub1',
-      chapterId: 'ch1',
-      importantPoints: const ['A', 'B'],
-      revisionSummary: const ['S2'],
-      contentMarkdown: 'md',
-      attachments: const [],
-      videoUrl: 'https://keep.me/video',
-      keywords: const ['polity'],
-      mcqs: const [
-        NoteMcq(
-          question: 'Q?',
-          options: ['1', '2', '3', '4'],
-          correctIndex: 0,
-        ),
-      ],
-    );
+      await repo.saveNote(
+        noteId: id,
+        subjectId: 'sub1',
+        chapterId: 'ch1',
+        importantPoints: const ['A', 'B'],
+        revisionSummary: const ['S2'],
+        contentMarkdown: 'md',
+        attachments: const [],
+        videoUrl: 'https://keep.me/video',
+        keywords: const ['polity'],
+        mcqs: const [
+          NoteMcq(
+            question: 'Q?',
+            options: ['1', '2', '3', '4'],
+            correctIndex: 0,
+          ),
+        ],
+      );
 
-    final note = await repo.getNoteForChapter('ch1');
-    expect(note!.importantPoints, ['A', 'B']);
-    expect(note.videoUrl, 'https://keep.me/video');
-    expect(note.keywords, ['polity']);
-    expect(note.mcqs, hasLength(1));
-    expect(note.mcqs.first.question, 'Q?');
-  });
+      final note = await repo.getNoteForChapter('ch1');
+      expect(note!.importantPoints, ['A', 'B']);
+      expect(note.videoUrl, 'https://keep.me/video');
+      expect(note.keywords, ['polity']);
+      expect(note.mcqs, hasLength(1));
+      expect(note.mcqs.first.question, 'Q?');
+    },
+  );
 
   test('saveNote flattens PDF tableRows and writes media URL fields', () async {
     const tableBlock = PdfContentBlock(
@@ -153,11 +165,7 @@ void main() {
       videoUrl: 'https://example.com/topic.mp4',
       tags: const ['polity'],
       mcqs: const [
-        NoteMcq(
-          question: 'Q?',
-          options: ['1', '2', '3', '4'],
-          correctIndex: 0,
-        ),
+        NoteMcq(question: 'Q?', options: ['1', '2', '3', '4'], correctIndex: 0),
       ],
     );
 
@@ -217,26 +225,29 @@ void main() {
     expect(note.revisionSummary, ['Rev']);
   });
 
-  test('note title is stored and published notes stream hides drafts', () async {
-    final id = await repo.saveNote(
-      subjectId: 'sub1',
-      chapterId: 'ch1',
-      title: 'मूलभूत हक्क — नोट्स',
-      contentMarkdown: 'Article 12–35',
-      published: true,
-    );
-    final note = await repo.getNoteForChapter('ch1');
-    expect(note!.id, id);
-    expect(note.title, 'मूलभूत हक्क — नोट्स');
-    expect(note.contentMarkdown, 'Article 12–35');
+  test(
+    'note title is stored and published notes stream hides drafts',
+    () async {
+      final id = await repo.saveNote(
+        subjectId: 'sub1',
+        chapterId: 'ch1',
+        title: 'मूलभूत हक्क — नोट्स',
+        contentMarkdown: 'Article 12–35',
+        published: true,
+      );
+      final note = await repo.getNoteForChapter('ch1');
+      expect(note!.id, id);
+      expect(note.title, 'मूलभूत हक्क — नोट्स');
+      expect(note.contentMarkdown, 'Article 12–35');
 
-    await repo.saveNote(
-      noteId: id,
-      subjectId: 'sub1',
-      chapterId: 'ch1',
-      published: false,
-    );
-    final published = await repo.watchPublishedNoteForChapter('ch1').first;
-    expect(published, isNull);
-  });
+      await repo.saveNote(
+        noteId: id,
+        subjectId: 'sub1',
+        chapterId: 'ch1',
+        published: false,
+      );
+      final published = await repo.watchPublishedNoteForChapter('ch1').first;
+      expect(published, isNull);
+    },
+  );
 }

@@ -146,7 +146,7 @@ class _AdminTopicsScreenState extends State<AdminTopicsScreen> {
                         : ReorderableListView.builder(
                             padding: const EdgeInsets.all(16),
                             itemCount: topics.length,
-                            onReorder: (oldIndex, newIndex) async {
+                            onReorderItem: (oldIndex, newIndex) async {
                               if (_query.trim().isNotEmpty) {
                                 showAdminMessage(
                                   context,
@@ -155,7 +155,6 @@ class _AdminTopicsScreenState extends State<AdminTopicsScreen> {
                                 return;
                               }
                               final reordered = List.of(topics);
-                              if (newIndex > oldIndex) newIndex -= 1;
                               final moved = reordered.removeAt(oldIndex);
                               reordered.insert(newIndex, moved);
                               try {

@@ -1,6 +1,7 @@
 /// Helpers for Firebase Storage download URLs and object paths.
 ///
 /// Used by upload/viewer code and unit tests. Does not talk to the network.
+library;
 
 bool isFirebaseStorageUrl(String url) {
   final u = url.trim().toLowerCase();

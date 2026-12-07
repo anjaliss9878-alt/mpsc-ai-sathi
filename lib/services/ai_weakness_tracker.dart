@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:mpsc_combine_ai/data/student_curriculum.dart';
 import 'package:mpsc_combine_ai/data/student_onboarding.dart';
+import 'package:mpsc_combine_ai/models/test_result.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/lesson_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
@@ -99,8 +100,7 @@ class WeaknessSnapshot {
   bool get needsWeeklyTest => attemptsThisWeek == 0;
 
   bool get hasPerformance =>
-      analysis?.hasPerformance == true ||
-      signals.any((s) => s.attempted > 0);
+      analysis?.hasPerformance == true || signals.any((s) => s.attempted > 0);
 }
 
 /// Scores weak/strong topics from existing test attempts + classroom quizzes
@@ -112,10 +112,7 @@ abstract class AiWeaknessTracker {
     DateTime? now,
   });
 
-  Stream<WeaknessSnapshot> watch(
-    String uid, {
-    DateTime? now,
-  }) async* {
+  Stream<WeaknessSnapshot> watch(String uid, {DateTime? now}) async* {
     yield await load(uid, now: now);
   }
 }
@@ -124,13 +121,11 @@ class FirestoreAiWeaknessTracker implements AiWeaknessTracker {
   FirestoreAiWeaknessTracker({
     StudentProgressRepository? progress,
     LessonProgressRepository? classroom,
-    SyllabusProgressTracker? syllabus,
-    ProfileRepository? profiles,
+    this._syllabus,
+    this._profiles,
     this.thresholds = WeaknessThresholds.defaults,
-  })  : _progress = progress ?? studentProgressRepository,
-        _classroom = classroom ?? lessonProgressRepository,
-        _syllabus = syllabus,
-        _profiles = profiles;
+  }) : _progress = progress ?? studentProgressRepository,
+       _classroom = classroom ?? lessonProgressRepository;
 
   final StudentProgressRepository _progress;
   final LessonProgressRepository _classroom;
@@ -193,36 +188,29 @@ class FirestoreAiWeaknessTracker implements AiWeaknessTracker {
         }
       }
 
-      final subAttempts = _progress.watchTestAttempts(uid).listen(
-        (list) {
-          attempts = list;
-          emit();
-        },
-        onError: controller.addError,
-      );
-      final subClass = _classroom.watchAll(uid, limit: 400).listen(
-        (list) {
-          classroom = list;
-          emit();
-        },
-        onError: controller.addError,
-      );
-      final subSyllabus = _syllabusTracker.watch(uid).listen(
-        (snap) {
-          syllabus = snap;
-          emit();
-        },
-        onError: controller.addError,
-      );
-      final subProfile = (_profiles ?? profileRepository).watchProfile(uid).listen(
-        (profile) {
-          targetExam = profile?.targetExam ?? '';
-          emit();
-        },
-        onError: (_) {
-          // Profile is optional for classification.
-        },
-      );
+      final subAttempts = _progress.watchTestAttempts(uid).listen((list) {
+        attempts = list;
+        emit();
+      }, onError: controller.addError);
+      final subClass = _classroom.watchAll(uid, limit: 400).listen((list) {
+        classroom = list;
+        emit();
+      }, onError: controller.addError);
+      final subSyllabus = _syllabusTracker.watch(uid).listen((snap) {
+        syllabus = snap;
+        emit();
+      }, onError: controller.addError);
+      final subProfile = (_profiles ?? profileRepository)
+          .watchProfile(uid)
+          .listen(
+            (profile) {
+              targetExam = profile?.targetExam ?? '';
+              emit();
+            },
+            onError: (_) {
+              // Profile is optional for classification.
+            },
+          );
 
       controller.onCancel = () async {
         await subAttempts.cancel();
@@ -250,6 +238,54 @@ class FirestoreAiWeaknessTracker implements AiWeaknessTracker {
           source = 'pyq';
         }
       }
+      final questionGroups = <String, List<QuestionResult>>{};
+      for (final question in attempt.questionResults) {
+        if (question.selectedIndex == null ||
+            (question.subjectId.isEmpty && question.chapterId.isEmpty)) {
+          continue;
+        }
+        final key = '${question.subjectId}\u0000${question.chapterId}';
+        questionGroups.putIfAbsent(key, () => []).add(question);
+      }
+      if (questionGroups.isNotEmpty) {
+        for (final questions in questionGroups.values) {
+          final first = questions.first;
+          final correct = questions
+              .where((question) => question.isCorrect)
+              .length;
+          final attempted = questions.length;
+          final matched = syllabus.topics.where(
+            (topic) =>
+                first.chapterId.isNotEmpty &&
+                topic.chapterId == first.chapterId,
+          );
+          final topic = matched.isEmpty ? null : matched.first;
+          samples.add(
+            PerformanceSample(
+              at: attempt.dateTime,
+              attempted: attempted,
+              correct: correct,
+              wrong: attempted - correct,
+              timeSeconds: attempt.timeTakenSeconds,
+              source: source,
+              label:
+                  topic?.chapterTitle ??
+                  (first.chapterId.isNotEmpty
+                      ? first.chapterId
+                      : first.subjectTitle),
+              subjectId: first.subjectId.isNotEmpty
+                  ? first.subjectId
+                  : (topic?.subjectId ?? ''),
+              chapterId: first.chapterId,
+              subjectTitle: first.subjectTitle.isNotEmpty
+                  ? first.subjectTitle
+                  : (topic?.plannerSubjectTitle ?? ''),
+              areaId: topic?.plannerAreaId ?? attempt.areaId,
+            ),
+          );
+        }
+        continue;
+      }
       SyllabusTopicProgress? match;
       if (attempt.chapterId.isNotEmpty) {
         for (final t in syllabus.topics) {
@@ -270,8 +306,9 @@ class FirestoreAiWeaknessTracker implements AiWeaknessTracker {
           topics: syllabus.topics,
         );
       }
-      final attempted =
-          attempt.attempted > 0 ? attempt.attempted : attempt.totalQuestions;
+      final attempted = attempt.attempted > 0
+          ? attempt.attempted
+          : attempt.totalQuestions;
       final areaId = attempt.areaId.isNotEmpty
           ? attempt.areaId
           : (match?.plannerAreaId ?? '');
@@ -357,8 +394,7 @@ class FirestoreAiWeaknessTracker implements AiWeaknessTracker {
     final testSamples = samples.where((s) => s.source == 'test').toList();
     if (testSamples.isNotEmpty) {
       avg = analyzed.overallAccuracy;
-      final testAttempted =
-          testSamples.fold<int>(0, (s, x) => s + x.attempted);
+      final testAttempted = testSamples.fold<int>(0, (s, x) => s + x.attempted);
       final testCorrect = testSamples.fold<int>(0, (s, x) => s + x.correct);
       if (testAttempted > 0) {
         avg = weaknessAccuracyPercent(
@@ -384,6 +420,9 @@ class FirestoreAiWeaknessTracker implements AiWeaknessTracker {
     String targetExam,
   ) {
     if (!loaded.hasSyllabus) {
+      if (isGroupCPrelimsTargetExam(targetExam)) {
+        return groupCPrelimsFallbackSyllabus();
+      }
       if (isGroupBCombinedTargetExam(targetExam) || targetExam.trim().isEmpty) {
         return groupBFallbackSyllabus();
       }

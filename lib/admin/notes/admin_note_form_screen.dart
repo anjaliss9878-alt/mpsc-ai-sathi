@@ -92,6 +92,7 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
   String? _noteId;
   DateTime? _updatedAt;
   NoteWorkflowStatus _status = NoteWorkflowStatus.draft;
+  bool _isFreePreview = false;
   NoteRagStatus _ragStatus = NoteRagStatus.notIndexed;
   String _ragError = '';
   String _ragSourceId = '';
@@ -249,6 +250,7 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
     _initial = note;
     _noteId = note.id;
     _status = note.status;
+    _isFreePreview = note.isFreePreview;
     _ragStatus = note.ragStatus;
     _ragError = note.ragError;
     _ragSourceId = note.ragSourceId;
@@ -601,6 +603,7 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
         keywords: _initial?.keywords,
         mcqs: _initial?.mcqs,
         status: status,
+        isFreePreview: _isFreePreview,
         ragStatus: _ragStatus,
         ragSourceId: _ragSourceId,
         ragError: _ragError,
@@ -924,6 +927,17 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
               items: examItems,
               onChanged: _onExamChanged,
             ),
+            if (_examId == kGroupCPrelimsExamId)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Free Preview / Demo'),
+                subtitle: const Text(
+                  'Non-enrolled students can open this Group C note.',
+                ),
+                value: _isFreePreview,
+                onChanged: (value) =>
+                    setState(() => _isFreePreview = value),
+              ),
             const SizedBox(height: 12),
             AdminSelectField(
               label: 'Subject',

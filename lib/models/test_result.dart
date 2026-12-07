@@ -6,6 +6,9 @@ class QuestionResult {
     required this.correctIndex,
     required this.selectedIndex,
     this.explanation,
+    this.subjectId = '',
+    this.subjectTitle = '',
+    this.chapterId = '',
   });
 
   final String question;
@@ -13,6 +16,9 @@ class QuestionResult {
   final int correctIndex;
   final int? selectedIndex;
   final String? explanation;
+  final String subjectId;
+  final String subjectTitle;
+  final String chapterId;
 
   bool get isAttempted => selectedIndex != null;
   bool get isCorrect => selectedIndex != null && selectedIndex == correctIndex;

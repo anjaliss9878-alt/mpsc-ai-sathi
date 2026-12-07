@@ -43,6 +43,7 @@ dependencies:
 
   # AI Teacher chat: Markdown rendering (tables/bullets/bold) and native share sheet.
   flutter_markdown_plus: ^1.0.12
+  markdown: ^7.3.1
   share_plus: ^12.0.2
 
   # Opens Video/Live Class links (YouTube, Zoom, Google Meet, etc.).
@@ -68,11 +69,13 @@ dependencies:
 
   # Admin Panel bulk upload: parsing CSV and Excel (.xlsx) files.
   csv: ^6.0.0
-  excel: ^4.0.6
+  archive: ^4.7.1
+  xml: ^6.6.1
   just_audio: ^0.10.6
   googleapis_auth: ^2.3.3
   crypto: ^3.0.7
   path: ^1.9.1
+  web: ^1.1.1
 
 dev_dependencies:
   flutter_test:
@@ -86,6 +89,12 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+
+dependency_overrides:
+  # Newer pdfrx_engine keeps the current pdfrx API but fixes Dart promotions.
+  # Its image dependency requires archive 4.x.
+  archive: ^4.7.1
+  pdfrx_engine: 0.4.7
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

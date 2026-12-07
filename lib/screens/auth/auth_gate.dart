@@ -1,73 +1,162 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:mpsc_combine_ai/admin/admin_dashboard_screen.dart';
+import 'package:mpsc_combine_ai/admin/auth/admin_auth_gate.dart';
 import 'package:mpsc_combine_ai/models/student_profile.dart';
 import 'package:mpsc_combine_ai/screens/auth/login_screen.dart';
 import 'package:mpsc_combine_ai/screens/onboarding/diagnostic_flow_screen.dart';
 import 'package:mpsc_combine_ai/screens/onboarding/student_onboarding_screen.dart';
+import 'package:mpsc_combine_ai/services/admin_repository.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 
-/// Reacts to Firebase auth state:
-/// - signed out -> [LoginScreen]
-/// - signed in  -> [loggedInChild] (the app's existing Home/main shell)
+/// Routes the shared Firebase login to the admin portal or student app.
 ///
-/// Sign-in, sign-up and logout all flow back into this single stream, so no
-/// manual navigation calls are needed anywhere else in the app.
+/// Admin status is determined by the UID allow-list (`admin/{uid}`, with the
+/// legacy `admins/{uid}` collection accepted by [AdminRepository]).
+/// Sign-in, sign-up and logout all flow back through the auth-state stream.
 ///
 /// Also watches the student's own profile in real time so that an admin
 /// blocking the account (Student Management -> Block) takes effect
 /// immediately, even for a session that is already open. New students are
 /// sent through onboarding and the diagnostic test before Home.
 class AuthGate extends StatelessWidget {
-  const AuthGate({super.key, required this.loggedInChild});
+  const AuthGate({
+    super.key,
+    required this.loggedInChild,
+    this.authStateChanges,
+    this.isAdmin,
+    this.signOut,
+    this.profiles,
+    this.adminChild,
+  });
 
   final Widget loggedInChild;
+  final Stream<User?>? authStateChanges;
+  final Future<bool> Function(String uid)? isAdmin;
+  final Future<void> Function()? signOut;
+  final ProfileRepository? profiles;
+  final Widget? adminChild;
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(
-      stream: authService.authStateChanges,
+      stream: authStateChanges ?? authService.authStateChanges,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Scaffold(
-            backgroundColor: AppColors.background,
-            body: Center(
-              child: CircularProgressIndicator(color: AppColors.orange),
-            ),
+          return const _AuthLoadingScaffold();
+        }
+        if (snapshot.hasError) {
+          return _AuthRouteErrorScreen(
+            message: 'Could not check the signed-in account: ${snapshot.error}',
+            signOut: signOut ?? _signOutCurrentUser,
           );
         }
         final user = snapshot.data;
         if (user == null) {
           return const LoginScreen();
         }
-        return _BlockedStudentGate(uid: user.uid, child: loggedInChild);
+        return _RoleBasedRoute(
+          key: ValueKey(user.uid),
+          uid: user.uid,
+          authStateChanges: authStateChanges,
+          isAdmin: isAdmin ?? adminRepository.isAdmin,
+          signOut: signOut,
+          profiles: profiles,
+          studentChild: loggedInChild,
+          adminChild: adminChild ?? const AdminDashboardScreen(),
+        );
       },
     );
   }
 }
 
-class _BlockedStudentGate extends StatelessWidget {
-  const _BlockedStudentGate({required this.uid, required this.child});
+class _RoleBasedRoute extends StatefulWidget {
+  const _RoleBasedRoute({
+    super.key,
+    required this.uid,
+    required this.authStateChanges,
+    required this.isAdmin,
+    required this.signOut,
+    required this.profiles,
+    required this.studentChild,
+    required this.adminChild,
+  });
 
   final String uid;
+  final Stream<User?>? authStateChanges;
+  final Future<bool> Function(String uid) isAdmin;
+  final Future<void> Function()? signOut;
+  final ProfileRepository? profiles;
+  final Widget studentChild;
+  final Widget adminChild;
+
+  @override
+  State<_RoleBasedRoute> createState() => _RoleBasedRouteState();
+}
+
+class _RoleBasedRouteState extends State<_RoleBasedRoute> {
+  late Future<bool> _adminCheck = widget.isAdmin(widget.uid);
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: _adminCheck,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const _AuthLoadingScaffold();
+        }
+        if (snapshot.hasError) {
+          return _AuthRouteErrorScreen(
+            message: 'Could not verify the account role: ${snapshot.error}',
+            signOut: widget.signOut ?? _signOutCurrentUser,
+            retry: () => setState(() {
+              _adminCheck = widget.isAdmin(widget.uid);
+            }),
+          );
+        }
+        if (snapshot.data == true) {
+          return AdminAuthGate(
+            authStateChanges: widget.authStateChanges,
+            isAdmin: widget.isAdmin,
+            signOut: widget.signOut,
+            child: widget.adminChild,
+          );
+        }
+        return _BlockedStudentGate(
+          uid: widget.uid,
+          profiles: widget.profiles ?? profileRepository,
+          child: widget.studentChild,
+        );
+      },
+    );
+  }
+}
+
+Future<void> _signOutCurrentUser() => authService.signOut();
+
+class _BlockedStudentGate extends StatelessWidget {
+  const _BlockedStudentGate({
+    required this.uid,
+    required this.profiles,
+    required this.child,
+  });
+
+  final String uid;
+  final ProfileRepository profiles;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<StudentProfile?>(
-      stream: profileRepository.watchProfile(uid),
+      stream: profiles.watchProfile(uid),
       builder: (context, snapshot) {
         final profile = snapshot.data;
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData &&
             !snapshot.hasError) {
-          return const Scaffold(
-            backgroundColor: AppColors.background,
-            body: Center(
-              child: CircularProgressIndicator(color: AppColors.orange),
-            ),
-          );
+          return const _AuthLoadingScaffold();
         }
         if (profile != null && profile.isBlocked) {
           return const _BlockedScaffold();
@@ -83,6 +172,77 @@ class _BlockedStudentGate extends StatelessWidget {
         }
         return child;
       },
+    );
+  }
+}
+
+class _AuthLoadingScaffold extends StatelessWidget {
+  const _AuthLoadingScaffold();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      backgroundColor: AppColors.background,
+      body: Center(
+        child: CircularProgressIndicator(color: AppColors.orange),
+      ),
+    );
+  }
+}
+
+class _AuthRouteErrorScreen extends StatefulWidget {
+  const _AuthRouteErrorScreen({
+    required this.message,
+    required this.signOut,
+    this.retry,
+  });
+
+  final String message;
+  final Future<void> Function() signOut;
+  final VoidCallback? retry;
+
+  @override
+  State<_AuthRouteErrorScreen> createState() => _AuthRouteErrorScreenState();
+}
+
+class _AuthRouteErrorScreenState extends State<_AuthRouteErrorScreen> {
+  String? _signOutError;
+
+  Future<void> _signOut() async {
+    try {
+      await widget.signOut();
+    } catch (error) {
+      if (mounted) setState(() => _signOutError = 'Sign out failed: $error');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(widget.message, textAlign: TextAlign.center),
+                if (_signOutError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(_signOutError!, textAlign: TextAlign.center),
+                ],
+                if (widget.retry != null)
+                  TextButton(onPressed: widget.retry, child: const Text('Retry')),
+                TextButton(
+                  onPressed: _signOut,
+                  child: const Text('Sign out'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

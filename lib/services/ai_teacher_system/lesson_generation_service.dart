@@ -11,6 +11,7 @@ import 'package:mpsc_combine_ai/services/ai_teacher_system/generated_lesson.dart
 import 'package:mpsc_combine_ai/services/ai_teacher_system/lecture_lesson_sanitizer.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/subject_teacher.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/verified_notes_lesson_composer.dart';
+import 'package:mpsc_combine_ai/services/ai_teacher_system/video_rag_context.dart';
 import 'package:mpsc_combine_ai/utils/ai_generation_error.dart';
 import 'package:mpsc_combine_ai/utils/json_list.dart';
 import 'package:mpsc_combine_ai/models/pyq_item.dart';
@@ -32,6 +33,7 @@ abstract class LessonGenerationService {
     required String question,
     String? subjectContext,
     MpscTeachingSubject? teachingSubject,
+    List<Map<String, dynamic>> ragContext = const [],
   });
 
   /// Builds a Video Lesson Engine package grounded in Firebase chapter notes
@@ -71,9 +73,9 @@ class GeminiLessonGenerationService implements LessonGenerationService {
     String? model,
     this.useBackend = true,
     this._backendBases,
-  })  : _client = client ?? http.Client(),
-        _apiKey = (apiKey ?? '').trim(),
-        _model = _resolveModel(model);
+  }) : _client = client ?? http.Client(),
+       _apiKey = (apiKey ?? '').trim(),
+       _model = _resolveModel(model);
 
   final http.Client _client;
   final String _apiKey;
@@ -98,8 +100,10 @@ class GeminiLessonGenerationService implements LessonGenerationService {
     required String question,
     String? subjectContext,
     MpscTeachingSubject? teachingSubject,
+    List<Map<String, dynamic>> ragContext = const [],
   }) async {
-    final style = teachingSubject ??
+    final style =
+        teachingSubject ??
         tryDetectMpscTeachingSubject(question, hint: subjectContext);
     aiChapterLog('service_generate_start', {
       'topic': question,
@@ -115,9 +119,16 @@ class GeminiLessonGenerationService implements LessonGenerationService {
           subjectContext: subjectContext,
           teachingSubject: style,
           base: lessonBase,
+          ragContext: ragContext,
         );
         try {
-          return await _finishGenerated(lesson, question, style, subjectContext);
+          return await _finishGenerated(
+            lesson,
+            question,
+            style,
+            subjectContext,
+            grounded: ragContext.isNotEmpty,
+          );
         } on LessonGenerationException {
           rethrow;
         } catch (e) {
@@ -131,19 +142,19 @@ class GeminiLessonGenerationService implements LessonGenerationService {
           'web': kIsWeb,
           'base': lessonBase,
         });
-        if (kIsWeb) {
+        if (kIsWeb || ragContext.isNotEmpty) {
           throw LessonGenerationException(classifyAiGenerationFailure(e));
         }
       }
     } else if (kIsWeb) {
       debugPrint('[LESSON] error=network error');
-      aiChapterLog('backend_unavailable', {
-        'bases': _lessonBases.join(','),
-      });
+      aiChapterLog('backend_unavailable', {'bases': _lessonBases.join(',')});
       throw const LessonGenerationException('network error');
     }
 
-    final userPrompt = chapterUserPrompt(topic: question, subject: style);
+    final userPrompt =
+        '${chapterUserPrompt(topic: question, subject: style)}'
+        '${ragContext.isEmpty ? '' : '\n${videoRagPrompt(ragContext)}'}';
     final lesson = await _generate(
       userParts: [
         {'text': userPrompt},
@@ -152,18 +163,28 @@ class GeminiLessonGenerationService implements LessonGenerationService {
       subjectFallback: style?.displayName ?? subjectContext,
       teachingSubject: style,
       compact: true,
+      grounded: ragContext.isNotEmpty,
     );
-    return _finishGenerated(lesson, question, style, subjectContext);
+    return _finishGenerated(
+      lesson,
+      question,
+      style,
+      subjectContext,
+      grounded: ragContext.isNotEmpty,
+    );
   }
 
   Future<GeneratedLesson> _finishGenerated(
     GeneratedLesson lesson,
     String question,
     MpscTeachingSubject? style,
-    String? subjectContext,
-  ) async {
+    String? subjectContext, {
+    bool grounded = false,
+  }) async {
     var out = lesson.copyWith(
-      sourceKind: LessonSourceKind.aiGenerated,
+      sourceKind: grounded
+          ? LessonSourceKind.verifiedNotes
+          : LessonSourceKind.aiGenerated,
       subjectName: (style?.displayName ?? lesson.subjectName),
       topicName: lesson.topicName.trim().isEmpty ? question : lesson.topicName,
       question: question,
@@ -174,8 +195,12 @@ class GeminiLessonGenerationService implements LessonGenerationService {
         'lesson generation: mock lesson rejected',
       );
     }
-    if (out.mcqs.length < 5) {
-      out = await _ensureMcqs(out, question, style?.displayName ?? subjectContext);
+    if (!grounded && out.mcqs.length < 5) {
+      out = await _ensureMcqs(
+        out,
+        question,
+        style?.displayName ?? subjectContext,
+      );
     }
     out = await _attachPublishedPyqs(
       out,
@@ -207,8 +232,9 @@ class GeminiLessonGenerationService implements LessonGenerationService {
       healthStatus: (origin) async {
         final uri = Uri.parse('$origin/health');
         try {
-          final response =
-              await _client.get(uri).timeout(const Duration(seconds: 8));
+          final response = await _client
+              .get(uri)
+              .timeout(const Duration(seconds: 8));
           aiChapterLog('backend_health', {
             'endpoint': '$uri',
             'status': response.statusCode,
@@ -235,6 +261,7 @@ class GeminiLessonGenerationService implements LessonGenerationService {
     String? subjectContext,
     MpscTeachingSubject? teachingSubject,
     required String base,
+    List<Map<String, dynamic>> ragContext = const [],
   }) async {
     final uri = Uri.parse(aiLessonEndpoint(base));
     final headers = await backendJsonHeaders();
@@ -257,6 +284,7 @@ class GeminiLessonGenerationService implements LessonGenerationService {
               'topic': question,
               'subjectContext': subjectContext ?? '',
               'teachingSubject': teachingSubject?.id ?? '',
+              if (ragContext.isNotEmpty) 'ragContext': ragContext,
             }),
           )
           .timeout(const Duration(seconds: 240));
@@ -295,7 +323,9 @@ class GeminiLessonGenerationService implements LessonGenerationService {
     }
     final map = Map<String, dynamic>.from(decoded);
     if ('${map['error'] ?? ''}'.trim().isNotEmpty) {
-      debugPrint('[LESSON] error=${classifyAiGenerationFailure(map['error']!)}');
+      debugPrint(
+        '[LESSON] error=${classifyAiGenerationFailure(map['error']!)}',
+      );
       throw LessonGenerationException(
         classifyAiGenerationFailure(map['error']!),
       );
@@ -306,8 +336,13 @@ class GeminiLessonGenerationService implements LessonGenerationService {
       throw const LessonGenerationException('response parsing error');
     }
     try {
-      final lesson =
-          GeneratedLesson.fromMap(Map<String, dynamic>.from(raw), '');
+      if (ragContext.isNotEmpty) {
+        validateVideoRagLesson(Map<String, dynamic>.from(raw));
+      }
+      final lesson = GeneratedLesson.fromMap(
+        Map<String, dynamic>.from(raw),
+        '',
+      );
       debugPrint('[LESSON] scenes=${lesson.slides.length}');
       return lesson;
     } catch (e) {
@@ -442,7 +477,8 @@ class GeminiLessonGenerationService implements LessonGenerationService {
         final blob =
             '${item.title} ${item.question} ${item.subject} ${item.examName} ${item.tags.join(' ')}'
                 .toLowerCase();
-        final hit = (needle.isNotEmpty && blob.contains(needle)) ||
+        final hit =
+            (needle.isNotEmpty && blob.contains(needle)) ||
             (subject.isNotEmpty && blob.contains(subject)) ||
             (item.subject.trim().toLowerCase() == subject);
         if (hit) matched.add(item);
@@ -472,7 +508,8 @@ class GeminiLessonGenerationService implements LessonGenerationService {
   Future<GeneratedLesson> generateChapterLesson({
     required ChapterLessonSource source,
   }) async {
-    final pdfPrimary = source.pdfIsPrimary ||
+    final pdfPrimary =
+        source.pdfIsPrimary ||
         (source.pdfBytes != null && source.pdfBytes!.isNotEmpty) ||
         source.pdfStructuredBlocks.isNotEmpty;
 
@@ -480,51 +517,51 @@ class GeminiLessonGenerationService implements LessonGenerationService {
       {
         'text': pdfPrimary
             ? 'FULL CLASSROOM VIDEO LESSON — PDF IS THE PRIMARY SOURCE '
-                '(not a summary video):\n'
-                'Student topic / chapter: ${source.chapter.title}\n'
-                'Subject: ${source.subjectTitle}\n'
-                'Target exam: MPSC Combined Group B and C\n\n'
-                'PRIMARY SOURCE RULE:\n'
-                '- The Topic PDF (attached below and/or structured blocks in the '
-                'notes) is the syllabus of truth.\n'
-                '- Teach from PDF structure: headings → bullets → tables → '
-                'timelines → flowcharts → diagrams → charts.\n'
-                '- Mirror those visuals in slide visualType payloads '
-                '(table / timeline / flowchart / mindmap / graph).\n'
-                '- Do NOT flatten the PDF into one paragraph or one bullet list.\n'
-                '- Cover 100% of PDF subtopics. Prefer Marathi as in the PDF.\n'
-                '- Text notes below are SECONDARY — use only for gaps; PDF wins '
-                'on conflict.\n\n'
-                'STEP A — Walk the PDF block-by-block / page structure; that list '
-                'is your teaching syllabus.\n'
-                'STEP B — Produce 8–15 slides (2–5 minute lecture) that teach that list:\n'
-                '  Hook → simple definition → concept explanation → each '
-                'subtopic/table/diagram →\n'
-                '  examples → important MPSC facts → PYQ connection → memory '
-                'tricks →\n'
-                '  revision summary → MCQs.\n'
-                'STEP C — After EVERY major section, attach ONE sectionQuestion '
-                'MCQ.\n'
-                'STEP D — Board text minimal; narration is full teacher speech.\n\n'
-                '${source.notesText}'
+                  '(not a summary video):\n'
+                  'Student topic / chapter: ${source.chapter.title}\n'
+                  'Subject: ${source.subjectTitle}\n'
+                  'Target exam: MPSC Combined Group B and C\n\n'
+                  'PRIMARY SOURCE RULE:\n'
+                  '- The Topic PDF (attached below and/or structured blocks in the '
+                  'notes) is the syllabus of truth.\n'
+                  '- Teach from PDF structure: headings → bullets → tables → '
+                  'timelines → flowcharts → diagrams → charts.\n'
+                  '- Mirror those visuals in slide visualType payloads '
+                  '(table / timeline / flowchart / mindmap / graph).\n'
+                  '- Do NOT flatten the PDF into one paragraph or one bullet list.\n'
+                  '- Cover 100% of PDF subtopics. Prefer Marathi as in the PDF.\n'
+                  '- Text notes below are SECONDARY — use only for gaps; PDF wins '
+                  'on conflict.\n\n'
+                  'STEP A — Walk the PDF block-by-block / page structure; that list '
+                  'is your teaching syllabus.\n'
+                  'STEP B — Produce 8–15 slides (2–5 minute lecture) that teach that list:\n'
+                  '  Hook → simple definition → concept explanation → each '
+                  'subtopic/table/diagram →\n'
+                  '  examples → important MPSC facts → PYQ connection → memory '
+                  'tricks →\n'
+                  '  revision summary → MCQs.\n'
+                  'STEP C — After EVERY major section, attach ONE sectionQuestion '
+                  'MCQ.\n'
+                  'STEP D — Board text minimal; narration is full teacher speech.\n\n'
+                  '${source.notesText}'
             : 'FULL CLASSROOM VIDEO LESSON — dynamic for ANY topic '
-                '(no hardcoded template, not a summary video):\n'
-                'Student topic / chapter: ${source.chapter.title}\n'
-                'Subject: ${source.subjectTitle}\n'
-                'Target exam: MPSC Combined Group B and C\n\n'
-                'STEP A — Mentally list EVERY subtopic / heading / bullet group in '
-                'the verified notes below. That list is your teaching syllabus.\n'
-                'STEP B — Produce 8–15 slides (2–5 minute lecture) that teach that list:\n'
-                '  Hook → simple definition → concept explanation → each subtopic →\n'
-                '  examples → important MPSC facts → PYQ connection → memory tricks →\n'
-                '  revision summary → MCQs.\n'
-                'STEP C — After EVERY major section, attach ONE sectionQuestion MCQ.\n'
-                'STEP D — Use flowchart / timeline / comparison table / map / mindmap '
-                'wherever a visual teaches better than bullets.\n'
-                'STEP E — Board text minimal; narration is full teacher speech.\n\n'
-                'SOURCE RULE: Use ONLY the following verified notes '
-                '(and PDF if attached). Do NOT invent facts from model memory.\n\n'
-                '${source.notesText}',
+                  '(no hardcoded template, not a summary video):\n'
+                  'Student topic / chapter: ${source.chapter.title}\n'
+                  'Subject: ${source.subjectTitle}\n'
+                  'Target exam: MPSC Combined Group B and C\n\n'
+                  'STEP A — Mentally list EVERY subtopic / heading / bullet group in '
+                  'the verified notes below. That list is your teaching syllabus.\n'
+                  'STEP B — Produce 8–15 slides (2–5 minute lecture) that teach that list:\n'
+                  '  Hook → simple definition → concept explanation → each subtopic →\n'
+                  '  examples → important MPSC facts → PYQ connection → memory tricks →\n'
+                  '  revision summary → MCQs.\n'
+                  'STEP C — After EVERY major section, attach ONE sectionQuestion MCQ.\n'
+                  'STEP D — Use flowchart / timeline / comparison table / map / mindmap '
+                  'wherever a visual teaches better than bullets.\n'
+                  'STEP E — Board text minimal; narration is full teacher speech.\n\n'
+                  'SOURCE RULE: Use ONLY the following verified notes '
+                  '(and PDF if attached). Do NOT invent facts from model memory.\n\n'
+                  '${source.notesText}',
       },
     ];
     if (source.pdfBytes != null && source.pdfBytes!.isNotEmpty) {
@@ -576,7 +613,9 @@ class GeminiLessonGenerationService implements LessonGenerationService {
     } on LessonGenerationException catch (e) {
       // Keep the student pipeline alive with a full notes-grounded classroom
       // lesson when Gemini is unauthorized / unavailable.
-      debugPrint('Gemini chapter lesson failed; composing from verified notes: $e');
+      debugPrint(
+        'Gemini chapter lesson failed; composing from verified notes: $e',
+      );
       return verifiedNotesLessonComposer.compose(source);
     }
   }
@@ -609,8 +648,10 @@ class GeminiLessonGenerationService implements LessonGenerationService {
     String? subjectFallback,
     MpscTeachingSubject? teachingSubject,
     bool compact = false,
+    bool grounded = false,
   }) async {
-    final style = teachingSubject ??
+    final style =
+        teachingSubject ??
         tryDetectMpscTeachingSubject(question, hint: subjectFallback);
     final lessonMap = await _generateJsonMap(
       userParts: userParts,
@@ -620,6 +661,13 @@ class GeminiLessonGenerationService implements LessonGenerationService {
       temperature: 0.35,
       maxOutputTokens: compact ? 8192 : 16384,
     );
+    if (grounded) {
+      try {
+        validateVideoRagLesson(lessonMap);
+      } on StateError catch (e) {
+        throw LessonGenerationException(e.message.toString());
+      }
+    }
     return _parseLessonMap(
       lessonMap,
       question: question,
@@ -669,13 +717,17 @@ class GeminiLessonGenerationService implements LessonGenerationService {
   }) {
     try {
       final parsed = GeneratedLesson.fromMap(lessonMap, '');
-      final hasBody = parsed.slides.isNotEmpty ||
+      final hasBody =
+          parsed.slides.isNotEmpty ||
           parsed.notes.isNotEmpty ||
           parsed.summary.trim().isNotEmpty ||
           parsed.premium.introduction.trim().isNotEmpty ||
           parsed.premium.onePageSummary.trim().isNotEmpty;
       if (!hasBody) {
-        aiChapterLog('parse_failure', {'reason': 'empty_chapter', 'topic': question});
+        aiChapterLog('parse_failure', {
+          'reason': 'empty_chapter',
+          'topic': question,
+        });
         throw const LessonGenerationException('response parsing error');
       }
       aiChapterLog('parse_success', {
@@ -717,13 +769,10 @@ class MockLessonGenerationService implements LessonGenerationService {
     required String question,
     String? subjectContext,
     MpscTeachingSubject? teachingSubject,
+    List<Map<String, dynamic>> ragContext = const [],
   }) async {
     await Future.delayed(const Duration(milliseconds: 900));
-    return _mockFor(
-      question,
-      subjectContext,
-      teachingSubject: teachingSubject,
-    );
+    return _mockFor(question, subjectContext, teachingSubject: teachingSubject);
   }
 
   @override
@@ -774,7 +823,12 @@ class MockLessonGenerationService implements LessonGenerationService {
       for (var i = 1; i <= n; i++)
         GeneratedMcq(
           question: 'अतिरिक्त प्रश्न $i — "$topic" बद्दल योग्य पर्याय?',
-          options: const ['पर्याय अ', 'पर्याय ब (योग्य)', 'पर्याय क', 'पर्याय ड'],
+          options: const [
+            'पर्याय अ',
+            'पर्याय ब (योग्य)',
+            'पर्याय क',
+            'पर्याय ड',
+          ],
           correctIndex: 1,
           explanation: 'पर्याय ब योग्य आहे (अतिरिक्त मॉक MCQ).',
           wrongExplanations: const {
@@ -794,7 +848,8 @@ class MockLessonGenerationService implements LessonGenerationService {
   }) {
     final trimmed = question.trim();
     final topic = trimmed.isEmpty ? 'नवीन विषय' : trimmed;
-    final style = teachingSubject ??
+    final style =
+        teachingSubject ??
         detectMpscTeachingSubject(topic, hint: subjectContext);
     final noteLine = (notesHint != null && notesHint.trim().isNotEmpty)
         ? 'ही मॉक लेसन Firebase नोट्स/PDF संदर्भावर आधारित आहे (AI_API_KEY सेट करा खऱ्या Gemini साठी).'
@@ -867,7 +922,8 @@ class MockLessonGenerationService implements LessonGenerationService {
               MindMapBranch(label: 'कार्य', children: ['उपयोग']),
             ],
           ),
-          narration: 'आता सविस्तर स्पष्टीकरण ऐका — मी बोर्ड वाचणार नाही, संकल्पना समजावेन. व्याख्या, रचना आणि कार्य एकत्र बांधून घ्या. परीक्षा या तीन मुद्द्यांवरच विचारते.',
+          narration:
+              'आता सविस्तर स्पष्टीकरण ऐका — मी बोर्ड वाचणार नाही, संकल्पना समजावेन. व्याख्या, रचना आणि कार्य एकत्र बांधून घ्या. परीक्षा या तीन मुद्द्यांवरच विचारते.',
           sectionQuestion: const GeneratedMcq(
             question: 'मुख्य स्पष्टीकरणात काय येते?',
             options: ['व्याख्या व रचना', 'फक्त जोक', 'गाणे', 'जाहिरात'],
@@ -909,7 +965,12 @@ class MockLessonGenerationService implements LessonGenerationService {
           narration: 'एक सोपे उदाहरण पाहू — परीक्षा कशी विचारते ते समजेल.',
           sectionQuestion: const GeneratedMcq(
             question: 'उदाहरणाचा उद्देश?',
-            options: ['संकल्पना स्पष्ट करणे', 'गोंधळ वाढवणे', 'वेळ वाया', 'गाणे शिकवणे'],
+            options: [
+              'संकल्पना स्पष्ट करणे',
+              'गोंधळ वाढवणे',
+              'वेळ वाया',
+              'गाणे शिकवणे',
+            ],
             correctIndex: 0,
             explanation: 'उदाहरण संकल्पना स्पष्ट करते.',
           ),
@@ -925,7 +986,8 @@ class MockLessonGenerationService implements LessonGenerationService {
             FlowNode(id: '2', label: 'मधला', nextIds: ['3']),
             FlowNode(id: '3', label: 'शेवट', nextIds: []),
           ],
-          narration: 'ही आकृती प्रक्रिया स्पष्ट करते — बोर्ड स्वतः लिहीत राहील.',
+          narration:
+              'ही आकृती प्रक्रिया स्पष्ट करते — बोर्ड स्वतः लिहीत राहील.',
           sectionQuestion: const GeneratedMcq(
             question: 'फ्लोचार्ट कशासाठी?',
             options: ['प्रक्रिया दाखवणे', 'फक्त रंग', 'गाणे', 'जाहिरात'],
@@ -968,7 +1030,8 @@ class MockLessonGenerationService implements LessonGenerationService {
           title: 'सराव MCQ',
           bullets: const ['५ AI MCQs', 'चुकीच्या उत्तरांचे स्पष्टीकरण'],
           sceneType: LessonSceneType.quiz,
-          narration: 'आता पाच सराव प्रश्न सोडवूया. प्रत्येक कीवर्ड लक्षात ठेवा.',
+          narration:
+              'आता पाच सराव प्रश्न सोडवूया. प्रत्येक कीवर्ड लक्षात ठेवा.',
         ),
         GeneratedSlide(
           title: 'पुनरावलोकन',
@@ -977,12 +1040,18 @@ class MockLessonGenerationService implements LessonGenerationService {
           narration: 'थोडक्यात पुनरावलोकन — मुख्य कल्पना मनात ठेवा.',
         ),
       ],
-      summary: '"$topic" बद्दलचा मॉक सारांश. खऱ्या Gemini धड्यासाठी AI_API_KEY सेट करा.',
+      summary:
+          '"$topic" बद्दलचा मॉक सारांश. खऱ्या Gemini धड्यासाठी AI_API_KEY सेट करा.',
       mcqs: [
         for (var i = 1; i <= 5; i++)
           GeneratedMcq(
             question: 'मॉक प्रश्न $i — "$topic" बद्दल योग्य पर्याय कोणता?',
-            options: const ['पर्याय अ', 'पर्याय ब (योग्य)', 'पर्याय क', 'पर्याय ड'],
+            options: const [
+              'पर्याय अ',
+              'पर्याय ब (योग्य)',
+              'पर्याय क',
+              'पर्याय ड',
+            ],
             correctIndex: 1,
             explanation: 'पर्याय ब योग्य आहे (मॉक).',
             wrongExplanations: const {

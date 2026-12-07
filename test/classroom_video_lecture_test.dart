@@ -32,6 +32,7 @@ void main() {
         {'heading': 'ब', 'points': ['ब'], 'spoken': 'सहा'},
       ],
     });
+
     final total = const Duration(seconds: 10);
     final d = lecture.slideDurations(total);
     expect(d, hasLength(2));
@@ -40,6 +41,24 @@ void main() {
       d.fold<int>(0, (a, b) => a + b.inMilliseconds),
       total.inMilliseconds,
     );
+  });
+
+  test('short and explicit slide holds always sum exactly to audio duration', () {
+    const lecture = ClassroomLecture(
+      title: 'चाचणी',
+      narration: 'अ ब क',
+      slides: [
+        ClassroomSlide(heading: 'अ', points: [], spoken: 'अ', durationSeconds: 1),
+        ClassroomSlide(heading: 'ब', points: [], spoken: 'ब', durationSeconds: 1),
+        ClassroomSlide(heading: 'क', points: [], spoken: 'क', durationSeconds: 1),
+      ],
+    );
+    for (final ms in [250, 2100, 10001]) {
+      final durations = lecture.slideDurations(Duration(milliseconds: ms));
+      expect(durations.fold<int>(0, (a, b) => a + b.inMilliseconds), ms);
+      expect(durations.every((d) => d >= Duration.zero), isTrue);
+    }
+    expect(() => lecture.slideDurations(Duration.zero), throwsArgumentError);
   });
 
   test('stripJsonFences extracts object from markdown', () {

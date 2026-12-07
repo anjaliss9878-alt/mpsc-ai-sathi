@@ -41,8 +41,7 @@ class _McqSetScreenState extends State<McqSetScreen> {
   int get _correct {
     var count = 0;
     for (var i = 0; i < _questions.length; i++) {
-      if (_selected[i] != null &&
-          _selected[i] == _questions[i].correctIndex) {
+      if (_selected[i] != null && _selected[i] == _questions[i].correctIndex) {
         count++;
       }
     }
@@ -150,9 +149,9 @@ class _McqSetScreenState extends State<McqSetScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Bookmark failed: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Bookmark failed: $e')));
     }
   }
 
@@ -243,6 +242,9 @@ class _McqSetScreenState extends State<McqSetScreen> {
             correctIndex: _questions[i].correctIndex,
             selectedIndex: _selected[i] == -1 ? null : _selected[i],
             explanation: _questions[i].explanation,
+            subjectId: _questions[i].subjectId,
+            subjectTitle: _questions[i].subject,
+            chapterId: _questions[i].chapterId,
           ),
       ],
     );
@@ -275,9 +277,9 @@ class _McqSetScreenState extends State<McqSetScreen> {
               children: [
                 Text(
                   'Score: $_correct / ${_questions.length}',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -301,9 +303,8 @@ class _McqSetScreenState extends State<McqSetScreen> {
                         final qi = wrong[i];
                         final q = _questions[qi];
                         final sel = _selected[qi];
-                        final your = (sel != null &&
-                                sel >= 0 &&
-                                sel < q.options.length)
+                        final your =
+                            (sel != null && sel >= 0 && sel < q.options.length)
                             ? q.options[sel]
                             : '(no answer)';
                         return Card(
@@ -430,9 +431,9 @@ class _McqSetScreenState extends State<McqSetScreen> {
                   Text(
                     'Question ${_current + 1}/${_questions.length}',
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                        ),
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                   Row(
                     children: [
@@ -459,8 +460,8 @@ class _McqSetScreenState extends State<McqSetScreen> {
                       Text(
                         '✓ $_correct · $_attempted done',
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                              color: AppColors.textSecondary,
-                            ),
+                          color: AppColors.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -476,7 +477,8 @@ class _McqSetScreenState extends State<McqSetScreen> {
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Text(
                         question.practiceLabel,
-                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(
                               fontWeight: FontWeight.w700,
                               color: AppColors.orange,
                             ),
@@ -485,10 +487,10 @@ class _McqSetScreenState extends State<McqSetScreen> {
                   Text(
                     question.question,
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary,
-                          height: 1.35,
-                        ),
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                      height: 1.35,
+                    ),
                   ),
                   const SizedBox(height: 16),
                   ...List.generate(question.options.length, (i) {
@@ -570,9 +572,7 @@ class _McqSetScreenState extends State<McqSetScreen> {
                               const SizedBox(width: 6),
                               Text(
                                 'Explanation',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .labelMedium
+                                style: Theme.of(context).textTheme.labelMedium
                                     ?.copyWith(
                                       fontWeight: FontWeight.w700,
                                       color: AppColors.orange,
@@ -583,9 +583,7 @@ class _McqSetScreenState extends State<McqSetScreen> {
                           const SizedBox(height: 6),
                           Text(
                             question.explanation,
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
+                            style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(
                                   color: AppColors.textSecondary,
                                   height: 1.4,
@@ -630,8 +628,9 @@ class _McqSetScreenState extends State<McqSetScreen> {
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed:
-                          _current == 0 ? null : () => _goTo(_current - 1),
+                      onPressed: _current == 0
+                          ? null
+                          : () => _goTo(_current - 1),
                       child: const Text('Previous'),
                     ),
                   ),

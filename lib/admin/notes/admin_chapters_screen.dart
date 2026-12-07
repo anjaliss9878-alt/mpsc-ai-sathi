@@ -101,7 +101,7 @@ class _AdminChaptersScreenState extends State<AdminChaptersScreen> {
                     : ReorderableListView.builder(
                         padding: const EdgeInsets.all(16),
                         itemCount: chapters.length,
-                        onReorder: (oldIndex, newIndex) async {
+                        onReorderItem: (oldIndex, newIndex) async {
                           if (_query.trim().isNotEmpty) {
                             showAdminMessage(
                               context,
@@ -110,7 +110,6 @@ class _AdminChaptersScreenState extends State<AdminChaptersScreen> {
                             return;
                           }
                           final reordered = List.of(chapters);
-                          if (newIndex > oldIndex) newIndex -= 1;
                           final moved = reordered.removeAt(oldIndex);
                           reordered.insert(newIndex, moved);
                           try {

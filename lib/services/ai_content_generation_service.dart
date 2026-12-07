@@ -58,16 +58,13 @@ class AiGenerationResult {
 /// `aiGeneratedContent` until Admin explicitly publishes into live repos.
 class AIContentGenerationService {
   AIContentGenerationService({
-    RagRetrievalService? retrieval,
-    RagSourceRepository? sources,
-    GeminiRestClient? gemini,
-    AiGeneratedContentRepository? staging,
+    this._retrieval,
+    this._sources,
+    this._gemini,
+    this._staging,
     this.apiKey = '',
     this.mcqBatchSize = 10,
-  })  : _retrieval = retrieval,
-        _sources = sources,
-        _gemini = gemini,
-        _staging = staging;
+  });
 
   final RagRetrievalService? _retrieval;
   final RagSourceRepository? _sources;

@@ -7,7 +7,7 @@ import 'package:mpsc_combine_ai/models/pyq_item.dart';
 /// Reads/writes Previous Year Question entries in Firestore at `pyqs/{id}`.
 class PyqRepository {
   PyqRepository({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseFirestore.instance;
+    : _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _firestore;
 
@@ -17,8 +17,12 @@ class PyqRepository {
       _firestore.collection(collection);
 
   Stream<List<PyqItem>> watchAll() {
-    return _ref.orderBy('order').snapshots().map(
-          (snap) => snap.docs.map((d) => PyqItem.fromMap(d.data(), d.id)).toList(),
+    return _ref
+        .orderBy('order')
+        .snapshots()
+        .map(
+          (snap) =>
+              snap.docs.map((d) => PyqItem.fromMap(d.data(), d.id)).toList(),
         );
   }
 
@@ -51,32 +55,36 @@ class PyqRepository {
           all.where((p) => p.isStudentVisible && extra(p)).toList();
 
       void listenPublished({required bool requirePublishedStatus}) {
-        Query<Map<String, dynamic>> query =
-            _ref.where('published', isEqualTo: true);
+        Query<Map<String, dynamic>> query = _ref.where(
+          'published',
+          isEqualTo: true,
+        );
         if (requirePublishedStatus) {
           query = query.where('status', isEqualTo: 'published');
         }
-        sub = query.snapshots().map((snap) {
-          final items = snap.docs
-              .map((d) => PyqItem.fromMap(d.data(), d.id))
-              .toList()
-            ..sort((a, b) => a.order.compareTo(b.order));
-          return filter(items);
-        }).listen(
-          controller.add,
-          onError: (Object error, StackTrace stackTrace) {
-            if (!usingFallback &&
-                !requirePublishedStatus &&
-                error.toString().contains('permission-denied')) {
-              usingFallback = true;
-              sub?.cancel();
-              listenPublished(requirePublishedStatus: true);
-              return;
-            }
-            controller.addError(error, stackTrace);
-          },
-          onDone: controller.close,
-        );
+        sub = query
+            .snapshots()
+            .map((snap) {
+              final items =
+                  snap.docs.map((d) => PyqItem.fromMap(d.data(), d.id)).toList()
+                    ..sort((a, b) => a.order.compareTo(b.order));
+              return filter(items);
+            })
+            .listen(
+              controller.add,
+              onError: (Object error, StackTrace stackTrace) {
+                if (!usingFallback &&
+                    !requirePublishedStatus &&
+                    error.toString().contains('permission-denied')) {
+                  usingFallback = true;
+                  sub?.cancel();
+                  listenPublished(requirePublishedStatus: true);
+                  return;
+                }
+                controller.addError(error, stackTrace);
+              },
+              onDone: controller.close,
+            );
       }
 
       listenPublished(requirePublishedStatus: false);
@@ -89,6 +97,36 @@ class PyqRepository {
   Future<String> add(PyqItem item) async {
     final doc = await _ref.add(item.toMap());
     return doc.id;
+  }
+
+  /// Creates a PYQ by stable ID without duplicating an equivalent chapter PYQ.
+  Future<bool> createIfAbsent(PyqItem item) async {
+    if (item.id.trim().isEmpty || item.chapterId.trim().isEmpty) {
+      throw ArgumentError('A PYQ id and chapterId are required.');
+    }
+    final ref = _ref.doc(item.id);
+    if ((await ref.get()).exists) return false;
+
+    final chapterItems = await _ref
+        .where('chapterId', isEqualTo: item.chapterId)
+        .get();
+    final question = _normalizePyqText(item.question);
+    final examName = _normalizePyqText(item.examName);
+    if (chapterItems.docs.any((doc) {
+      final data = doc.data();
+      return (data['year'] as num?)?.toInt() == item.year &&
+          _normalizePyqText(data['examName'] as String? ?? '') == examName &&
+          _normalizePyqText(data['question'] as String? ?? '') == question;
+    })) {
+      return false;
+    }
+
+    return _firestore.runTransaction<bool>((transaction) async {
+      final snapshot = await transaction.get(ref);
+      if (snapshot.exists) return false;
+      transaction.set(ref, item.toMap());
+      return true;
+    });
   }
 
   Future<void> update(PyqItem item) async {
@@ -108,6 +146,9 @@ class PyqRepository {
     await _ref.doc(id).delete();
   }
 }
+
+String _normalizePyqText(String value) =>
+    value.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
 
 /// Shared instance used by both the student PYQ screen and the Admin Panel.
 final PyqRepository pyqRepository = PyqRepository();

@@ -455,26 +455,31 @@ class _AdminAiTeacherContentFormScreenState
               decoration: const InputDecoration(labelText: 'Question text'),
             ),
             const SizedBox(height: 10),
-            ...List.generate(4, (optIndex) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(
-                  children: [
-                    Radio<int>(
-                      value: optIndex,
-                      groupValue: quiz.correctIndex,
-                      onChanged: (v) => setState(() => quiz.correctIndex = v ?? 0),
+            RadioGroup<int>(
+              groupValue: quiz.correctIndex,
+              onChanged: (v) =>
+                  setState(() => quiz.correctIndex = v ?? 0),
+              child: Column(
+                children: List.generate(4, (optIndex) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      children: [
+                        Radio<int>(value: optIndex),
+                        Expanded(
+                          child: TextField(
+                            controller: quiz.optionControllers[optIndex],
+                            decoration: InputDecoration(
+                              labelText: 'Option ${optIndex + 1}',
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    Expanded(
-                      child: TextField(
-                        controller: quiz.optionControllers[optIndex],
-                        decoration: InputDecoration(labelText: 'Option ${optIndex + 1}'),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
+                  );
+                }),
+              ),
+            ),
             TextField(
               controller: quiz.explanationController,
               minLines: 2,

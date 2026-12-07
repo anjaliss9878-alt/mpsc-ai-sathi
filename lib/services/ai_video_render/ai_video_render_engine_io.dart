@@ -315,7 +315,7 @@ class AiVideoRenderEngine {
             's${sceneIndex}_b${done}_k$k.png',
           );
           await File(path).writeAsBytes(bytes, flush: true);
-          timed.add((path: path, seconds: sliceSeconds.clamp(0.4, 12.0)));
+          timed.add((path: path, seconds: sliceSeconds));
           await Future<void>.delayed(Duration.zero);
         }
         done++;

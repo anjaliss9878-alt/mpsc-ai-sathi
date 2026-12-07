@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -123,7 +124,7 @@ class GeminiTtsSynthesizer {
     if (rate <= 0) return Duration.zero;
     final dataLen = wav.length - 44;
     final ms = (dataLen / (rate * 2) * 1000).round();
-    return Duration(milliseconds: ms.clamp(0, 60 * 60 * 1000));
+    return Duration(milliseconds: ms);
   }
 
   Future<Uint8List> _synthesizeWithModel(String model, String trimmed) async {
@@ -168,7 +169,7 @@ class GeminiTtsSynthesizer {
       final snippet = response.body.length > 220
           ? response.body.substring(0, 220)
           : response.body;
-      print('[GeminiTTS] http=${response.statusCode} model=$model');
+      log('[GeminiTTS] http=${response.statusCode} model=$model');
       throw StateError(
         'Gemini TTS failed HTTP ${response.statusCode} ($model): $snippet',
       );
@@ -178,6 +179,10 @@ class GeminiTtsSynthesizer {
     final candidates = decoded['candidates'];
     if (candidates is! List || candidates.isEmpty) {
       throw StateError('Gemini TTS returned no candidates ($model)');
+    }
+    final finishReason = (candidates.first as Map)['finishReason'];
+    if (finishReason != null && finishReason != 'STOP') {
+      throw StateError('Gemini TTS incomplete: $finishReason');
     }
     final content = (candidates.first as Map)['content'];
     final parts = content is Map ? content['parts'] : null;

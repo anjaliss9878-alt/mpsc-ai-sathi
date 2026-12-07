@@ -7,7 +7,7 @@ import 'package:mpsc_combine_ai/models/mcq_item.dart';
 /// Reads/writes MCQ practice questions in Firestore at `mcqs/{id}`.
 class McqRepository {
   McqRepository({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseFirestore.instance;
+    : _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _firestore;
 
@@ -17,8 +17,12 @@ class McqRepository {
       _firestore.collection(collection);
 
   Stream<List<McqItem>> watchAll() {
-    return _ref.orderBy('order').snapshots().map(
-          (snap) => snap.docs.map((d) => McqItem.fromMap(d.data(), d.id)).toList(),
+    return _ref
+        .orderBy('order')
+        .snapshots()
+        .map(
+          (snap) =>
+              snap.docs.map((d) => McqItem.fromMap(d.data(), d.id)).toList(),
         );
   }
 
@@ -69,32 +73,36 @@ class McqRepository {
           all.where((q) => q.isStudentVisible && extra(q)).toList();
 
       void listenPublished({required bool requirePublishedStatus}) {
-        Query<Map<String, dynamic>> query =
-            _ref.where('published', isEqualTo: true);
+        Query<Map<String, dynamic>> query = _ref.where(
+          'published',
+          isEqualTo: true,
+        );
         if (requirePublishedStatus) {
           query = query.where('status', isEqualTo: 'published');
         }
-        sub = query.snapshots().map((snap) {
-          final items = snap.docs
-              .map((d) => McqItem.fromMap(d.data(), d.id))
-              .toList()
-            ..sort((a, b) => a.order.compareTo(b.order));
-          return filter(items);
-        }).listen(
-          controller.add,
-          onError: (Object error, StackTrace stackTrace) {
-            if (!usingFallback &&
-                !requirePublishedStatus &&
-                error.toString().contains('permission-denied')) {
-              usingFallback = true;
-              sub?.cancel();
-              listenPublished(requirePublishedStatus: true);
-              return;
-            }
-            controller.addError(error, stackTrace);
-          },
-          onDone: controller.close,
-        );
+        sub = query
+            .snapshots()
+            .map((snap) {
+              final items =
+                  snap.docs.map((d) => McqItem.fromMap(d.data(), d.id)).toList()
+                    ..sort((a, b) => a.order.compareTo(b.order));
+              return filter(items);
+            })
+            .listen(
+              controller.add,
+              onError: (Object error, StackTrace stackTrace) {
+                if (!usingFallback &&
+                    !requirePublishedStatus &&
+                    error.toString().contains('permission-denied')) {
+                  usingFallback = true;
+                  sub?.cancel();
+                  listenPublished(requirePublishedStatus: true);
+                  return;
+                }
+                controller.addError(error, stackTrace);
+              },
+              onDone: controller.close,
+            );
       }
 
       listenPublished(requirePublishedStatus: false);
@@ -109,6 +117,75 @@ class McqRepository {
     return doc.id;
   }
 
+  /// Creates an MCQ by stable ID without duplicating an equivalent chapter MCQ.
+  Future<bool> createIfAbsent(McqItem item) async {
+    return await createManyIfAbsent([item]) == 1;
+  }
+
+  /// Imports MCQs efficiently while preserving documents already in Firestore.
+  ///
+  /// Existing questions are read once per chapter; writes are committed in
+  /// bounded transactions so large subject sets do not require one query per
+  /// question.
+  Future<int> createManyIfAbsent(List<McqItem> items) async {
+    if (items.isEmpty) return 0;
+    for (final item in items) {
+      if (item.id.trim().isEmpty || item.chapterId.trim().isEmpty) {
+        throw ArgumentError('Every MCQ needs an id and chapterId.');
+      }
+    }
+
+    final existingIds = <String>{};
+    final seenQuestions = <String>{};
+    final chapterIds = items.map((item) => item.chapterId).toSet();
+    for (final chapterId in chapterIds) {
+      final docs = await _ref.where('chapterId', isEqualTo: chapterId).get();
+      for (final doc in docs.docs) {
+        existingIds.add(doc.id);
+        final data = doc.data();
+        seenQuestions.add(
+          _mcqIdentity(
+            data['question'] as String? ?? '',
+            _stringList(data['options']),
+          ),
+        );
+      }
+    }
+
+    final eligible = <McqItem>[];
+    final consideredIds = <String>{};
+    for (final item in items) {
+      if (!consideredIds.add(item.id) || existingIds.contains(item.id)) {
+        continue;
+      }
+      final identity = _mcqIdentity(item.question, item.options);
+      if (!seenQuestions.add(identity)) continue;
+      eligible.add(item);
+    }
+
+    const transactionLimit = 400;
+    var created = 0;
+    for (var start = 0; start < eligible.length; start += transactionLimit) {
+      final end = (start + transactionLimit).clamp(0, eligible.length);
+      final chunk = eligible.sublist(start, end);
+      created += await _firestore.runTransaction<int>((transaction) async {
+        final refs = [for (final item in chunk) _ref.doc(item.id)];
+        final snapshots = <DocumentSnapshot<Map<String, dynamic>>>[];
+        for (final ref in refs) {
+          snapshots.add(await transaction.get(ref));
+        }
+        var inserted = 0;
+        for (var index = 0; index < chunk.length; index++) {
+          if (snapshots[index].exists) continue;
+          transaction.set(refs[index], chunk[index].toMap());
+          inserted++;
+        }
+        return inserted;
+      });
+    }
+    return created;
+  }
+
   Future<void> update(McqItem item) async {
     await _ref.doc(item.id).set(item.toMap(), SetOptions(merge: true));
   }
@@ -116,6 +193,19 @@ class McqRepository {
   Future<void> delete(String id) async {
     await _ref.doc(id).delete();
   }
+}
+
+String _mcqIdentity(String question, List<String> options) => [
+  _normalizeQuestion(question),
+  ...options.map(_normalizeQuestion),
+].join('\u0000');
+
+String _normalizeQuestion(String value) =>
+    value.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+
+List<String> _stringList(Object? value) {
+  if (value is! Iterable) return const [];
+  return value.map((item) => item.toString()).map(_normalizeQuestion).toList();
 }
 
 /// Shared instance used by both the student MCQ Practice screen and the

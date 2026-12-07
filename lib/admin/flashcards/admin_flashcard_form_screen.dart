@@ -150,7 +150,7 @@ class _AdminFlashcardFormScreenState extends State<AdminFlashcardFormScreen> {
           children: [
             Expanded(
               child: DropdownButtonFormField<String>(
-                value: _difficulty,
+                initialValue: _difficulty,
                 decoration: const InputDecoration(labelText: 'Difficulty'),
                 items: const [
                   DropdownMenuItem(value: 'Easy', child: Text('Easy')),
@@ -163,7 +163,7 @@ class _AdminFlashcardFormScreenState extends State<AdminFlashcardFormScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: DropdownButtonFormField<String>(
-                value: _language,
+                initialValue: _language,
                 decoration: const InputDecoration(labelText: 'Language'),
                 items: const [
                   DropdownMenuItem(value: 'mr', child: Text('Marathi')),

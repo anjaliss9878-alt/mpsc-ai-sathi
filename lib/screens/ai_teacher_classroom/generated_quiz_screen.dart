@@ -79,6 +79,9 @@ class _GeneratedQuizScreenState extends State<GeneratedQuizScreen> {
             correctIndex: widget.mcqs[i].correctIndex,
             selectedIndex: _answers[i],
             explanation: widget.mcqs[i].explanation,
+            subjectId: widget.subjectId,
+            subjectTitle: widget.topicName,
+            chapterId: widget.chapterId,
           ),
       ],
     );
@@ -101,14 +104,19 @@ class _GeneratedQuizScreenState extends State<GeneratedQuizScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: Text('Quiz · ${widget.topicName}', style: const TextStyle(fontWeight: FontWeight.w600)),
+        title: Text(
+          'Quiz · ${widget.topicName}',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
       ),
       body: SafeArea(
         child: widget.mcqs.isEmpty
-            ? const Center(child: Text('No quiz questions available for this lesson yet.'))
+            ? const Center(
+                child: Text('No quiz questions available for this lesson yet.'),
+              )
             : isFinished
-                ? _buildResult(context)
-                : _buildQuestion(context),
+            ? _buildResult(context)
+            : _buildQuestion(context),
       ),
     );
   }
@@ -122,12 +130,19 @@ class _GeneratedQuizScreenState extends State<GeneratedQuizScreen> {
         children: [
           Text(
             'Question ${_index + 1} of ${widget.mcqs.length}',
-            style: const TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.w600),
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           const SizedBox(height: 10),
           Text(
             mcq.question,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
           ),
           const SizedBox(height: 18),
           ...List.generate(mcq.options.length, (i) {
@@ -150,7 +165,10 @@ class _GeneratedQuizScreenState extends State<GeneratedQuizScreen> {
                 borderRadius: BorderRadius.circular(14),
                 onTap: () => _select(i),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
                   decoration: BoxDecoration(
                     color: fillColor,
                     borderRadius: BorderRadius.circular(14),
@@ -159,12 +177,23 @@ class _GeneratedQuizScreenState extends State<GeneratedQuizScreen> {
                   child: Row(
                     children: [
                       Expanded(
-                        child: Text(mcq.options[i], style: const TextStyle(fontSize: 14.5)),
+                        child: Text(
+                          mcq.options[i],
+                          style: const TextStyle(fontSize: 14.5),
+                        ),
                       ),
                       if (_revealed && isCorrect)
-                        const Icon(Icons.check_circle_rounded, color: Colors.green, size: 20),
+                        const Icon(
+                          Icons.check_circle_rounded,
+                          color: Colors.green,
+                          size: 20,
+                        ),
                       if (_revealed && isSelected && !isCorrect)
-                        const Icon(Icons.cancel_rounded, color: Colors.red, size: 20),
+                        const Icon(
+                          Icons.cancel_rounded,
+                          color: Colors.red,
+                          size: 20,
+                        ),
                     ],
                   ),
                 ),
@@ -186,7 +215,9 @@ class _GeneratedQuizScreenState extends State<GeneratedQuizScreen> {
                     (_selected == mcq.correctIndex)
                         ? Icons.check_circle_rounded
                         : Icons.info_rounded,
-                    color: (_selected == mcq.correctIndex) ? Colors.green : AppColors.orange,
+                    color: (_selected == mcq.correctIndex)
+                        ? Colors.green
+                        : AppColors.orange,
                     size: 18,
                   ),
                   const SizedBox(width: 10),
@@ -205,8 +236,15 @@ class _GeneratedQuizScreenState extends State<GeneratedQuizScreen> {
               width: double.infinity,
               child: FilledButton(
                 onPressed: _next,
-                style: FilledButton.styleFrom(backgroundColor: AppColors.orange, padding: const EdgeInsets.symmetric(vertical: 14)),
-                child: Text(_index == widget.mcqs.length - 1 ? 'See Result' : 'Next Question'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.orange,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                child: Text(
+                  _index == widget.mcqs.length - 1
+                      ? 'See Result'
+                      : 'Next Question',
+                ),
               ),
             ),
         ],
@@ -223,11 +261,21 @@ class _GeneratedQuizScreenState extends State<GeneratedQuizScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.emoji_events_rounded, color: AppColors.orange, size: 56),
+            const Icon(
+              Icons.emoji_events_rounded,
+              color: AppColors.orange,
+              size: 56,
+            ),
             const SizedBox(height: 16),
-            Text('You scored $_score / $total', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            Text(
+              'You scored $_score / $total',
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            ),
             const SizedBox(height: 6),
-            Text('$percent% correct', style: const TextStyle(color: AppColors.textSecondary)),
+            Text(
+              '$percent% correct',
+              style: const TextStyle(color: AppColors.textSecondary),
+            ),
             const SizedBox(height: 24),
             Row(
               mainAxisSize: MainAxisSize.min,
@@ -240,7 +288,9 @@ class _GeneratedQuizScreenState extends State<GeneratedQuizScreen> {
                 const SizedBox(width: 12),
                 FilledButton(
                   onPressed: () => Navigator.of(context).pop(_score),
-                  style: FilledButton.styleFrom(backgroundColor: AppColors.navy),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.navy,
+                  ),
                   child: const Text('Back to Lesson'),
                 ),
               ],

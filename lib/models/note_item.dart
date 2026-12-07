@@ -102,6 +102,7 @@ class NoteItem {
     this.mcqs = const [],
     this.published = true,
     this.status = NoteWorkflowStatus.published,
+    this.isFreePreview = false,
     this.ragStatus = NoteRagStatus.notIndexed,
     this.ragSourceId = '',
     this.ragError = '',
@@ -151,6 +152,7 @@ class NoteItem {
   final List<NoteMcq> mcqs;
   final bool published;
   final NoteWorkflowStatus status;
+  final bool isFreePreview;
   final NoteRagStatus ragStatus;
   final String ragSourceId;
   final String ragError;
@@ -231,6 +233,7 @@ class NoteItem {
         map['status'] as String?,
         published: published,
       ),
+      isFreePreview: map['isFreePreview'] == true,
       ragStatus: noteRagStatusFromString(map['ragStatus'] as String?),
       ragSourceId: map['ragSourceId'] as String? ?? '',
       ragError: map['ragError'] as String? ?? '',
@@ -270,6 +273,7 @@ class NoteItem {
       'mcqs': mcqs.map((m) => m.toMap()).toList(),
       'published': noteWorkflowPublishedFlag(status),
       'status': noteWorkflowStatusToString(status),
+      'isFreePreview': isFreePreview,
       'ragStatus': noteRagStatusToString(ragStatus),
       'ragSourceId': ragSourceId,
       'ragError': ragError,

@@ -3,14 +3,55 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mpsc_combine_ai/admin/seed/mpsc_curriculum_seeder.dart';
 import 'package:mpsc_combine_ai/data/subject_notes_data.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
+import 'package:mpsc_combine_ai/models/subject_item.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
+import 'package:mpsc_combine_ai/data/student_curriculum.dart';
 
 void main() {
+  test('Group C Prelims is isolated from shared Combine and Group B', () {
+    final exam = ExamItem.groupCPrelims();
+    expect(exam.id, kGroupCPrelimsExamId);
+    expect(exam.stages.single.id, kExamStagePrelims);
+    expect(exam.papers.single.stageId, kExamStagePrelims);
+
+    final groupCSubject = SubjectItem(
+      id: kGroupCPrelimsSubjectIds.first,
+      title: 'इतिहास',
+      subtitle: 'Group C',
+      iconName: 'history',
+      order: 0,
+      examId: kGroupCPrelimsExamId,
+    );
+    expect(subjectBelongsToExam(groupCSubject, kGroupCPrelimsExamId), isTrue);
+    expect(subjectBelongsToExam(groupCSubject, kDefaultExamId), isFalse);
+    expect(
+      adminSubjectBelongsToExam(
+        groupCSubject.copyWith(examId: kDefaultExamId),
+        kGroupCPrelimsExamId,
+      ),
+      isTrue,
+    );
+    expect(
+      adminSubjectBelongsToExam(
+        groupCSubject.copyWith(examId: kDefaultExamId),
+        kDefaultExamId,
+      ),
+      isFalse,
+    );
+    expect(
+      resolvedContentExamId(examId: '', subjectId: groupCSubject.id),
+      kGroupCPrelimsExamId,
+    );
+  });
+
   test('curriculum catalog has 10 subjects and full topic lists', () {
     expect(mpscCurriculumSubjectCount, 10);
     expect(mpscCurriculumTopicCount, 144);
     expect(subjectNotesCatalog.first.title, 'राज्यशास्त्र');
-    expect(subjectNotesCatalog.first.topics, contains('महत्त्वाच्या घटनादुरुस्त्या'));
+    expect(
+      subjectNotesCatalog.first.topics,
+      contains('महत्त्वाच्या घटनादुरुस्त्या'),
+    );
     expect(subjectNotesCatalog.last.title, 'इंग्रजी');
     expect(subjectNotesCatalog.last.topics, contains('Sentence Correction'));
   });
@@ -44,12 +85,25 @@ void main() {
     expect(second, contains('+0'));
     final subjectsAgain = await repo.getSubjectsOnce();
     expect(
-      subjectsAgain.where((s) => s.examId == kDefaultExamId || s.examId.isEmpty),
+      subjectsAgain.where(
+        (s) => s.examId == kDefaultExamId || s.examId.isEmpty,
+      ),
       hasLength(10),
     );
     expect(
       subjectsAgain.where((s) => s.examId == kGroupBCombinedExamId),
       hasLength(4),
+    );
+    final groupC = subjectsAgain
+        .where((s) => s.examId == kGroupCPrelimsExamId)
+        .toList();
+    expect(groupC, hasLength(8));
+    expect(groupC.every((s) => s.stageId == kExamStagePrelims), isTrue);
+    final groupCChapters = await repo.getChaptersOnce(groupC.first.id);
+    expect(groupCChapters, isNotEmpty);
+    expect(
+      groupCChapters.every((chapter) => chapter.examId == kGroupCPrelimsExamId),
+      isTrue,
     );
   });
 
@@ -65,6 +119,6 @@ void main() {
 
     final published = await repo.watchPublishedSubjects().first;
     expect(published.any((s) => s.id == first.id), isFalse);
-    expect(published.length, 13);
+    expect(published.length, 21);
   });
 }

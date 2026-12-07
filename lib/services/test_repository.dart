@@ -2,12 +2,13 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mpsc_combine_ai/models/content_index.dart';
+import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/test_item.dart';
 
 /// Reads/writes Mock Test / CBT papers in Firestore at `tests/{id}`.
 class TestRepository {
   TestRepository({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseFirestore.instance;
+    : _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _firestore;
 
@@ -17,16 +18,45 @@ class TestRepository {
       _firestore.collection(collection);
 
   Stream<List<TestItem>> watchAll() {
-    return _ref.orderBy('order').snapshots().map(
-          (snap) => snap.docs.map((d) => TestItem.fromMap(d.data(), d.id)).toList(),
+    return _ref
+        .orderBy('order')
+        .snapshots()
+        .map(
+          (snap) =>
+              snap.docs.map((d) => TestItem.fromMap(d.data(), d.id)).toList(),
         );
   }
 
   /// Student Tests / Mock Tests: published papers only. Legacy docs without
   /// `published` parse as published so existing papers stay visible.
-  Stream<List<TestItem>> watchPublished() {
-    return _watchStudentVisible((t) => true);
+  Stream<List<TestItem>> watchPublished({
+    String? examId,
+    String? subjectId,
+    String? courseSlotId,
+    String? courseTestType,
+  }) {
+    return _watchStudentVisible((test) {
+      if (examId != null && examId.isNotEmpty && test.examId != examId) {
+        return false;
+      }
+      if (subjectId != null && test.subjectId != subjectId) return false;
+      if (courseSlotId != null && test.courseSlotId != courseSlotId) {
+        return false;
+      }
+      if (courseTestType != null && test.courseTestType != courseTestType) {
+        return false;
+      }
+      return true;
+    });
   }
+
+  Stream<List<TestItem>> watchRevisionCourseSlot(String slotId) =>
+      watchPublished(examId: kGroupCPrelimsExamId, courseSlotId: slotId);
+
+  Stream<List<TestItem>> watchFullLengthGroupCTests() => watchPublished(
+    examId: kGroupCPrelimsExamId,
+    courseTestType: 'full_length',
+  );
 
   Stream<List<TestItem>> watchForTopic(String topicId) {
     if (topicId.isEmpty) return Stream.value(const []);
@@ -49,32 +79,38 @@ class TestRepository {
           all.where((t) => t.isStudentVisible && extra(t)).toList();
 
       void listenPublished({required bool requirePublishedStatus}) {
-        Query<Map<String, dynamic>> query =
-            _ref.where('published', isEqualTo: true);
+        Query<Map<String, dynamic>> query = _ref.where(
+          'published',
+          isEqualTo: true,
+        );
         if (requirePublishedStatus) {
           query = query.where('status', isEqualTo: 'published');
         }
-        sub = query.snapshots().map((snap) {
-          final items = snap.docs
-              .map((d) => TestItem.fromMap(d.data(), d.id))
-              .toList()
-            ..sort((a, b) => a.order.compareTo(b.order));
-          return filter(items);
-        }).listen(
-          controller.add,
-          onError: (Object error, StackTrace stackTrace) {
-            if (!usingFallback &&
-                !requirePublishedStatus &&
-                error.toString().contains('permission-denied')) {
-              usingFallback = true;
-              sub?.cancel();
-              listenPublished(requirePublishedStatus: true);
-              return;
-            }
-            controller.addError(error, stackTrace);
-          },
-          onDone: controller.close,
-        );
+        sub = query
+            .snapshots()
+            .map((snap) {
+              final items =
+                  snap.docs
+                      .map((d) => TestItem.fromMap(d.data(), d.id))
+                      .toList()
+                    ..sort((a, b) => a.order.compareTo(b.order));
+              return filter(items);
+            })
+            .listen(
+              controller.add,
+              onError: (Object error, StackTrace stackTrace) {
+                if (!usingFallback &&
+                    !requirePublishedStatus &&
+                    error.toString().contains('permission-denied')) {
+                  usingFallback = true;
+                  sub?.cancel();
+                  listenPublished(requirePublishedStatus: true);
+                  return;
+                }
+                controller.addError(error, stackTrace);
+              },
+              onDone: controller.close,
+            );
       }
 
       listenPublished(requirePublishedStatus: false);
@@ -94,6 +130,25 @@ class TestRepository {
   Future<String> add(TestItem item) async {
     final doc = await _ref.add(item.toMap());
     return doc.id;
+  }
+
+  /// Adds a course test once, preserving any already-authored test document.
+  Future<bool> createIfAbsent(TestItem item) async {
+    if (item.id.trim().isEmpty || item.courseSlotId.trim().isEmpty) {
+      throw ArgumentError('A test id and courseSlotId are required.');
+    }
+    final ref = _ref.doc(item.id);
+    if ((await ref.get()).exists) return false;
+    final slot = await _ref
+        .where('courseSlotId', isEqualTo: item.courseSlotId)
+        .get();
+    if (slot.docs.isNotEmpty) return false;
+    return _firestore.runTransaction<bool>((transaction) async {
+      final snapshot = await transaction.get(ref);
+      if (snapshot.exists) return false;
+      transaction.set(ref, item.toMap());
+      return true;
+    });
   }
 
   Future<void> update(TestItem item) async {

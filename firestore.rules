@@ -103,6 +103,11 @@ service cloud.firestore {
         }
       }
 
+      match /dailyAiUsage/{dayId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow write: if isOwner(uid);
+      }
+
       // AI Teacher Classroom lesson history — one document per generated
       // lesson (question, script, slides, mcqs, notes, timestamp).
       match /aiLessons/{lessonId} {
@@ -140,6 +145,9 @@ service cloud.firestore {
         allow read: if isOwner(uid) || isAdmin();
         allow write: if isOwner(uid);
       }
+      match /testInProgress/{testId} {
+        allow read, write: if isOwner(uid);
+      }
       match /diagnosticAttempts/{attemptId} {
         allow read: if isOwner(uid) || isAdmin();
         allow write: if isOwner(uid);
@@ -151,6 +159,11 @@ service cloud.firestore {
       match /studyPlans/{planId} {
         allow read: if isOwner(uid) || isAdmin();
         allow write: if isOwner(uid);
+      }
+      match /revisionCourses/{courseId} {
+        // Enrollments are scoped beneath the student's UID. Students can
+        // manage only their own enrollment; admins retain full access.
+        allow read, write: if isOwner(uid) || isAdmin();
       }
       match /syllabusProgress/{topicId} {
         allow read: if isOwner(uid) || isAdmin();
@@ -197,6 +210,42 @@ service cloud.firestore {
     match /subjects/{subjectId} {
       allow read: if isSignedIn();
       allow write: if isAdmin();
+    }
+
+    // Alternate Group C catalog path, including any nested subcollections.
+    match /group_c_crash_courses/{document=**} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // Isolated Group C crash-course catalog; never part of curriculum counts.
+    match /crashCourses/group_c {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+      match /subjects/{subjectId} {
+        allow read: if isSignedIn();
+        allow write: if isAdmin();
+        match /pyqVideos/{videoId} {
+          allow read: if isSignedIn();
+          allow write: if isAdmin();
+        }
+        match /revisionNotes/{noteId} {
+          allow read: if isSignedIn();
+          allow write: if isAdmin();
+        }
+        match /mcqTests/{testId} {
+          allow read: if isSignedIn();
+          allow write: if isAdmin();
+        }
+        match /chapters/{chapterId} {
+          allow read: if isSignedIn();
+          allow write: if isAdmin();
+          match /topics/{topicId} {
+            allow read: if isSignedIn();
+            allow write: if isAdmin();
+          }
+        }
+      }
     }
 
     match /chapters/{chapterId} {

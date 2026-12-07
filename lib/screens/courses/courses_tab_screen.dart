@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/models/continue_session.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
@@ -16,6 +14,7 @@ import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 
 /// Courses tab: enrolled/assigned subjects, continue learning, certificates.
@@ -23,6 +22,7 @@ class CoursesTabScreen extends StatelessWidget {
   const CoursesTabScreen({super.key});
 
   Future<void> _openClassroom(BuildContext context) async {
+    if (!enableAiVideoFeature) return;
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -43,12 +43,17 @@ class CoursesTabScreen extends StatelessWidget {
       if (!context.mounted) return;
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Classroom उघडता आला नाही. कृपया पुन्हा प्रयत्न करा.')),
+        SnackBar(
+          content: Text('Classroom उघडता आला नाही. कृपया पुन्हा प्रयत्न करा.'),
+        ),
       );
     }
   }
 
-  Future<void> _openContinue(BuildContext context, ContinueSession session) async {
+  Future<void> _openContinue(
+    BuildContext context,
+    ContinueSession session,
+  ) async {
     switch (session.type) {
       case 'classroom':
         await _openClassroom(context);
@@ -71,7 +76,8 @@ class CoursesTabScreen extends StatelessWidget {
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => TopicListScreen(
-              subject: subject ??
+              subject:
+                  subject ??
                   SubjectItem(
                     id: chapter.subjectId,
                     title: session.title,
@@ -92,7 +98,6 @@ class CoursesTabScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    unawaited(notesRepository.ensureDefaultExam());
     final uid = authService.currentUser?.uid;
     return Scaffold(
       appBar: AppBar(
@@ -102,7 +107,9 @@ class CoursesTabScreen extends StatelessWidget {
           IconButton(
             tooltip: 'Certificates',
             onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const CertificatesScreen()),
+              MaterialPageRoute<void>(
+                builder: (_) => const CertificatesScreen(),
+              ),
             ),
             icon: const Icon(Icons.workspace_premium_rounded),
           ),
@@ -121,7 +128,8 @@ class CoursesTabScreen extends StatelessWidget {
                   builder: (context, subjectsSnap) {
                     if (subjectsSnap.hasError) {
                       return ErrorState(
-                        message: 'Could not load courses.\n${subjectsSnap.error}',
+                        message:
+                            'Could not load courses.\n${subjectsSnap.error}',
                       );
                     }
                     if (!subjectsSnap.hasData) {
@@ -167,12 +175,9 @@ class CoursesTabScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 16),
                         Text(
-                          assigned.isEmpty
-                              ? 'All courses'
-                              : 'Your courses',
-                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
+                          assigned.isEmpty ? 'All courses' : 'Your courses',
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 8),
                         if (subjects.isEmpty)
@@ -184,66 +189,82 @@ class CoursesTabScreen extends StatelessWidget {
                             icon: Icons.menu_book_outlined,
                           )
                         else
-                          ...subjects.map(
-                            (s) {
-                              final enrolled = assignedSet.contains(s.id);
-                              return Card(
-                                child: ListTile(
-                                  leading: Icon(s.icon, color: AppColors.navy),
-                                  title: Text(
-                                    s.title,
-                                    style: const TextStyle(fontWeight: FontWeight.w600),
-                                  ),
-                                  subtitle: Text(
-                                    [
-                                      if (enrolled && assigned.isNotEmpty) 'Enrolled',
-                                      if (s.subtitle.isNotEmpty)
-                                        s.subtitle
-                                      else
-                                        'Continue learning',
-                                    ].join(' · '),
-                                  ),
-                                  trailing: const Icon(
-                                    Icons.chevron_right_rounded,
-                                    color: AppColors.orange,
-                                  ),
-                                  onTap: () => Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => TopicListScreen(subject: s),
-                                    ),
+                          ...subjects.map((s) {
+                            final enrolled = assignedSet.contains(s.id);
+                            return Card(
+                              child: ListTile(
+                                leading: Icon(s.icon, color: AppColors.navy),
+                                title: Text(
+                                  s.title,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                              );
-                            },
-                          ),
+                                subtitle: Text(
+                                  [
+                                    if (enrolled && assigned.isNotEmpty)
+                                      'Enrolled',
+                                    if (s.subtitle.isNotEmpty)
+                                      s.subtitle
+                                    else
+                                      'Continue learning',
+                                  ].join(' · '),
+                                ),
+                                trailing: const Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: AppColors.orange,
+                                ),
+                                onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => TopicListScreen(subject: s),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }),
                         const SizedBox(height: 20),
                         Text(
                           'Continue learning',
-                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 8),
                         StreamBuilder<List<ContinueSession>>(
-                          stream: studentProgressRepository.watchContinueSessions(uid),
+                          stream: studentProgressRepository
+                              .watchContinueSessions(uid),
                           builder: (context, contSnap) {
-                            final sessions = contSnap.data ?? const <ContinueSession>[];
-                            if (sessions.isEmpty) {
+                            final sessions =
+                                contSnap.data ?? const <ContinueSession>[];
+                            final visibleSessions = sessions
+                                .where(
+                                  (session) =>
+                                      enableAiVideoFeature ||
+                                      session.type != 'classroom',
+                                )
+                                .toList();
+                            if (visibleSessions.isEmpty) {
                               return Card(
                                 child: ListTile(
-                                  leading: const Icon(Icons.play_circle_outline),
-                                  title: const Text('Start a chapter to resume later'),
-                                  subtitle: const Text('Progress syncs after you study'),
+                                  leading: const Icon(
+                                    Icons.play_circle_outline,
+                                  ),
+                                  title: const Text(
+                                    'Start a chapter to resume later',
+                                  ),
+                                  subtitle: const Text(
+                                    'Progress syncs after you study',
+                                  ),
                                   onTap: () => Navigator.of(context).push(
                                     MaterialPageRoute<void>(
-                                      builder: (_) => const SubjectNotesScreen(),
+                                      builder: (_) =>
+                                          const SubjectNotesScreen(),
                                     ),
                                   ),
                                 ),
                               );
                             }
                             return Column(
-                              children: sessions.take(8).map((s) {
+                              children: visibleSessions.take(8).map((s) {
                                 return Card(
                                   child: ListTile(
                                     leading: const Icon(

@@ -7,11 +7,25 @@ import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/note_item.dart';
 import 'package:mpsc_combine_ai/models/pdf_content_block.dart';
 import 'package:mpsc_combine_ai/models/subject_item.dart';
+import 'package:mpsc_combine_ai/data/mpsc_group_c_prelims.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_b_structure.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_b_chapters.dart';
+import 'package:mpsc_combine_ai/data/subject_notes_data.dart';
 import 'package:mpsc_combine_ai/data/student_curriculum.dart';
 import 'package:mpsc_combine_ai/utils/firestore_payload.dart';
 import 'package:mpsc_combine_ai/utils/json_list.dart';
+
+class GroupCPrelimsStructureResult {
+  const GroupCPrelimsStructureResult({
+    required this.exam,
+    required this.created,
+    required this.existing,
+  });
+
+  final ExamItem exam;
+  final int created;
+  final int existing;
+}
 
 /// Reads/writes the Subjects → Chapters → Notes hierarchy in Firestore:
 /// `subjects/{id}`, `chapters/{id}` (with `subjectId`), `notes/{id}` (with
@@ -22,7 +36,7 @@ import 'package:mpsc_combine_ai/utils/json_list.dart';
 /// picked up instantly by any open student screen via `.snapshots()`.
 class NotesRepository {
   NotesRepository({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseFirestore.instance;
+    : _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _firestore;
 
@@ -46,10 +60,9 @@ class NotesRepository {
     return Stream.multi((controller) {
       final sub = _examsRef.snapshots().listen(
         (snap) {
-          final exams = snap.docs
-              .map((d) => ExamItem.fromMap(d.data(), d.id))
-              .toList()
-            ..sort((a, b) => a.order.compareTo(b.order));
+          final exams =
+              snap.docs.map((d) => ExamItem.fromMap(d.data(), d.id)).toList()
+                ..sort((a, b) => a.order.compareTo(b.order));
           controller.add(exams.isEmpty ? [ExamItem.groupBCombined()] : exams);
         },
         onError: (Object error, StackTrace stack) {
@@ -71,10 +84,9 @@ class NotesRepository {
   Future<List<ExamItem>> getExamsOnce() async {
     try {
       final snap = await _examsRef.get();
-      final exams = snap.docs
-          .map((d) => ExamItem.fromMap(d.data(), d.id))
-          .toList()
-        ..sort((a, b) => a.order.compareTo(b.order));
+      final exams =
+          snap.docs.map((d) => ExamItem.fromMap(d.data(), d.id)).toList()
+            ..sort((a, b) => a.order.compareTo(b.order));
       if (exams.isNotEmpty) return exams;
     } on FirebaseException catch (e) {
       if (e.code != 'permission-denied') rethrow;
@@ -120,6 +132,100 @@ class NotesRepository {
     return exam;
   }
 
+  /// Seeds the isolated Group C Prelims exam and its subject/topic structure.
+  /// Existing starter documents are reused by ID; only their exam metadata is
+  /// migrated so authored titles and content remain untouched.
+  Future<GroupCPrelimsStructureResult>
+  ensureMpscGroupCPrelimsStructure() async {
+    final exam = ExamItem.groupCPrelims();
+    final examRef = _examsRef.doc(exam.id);
+    final examSnap = await examRef.get();
+    var created = 0;
+    var existing = 0;
+    if (!examSnap.exists) {
+      await examRef.set(exam.toMap(), SetOptions(merge: true));
+      created++;
+    } else {
+      existing++;
+    }
+
+    for (var i = 0; i < mpscGroupCPrelimsSubjects.length; i++) {
+      final seed = mpscGroupCPrelimsSubjects[i];
+      final catalog = seed.subject;
+      final subject = SubjectItem(
+        id: seed.id,
+        title: catalog.title,
+        subtitle: 'MPSC Combine Group C Prelims',
+        iconName: seed.iconName,
+        order: i,
+        slug: seed.slug,
+        nameEn: catalog.titleEn,
+        examId: kGroupCPrelimsExamId,
+        stageId: kExamStagePrelims,
+        paperId: kGroupCPrelimsPaper,
+        published: true,
+      );
+      final subjectRef = _subjectsRef.doc(subject.id);
+      final subjectSnap = await subjectRef.get();
+      if (subjectSnap.exists) {
+        existing++;
+        await subjectRef.set({
+          'examId': kGroupCPrelimsExamId,
+          'stageId': kExamStagePrelims,
+          'paperId': kGroupCPrelimsPaper,
+        }, SetOptions(merge: true));
+      } else {
+        created++;
+        await subjectRef.set(subject.toMap(), SetOptions(merge: true));
+      }
+
+      for (var j = 0; j < seed.topics.length; j++) {
+        final title = seed.topics[j];
+        final chapterId = groupCPrelimsChapterId(
+          subject: seed,
+          topicTitle: title,
+          order: j,
+        );
+        final chapterRef = _chaptersRef.doc(chapterId);
+        final chapterSnap = await chapterRef.get();
+        if (chapterSnap.exists) {
+          existing++;
+          await chapterRef.set({
+            'examId': kGroupCPrelimsExamId,
+          }, SetOptions(merge: true));
+        } else {
+          created++;
+          await chapterRef.set(
+            ChapterItem(
+              id: chapterId,
+              subjectId: subject.id,
+              title: title,
+              order: j,
+              slug: topicSlug(seed.slug, title, j),
+              examId: kGroupCPrelimsExamId,
+              tags: [catalog.titleEn, 'Group C'],
+            ).toMap(),
+            SetOptions(merge: true),
+          );
+        }
+      }
+    }
+
+    final savedExam = await examRef.get();
+    if (savedExam.exists && savedExam.data() != null) {
+      return GroupCPrelimsStructureResult(
+        exam: ExamItem.fromMap(savedExam.data()!, savedExam.id),
+        created: created,
+        existing: existing,
+      );
+    }
+    return GroupCPrelimsStructureResult(
+      exam: exam,
+      created: created,
+      existing: existing,
+    );
+  }
+
   Future<String> upsertSubjectById(SubjectItem subject) async {
     if (subject.id.isEmpty) return addSubject(subject);
     final snap = await _subjectsRef.doc(subject.id).get();
@@ -138,8 +244,9 @@ class NotesRepository {
         subtitle: subject.subtitle,
         iconName: subject.iconName,
         order: subject.order,
-        imageUrl:
-            subject.imageUrl.isNotEmpty ? subject.imageUrl : existing.imageUrl,
+        imageUrl: subject.imageUrl.isNotEmpty
+            ? subject.imageUrl
+            : existing.imageUrl,
         slug: subject.slug,
         nameEn: subject.nameEn,
         examId: subject.examId,
@@ -174,21 +281,25 @@ class NotesRepository {
             ? chapter.description
             : existing.description,
         slug: chapter.slug,
-        titleEn: chapter.titleEn.isNotEmpty ? chapter.titleEn : existing.titleEn,
+        titleEn: chapter.titleEn.isNotEmpty
+            ? chapter.titleEn
+            : existing.titleEn,
         examId: chapter.examId.isNotEmpty ? chapter.examId : existing.examId,
         parentChapterId: existing.parentChapterId.isNotEmpty
             ? existing.parentChapterId
             : chapter.parentChapterId,
-        nodeType:
-            chapter.nodeType.isNotEmpty ? chapter.nodeType : existing.nodeType,
+        nodeType: chapter.nodeType.isNotEmpty
+            ? chapter.nodeType
+            : existing.nodeType,
         published: chapter.published,
         tags: chapter.tags.isNotEmpty ? chapter.tags : existing.tags,
         thumbnailUrl: existing.thumbnailUrl.isNotEmpty
             ? existing.thumbnailUrl
             : chapter.thumbnailUrl,
         pdfUrl: existing.pdfUrl.isNotEmpty ? existing.pdfUrl : chapter.pdfUrl,
-        aiSummary:
-            existing.aiSummary.isNotEmpty ? existing.aiSummary : chapter.aiSummary,
+        aiSummary: existing.aiSummary.isNotEmpty
+            ? existing.aiSummary
+            : chapter.aiSummary,
         revisionNotes: existing.revisionNotes.isNotEmpty
             ? existing.revisionNotes
             : chapter.revisionNotes,
@@ -236,9 +347,7 @@ class NotesRepository {
   /// 2. If that listen is denied (legacy rules gating list queries on
   ///    `published == true`), fall back to an equality query that satisfies
   ///    those rules. Admin writes always set `published` as a bool.
-  Stream<List<SubjectItem>> watchPublishedSubjects({
-    String? examId,
-  }) {
+  Stream<List<SubjectItem>> watchPublishedSubjects({String? examId}) {
     return Stream.multi((controller) {
       StreamSubscription<List<SubjectItem>>? sub;
       var usingFallback = false;
@@ -286,28 +395,27 @@ class NotesRepository {
   List<SubjectItem> _mapSubjectsSnapshot(
     QuerySnapshot<Map<String, dynamic>> snap,
   ) {
-    final subjects = snap.docs
-        .map((d) => SubjectItem.fromMap(d.data(), d.id))
-        .toList()
-      ..sort((a, b) => a.order.compareTo(b.order));
+    final subjects =
+        snap.docs.map((d) => SubjectItem.fromMap(d.data(), d.id)).toList()
+          ..sort((a, b) => a.order.compareTo(b.order));
     return subjects;
   }
 
-  Future<List<SubjectItem>> getSubjectsOnce({
-    String? examId,
-  }) async {
+  Future<List<SubjectItem>> getSubjectsOnce({String? examId}) async {
     final snap = await _subjectsRef.get();
-    final subjects = snap.docs
-        .map((d) => SubjectItem.fromMap(d.data(), d.id))
-        .toList()
-      ..sort((a, b) => a.order.compareTo(b.order));
+    final subjects =
+        snap.docs.map((d) => SubjectItem.fromMap(d.data(), d.id)).toList()
+          ..sort((a, b) => a.order.compareTo(b.order));
     if (examId == null || examId.isEmpty) return subjects;
     return subjects.where((s) => subjectBelongsToExam(s, examId)).toList();
   }
 
   Future<SubjectItem?> findSubjectBySlug(String slug) async {
     if (slug.isEmpty) return null;
-    final snap = await _subjectsRef.where('slug', isEqualTo: slug).limit(1).get();
+    final snap = await _subjectsRef
+        .where('slug', isEqualTo: slug)
+        .limit(1)
+        .get();
     if (snap.docs.isEmpty) {
       // Fallback: older seeds may lack slug — match by title/nameMr once.
       final all = await getSubjectsOnce();
@@ -334,10 +442,7 @@ class NotesRepository {
     final data = subject.toMap();
     data['published'] = subject.published;
     data['order'] = subject.order;
-    await _subjectsRef.doc(subject.id).set(
-      data,
-      SetOptions(merge: true),
-    );
+    await _subjectsRef.doc(subject.id).set(data, SetOptions(merge: true));
   }
 
   /// Creates or updates a subject identified by [SubjectItem.slug].
@@ -354,12 +459,18 @@ class NotesRepository {
         subtitle: subject.subtitle,
         iconName: subject.iconName,
         order: subject.order,
-        imageUrl: subject.imageUrl.isNotEmpty ? subject.imageUrl : existing.imageUrl,
+        imageUrl: subject.imageUrl.isNotEmpty
+            ? subject.imageUrl
+            : existing.imageUrl,
         slug: subject.slug,
         nameEn: subject.nameEn,
         examId: subject.examId.isNotEmpty ? subject.examId : existing.examId,
-        stageId: subject.stageId.isNotEmpty ? subject.stageId : existing.stageId,
-        paperId: subject.paperId.isNotEmpty ? subject.paperId : existing.paperId,
+        stageId: subject.stageId.isNotEmpty
+            ? subject.stageId
+            : existing.stageId,
+        paperId: subject.paperId.isNotEmpty
+            ? subject.paperId
+            : existing.paperId,
         published: subject.published,
       ),
     );
@@ -368,8 +479,12 @@ class NotesRepository {
 
   /// Deletes a subject along with its chapters and notes.
   Future<void> deleteSubject(String subjectId) async {
-    final chapters = await _chaptersRef.where('subjectId', isEqualTo: subjectId).get();
-    final notes = await _notesRef.where('subjectId', isEqualTo: subjectId).get();
+    final chapters = await _chaptersRef
+        .where('subjectId', isEqualTo: subjectId)
+        .get();
+    final notes = await _notesRef
+        .where('subjectId', isEqualTo: subjectId)
+        .get();
     final batch = _firestore.batch();
     for (final d in chapters.docs) {
       batch.delete(d.reference);
@@ -388,15 +503,15 @@ class NotesRepository {
     // Equality-only query (no composite index). Order is applied client-side
     // so Admin/student chapter lists work immediately without a Firestore
     // composite index on (subjectId, order).
-    return _chaptersRef.where('subjectId', isEqualTo: subjectId).snapshots().map(
-      (snap) {
-        final chapters = snap.docs
-            .map((d) => ChapterItem.fromMap(d.data(), d.id))
-            .toList()
-          ..sort((a, b) => a.order.compareTo(b.order));
-        return chapters;
-      },
-    );
+    return _chaptersRef
+        .where('subjectId', isEqualTo: subjectId)
+        .snapshots()
+        .map((snap) {
+          final chapters =
+              snap.docs.map((d) => ChapterItem.fromMap(d.data(), d.id)).toList()
+                ..sort((a, b) => a.order.compareTo(b.order));
+          return chapters;
+        });
   }
 
   /// Student curriculum rows for a subject (`subjectId` equality query).
@@ -409,9 +524,9 @@ class NotesRepository {
 
   /// Admin: root chapters for a subject (`parentChapterId` empty).
   Stream<List<ChapterItem>> watchRootChapters(String subjectId) {
-    return watchChapters(subjectId).map(
-      (all) => all.where((c) => c.parentChapterId.isEmpty).toList(),
-    );
+    return watchChapters(
+      subjectId,
+    ).map((all) => all.where((c) => c.parentChapterId.isEmpty).toList());
   }
 
   /// Admin: topics (and sub-topics) under a chapter.
@@ -421,12 +536,11 @@ class NotesRepository {
         .where('parentChapterId', isEqualTo: parentChapterId)
         .snapshots()
         .map((snap) {
-      final chapters = snap.docs
-          .map((d) => ChapterItem.fromMap(d.data(), d.id))
-          .toList()
-        ..sort((a, b) => a.order.compareTo(b.order));
-      return chapters;
-    });
+          final chapters =
+              snap.docs.map((d) => ChapterItem.fromMap(d.data(), d.id)).toList()
+                ..sort((a, b) => a.order.compareTo(b.order));
+          return chapters;
+        });
   }
 
   Future<List<ChapterItem>> getChildChaptersOnce(String parentChapterId) async {
@@ -434,19 +548,19 @@ class NotesRepository {
     final snap = await _chaptersRef
         .where('parentChapterId', isEqualTo: parentChapterId)
         .get();
-    final chapters = snap.docs
-        .map((d) => ChapterItem.fromMap(d.data(), d.id))
-        .toList()
-      ..sort((a, b) => a.order.compareTo(b.order));
+    final chapters =
+        snap.docs.map((d) => ChapterItem.fromMap(d.data(), d.id)).toList()
+          ..sort((a, b) => a.order.compareTo(b.order));
     return chapters;
   }
 
   Future<List<ChapterItem>> getChaptersOnce(String subjectId) async {
-    final snap = await _chaptersRef.where('subjectId', isEqualTo: subjectId).get();
-    final chapters = snap.docs
-        .map((d) => ChapterItem.fromMap(d.data(), d.id))
-        .toList()
-      ..sort((a, b) => a.order.compareTo(b.order));
+    final snap = await _chaptersRef
+        .where('subjectId', isEqualTo: subjectId)
+        .get();
+    final chapters =
+        snap.docs.map((d) => ChapterItem.fromMap(d.data(), d.id)).toList()
+          ..sort((a, b) => a.order.compareTo(b.order));
     return chapters;
   }
 
@@ -454,10 +568,9 @@ class NotesRepository {
   /// resolve names onto Part 1 ids without a second tree.
   Future<List<ChapterItem>> getAllChaptersOnce() async {
     final snap = await _chaptersRef.get();
-    final chapters = snap.docs
-        .map((d) => ChapterItem.fromMap(d.data(), d.id))
-        .toList()
-      ..sort((a, b) => a.order.compareTo(b.order));
+    final chapters =
+        snap.docs.map((d) => ChapterItem.fromMap(d.data(), d.id)).toList()
+          ..sort((a, b) => a.order.compareTo(b.order));
     return chapters;
   }
 
@@ -480,10 +593,9 @@ class NotesRepository {
   }
 
   Future<void> updateChapter(ChapterItem chapter) async {
-    await _chaptersRef.doc(chapter.id).set(
-      chapter.toMap(),
-      SetOptions(merge: true),
-    );
+    await _chaptersRef
+        .doc(chapter.id)
+        .set(chapter.toMap(), SetOptions(merge: true));
   }
 
   /// Creates or updates a chapter identified by [ChapterItem.slug] within
@@ -502,27 +614,35 @@ class NotesRepository {
         subjectId: chapter.subjectId,
         title: chapter.title,
         order: chapter.order,
-        estimatedStudyMinutes:
-            chapter.estimatedStudyMinutes > 0
-                ? chapter.estimatedStudyMinutes
-                : existing.estimatedStudyMinutes,
-        description:
-            chapter.description.isNotEmpty ? chapter.description : existing.description,
+        estimatedStudyMinutes: chapter.estimatedStudyMinutes > 0
+            ? chapter.estimatedStudyMinutes
+            : existing.estimatedStudyMinutes,
+        description: chapter.description.isNotEmpty
+            ? chapter.description
+            : existing.description,
         slug: chapter.slug,
-        titleEn: chapter.titleEn.isNotEmpty ? chapter.titleEn : existing.titleEn,
+        titleEn: chapter.titleEn.isNotEmpty
+            ? chapter.titleEn
+            : existing.titleEn,
         examId: chapter.examId.isNotEmpty ? chapter.examId : existing.examId,
         parentChapterId: chapter.parentChapterId.isNotEmpty
             ? chapter.parentChapterId
             : existing.parentChapterId,
-        nodeType: chapter.nodeType.isNotEmpty ? chapter.nodeType : existing.nodeType,
+        nodeType: chapter.nodeType.isNotEmpty
+            ? chapter.nodeType
+            : existing.nodeType,
         published: chapter.published,
         tags: chapter.tags.isNotEmpty ? chapter.tags : existing.tags,
-        thumbnailUrl:
-            chapter.thumbnailUrl.isNotEmpty ? chapter.thumbnailUrl : existing.thumbnailUrl,
+        thumbnailUrl: chapter.thumbnailUrl.isNotEmpty
+            ? chapter.thumbnailUrl
+            : existing.thumbnailUrl,
         pdfUrl: chapter.pdfUrl.isNotEmpty ? chapter.pdfUrl : existing.pdfUrl,
-        aiSummary: chapter.aiSummary.isNotEmpty ? chapter.aiSummary : existing.aiSummary,
-        revisionNotes:
-            chapter.revisionNotes.isNotEmpty ? chapter.revisionNotes : existing.revisionNotes,
+        aiSummary: chapter.aiSummary.isNotEmpty
+            ? chapter.aiSummary
+            : existing.aiSummary,
+        revisionNotes: chapter.revisionNotes.isNotEmpty
+            ? chapter.revisionNotes
+            : existing.revisionNotes,
         classroomLessonId: chapter.classroomLessonId.isNotEmpty
             ? chapter.classroomLessonId
             : existing.classroomLessonId,
@@ -566,10 +686,8 @@ class NotesRepository {
   /// [watchNoteForChapter] for detail screens.
   Stream<List<NoteItem>> watchAllNotes() {
     return _notesRef.snapshots().map(
-          (snap) => snap.docs
-              .map((d) => NoteItem.fromMap(d.data(), d.id))
-              .toList(),
-        );
+      (snap) => snap.docs.map((d) => NoteItem.fromMap(d.data(), d.id)).toList(),
+    );
   }
 
   Stream<List<NoteItem>> watchPublishedNotes() {
@@ -587,8 +705,10 @@ class NotesRepository {
           then(all.where((n) => n.isStudentVisible).toList());
 
       void listenPublished({required bool requirePublishedStatus}) {
-        Query<Map<String, dynamic>> query =
-            _notesRef.where('published', isEqualTo: true);
+        Query<Map<String, dynamic>> query = _notesRef.where(
+          'published',
+          isEqualTo: true,
+        );
         if (requirePublishedStatus) {
           query = query.where('status', isEqualTo: 'published');
         }
@@ -770,6 +890,7 @@ class NotesRepository {
     List<NoteMcq>? mcqs,
     bool? published,
     NoteWorkflowStatus? status,
+    bool? isFreePreview,
     NoteRagStatus? ragStatus,
     String? ragSourceId,
     String? ragError,
@@ -788,10 +909,7 @@ class NotesRepository {
         subjectId: subjectId,
       );
     } else if (isCreate) {
-      data['examId'] = resolvedContentExamId(
-        examId: '',
-        subjectId: subjectId,
-      );
+      data['examId'] = resolvedContentExamId(examId: '', subjectId: subjectId);
     }
     if (topicId != null) {
       data['topicId'] = topicId;
@@ -804,7 +922,11 @@ class NotesRepository {
       data['subTopicId'] = '';
     }
 
-    void putList(String key, List<String>? value, {required List<String> createDefault}) {
+    void putList(
+      String key,
+      List<String>? value, {
+      required List<String> createDefault,
+    }) {
       if (value != null) {
         data[key] = value;
       } else if (isCreate) {
@@ -829,6 +951,7 @@ class NotesRepository {
     putList('revisionSummary', revisionSummary, createDefault: const []);
     putString('contentMarkdown', contentMarkdown, createDefault: '');
     putString('videoUrl', videoUrl, createDefault: '');
+    if (isFreePreview != null) data['isFreePreview'] = isFreePreview;
     putList('keywords', keywords, createDefault: const []);
     putString('aiSummary', aiSummary, createDefault: '');
     putList('tags', tags, createDefault: const []);
@@ -861,8 +984,9 @@ class NotesRepository {
     }
 
     if (pdfStructuredBlocks != null) {
-      data['pdfStructuredBlocks'] =
-          pdfStructuredBlocks.map((b) => b.toMap()).toList();
+      data['pdfStructuredBlocks'] = pdfStructuredBlocks
+          .map((b) => b.toMap())
+          .toList();
     } else if (isCreate) {
       data['pdfStructuredBlocks'] = <Map<String, dynamic>>[];
     }
@@ -915,6 +1039,32 @@ class NotesRepository {
     return noteId;
   }
 
+  /// Creates a chapter note only when neither its deterministic ID nor another
+  /// note linked to the chapter already exists.
+  Future<bool> createIfAbsent(NoteItem note) async {
+    if (note.id.trim().isEmpty || note.chapterId.trim().isEmpty) {
+      throw ArgumentError('A note id and chapterId are required.');
+    }
+    final ref = _notesRef.doc(note.id);
+    if ((await ref.get()).exists) return false;
+
+    final byChapter = await _notesRef
+        .where('chapterId', isEqualTo: note.chapterId)
+        .get();
+    if (byChapter.docs.isNotEmpty) return false;
+    final byTopic = await _notesRef
+        .where('topicId', isEqualTo: note.chapterId)
+        .get();
+    if (byTopic.docs.isNotEmpty) return false;
+
+    return _firestore.runTransaction<bool>((transaction) async {
+      final snapshot = await transaction.get(ref);
+      if (snapshot.exists) return false;
+      transaction.set(ref, prepareFirestoreNotePayload(note.toMap()));
+      return true;
+    });
+  }
+
   /// Deletes a single note document by id.
   Future<void> deleteNote(String noteId) async {
     if (noteId.isEmpty) {
@@ -927,13 +1077,10 @@ class NotesRepository {
     if (noteId.isEmpty) {
       throw ArgumentError('noteId is required');
     }
-    await _notesRef.doc(noteId).set(
-      {
-        ...fields,
-        'updatedAt': DateTime.now().toIso8601String(),
-      },
-      SetOptions(merge: true),
-    );
+    await _notesRef.doc(noteId).set({
+      ...fields,
+      'updatedAt': DateTime.now().toIso8601String(),
+    }, SetOptions(merge: true));
   }
 }
 

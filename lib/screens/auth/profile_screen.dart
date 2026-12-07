@@ -3,12 +3,15 @@ import 'package:mpsc_combine_ai/data/student_onboarding.dart';
 import 'package:mpsc_combine_ai/widgets/target_exam_select_field.dart';
 import 'package:mpsc_combine_ai/screens/bookmarks/bookmarks_screen.dart';
 import 'package:mpsc_combine_ai/screens/certificates/certificates_screen.dart';
+import 'package:mpsc_combine_ai/screens/auth/profile_preference_dropdown.dart';
+import 'package:mpsc_combine_ai/screens/legal/legal_policies_screen.dart';
 import 'package:mpsc_combine_ai/screens/my_performance_screen.dart';
 import 'package:mpsc_combine_ai/screens/study_planner_screen.dart';
 import 'package:mpsc_combine_ai/screens/weakness/ai_weakness_tracker_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/theme/app_theme.dart';
 import 'package:mpsc_combine_ai/widgets/auth_widgets.dart';
 
 /// Student Profile tab: shows Name/Email/Mobile/Target-exam, backed by
@@ -32,6 +35,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String? _language;
   bool _isLoading = true;
   bool _isSaving = false;
+  bool _isDeleting = false;
   String? _errorMessage;
   String? _infoMessage;
 
@@ -90,7 +94,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _saveProfile() async {
-    if (!_formKey.currentState!.validate() || _isSaving) return;
+    if (!_formKey.currentState!.validate() || _isSaving || _isDeleting) return;
     setState(() {
       _isSaving = true;
       _errorMessage = null;
@@ -127,6 +131,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
     // automatically — no manual navigation needed.
   }
 
+  Future<void> _deleteAccount() async {
+    if (_isDeleting || _isSaving) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete Account?'),
+        content: const Text(
+          'This will permanently delete your account and student profile. '
+          'This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete Account'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _isDeleting = true;
+      _errorMessage = null;
+      _infoMessage = null;
+    });
+    try {
+      await authService.deleteAccount();
+    } on AuthException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(error.message),
+            duration: const Duration(seconds: 8),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _isDeleting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
@@ -157,6 +208,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 24,
               ),
               children: [
+          const Card(
+            child: NightReadingModeSwitch(),
+          ),
+          const SizedBox(height: 12),
           if (_isLoading)
             const Padding(
               padding: EdgeInsets.only(top: 60),
@@ -204,7 +259,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                           .titleMedium
                                           ?.copyWith(
                                             fontWeight: FontWeight.w700,
-                                            color: AppColors.textPrimary,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSurface,
                                           ),
                                     ),
                                     Text(
@@ -213,7 +270,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                           .textTheme
                                           .bodySmall
                                           ?.copyWith(
-                                            color: AppColors.textSecondary,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSurfaceVariant,
                                           ),
                                     ),
                                   ],
@@ -279,8 +338,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     onChanged: (value) => setState(() => _targetExam = value),
                   ),
                   const SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
-                    initialValue: _hoursBucket,
+                  ProfilePreferenceDropdown(
+                    value: _hoursBucket,
                     decoration: const InputDecoration(
                       labelText: 'Daily study hours',
                       prefixIcon: Icon(Icons.schedule_outlined),
@@ -293,8 +352,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         : (value) => setState(() => _hoursBucket = value),
                   ),
                   const SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
-                    initialValue: _studyMode,
+                  ProfilePreferenceDropdown(
+                    value: _studyMode,
                     decoration: const InputDecoration(
                       labelText: 'Study mode',
                       prefixIcon: Icon(Icons.work_outline_rounded),
@@ -314,8 +373,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         : (value) => setState(() => _studyMode = value),
                   ),
                   const SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
-                    initialValue: _stage != null &&
+                  ProfilePreferenceDropdown(
+                    value: _stage != null &&
                             kPreparationStageOptions.contains(_stage)
                         ? _stage
                         : null,
@@ -331,8 +390,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         : (value) => setState(() => _stage = value),
                   ),
                   const SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
-                    initialValue: _language != null &&
+                  ProfilePreferenceDropdown(
+                    value: _language != null &&
                             kPreferredLanguageOptions.contains(_language)
                         ? _language
                         : null,
@@ -424,6 +483,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                           ),
                         ),
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: const Icon(Icons.privacy_tip_outlined, color: AppColors.navy),
+                          title: const Text('Legal & Policies'),
+                          subtitle: const Text(
+                            'Privacy, Terms, Refunds & Contact',
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const LegalPoliciesScreen(),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -431,9 +504,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   SizedBox(
                     height: 48,
                     child: OutlinedButton.icon(
-                      onPressed: _logout,
+                      onPressed: _isDeleting ? null : _logout,
                       icon: const Icon(Icons.logout_rounded),
                       label: const Text('लॉगआउट करा'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red,
+                        side: const BorderSide(color: Colors.red),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    height: 48,
+                    child: OutlinedButton.icon(
+                      onPressed: _isDeleting || _isSaving
+                          ? null
+                          : _deleteAccount,
+                      icon: _isDeleting
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.delete_forever_rounded),
+                      label: const Text('Delete Account'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: Colors.red,
                         side: const BorderSide(color: Colors.red),

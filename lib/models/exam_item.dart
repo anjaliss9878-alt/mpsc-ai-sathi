@@ -6,17 +6,32 @@ const String kDefaultExamId = 'mpsc_combine';
 
 /// Group B Combined (Prelims + Mains) — separate from [kDefaultExamId].
 const String kGroupBCombinedExamId = 'mpsc_group_b_combined';
+
+/// MPSC Combine Group C Prelims — separate from the shared Combine curriculum.
+const String kGroupCPrelimsExamId = 'mpsc_group_c_prelims';
 const String kExamStagePrelims = 'prelims';
 const String kExamStageMains = 'mains';
 const String kGroupBPaperGat = 'general_ability_test';
 const String kGroupBPaper1 = 'paper1';
 const String kGroupBPaper2 = 'paper2';
+const String kGroupCPrelimsPaper = 'prelims_general_studies';
 
 const String kGroupBSubjectPrelimsGatId =
     'mpsc_group_b_prelims_general_ability_test';
 const String kGroupBSubjectMainsMarathiId = 'mpsc_group_b_mains_paper1_marathi';
 const String kGroupBSubjectMainsEnglishId = 'mpsc_group_b_mains_paper1_english';
 const String kGroupBSubjectMainsGsId = 'mpsc_group_b_mains_paper2_gs';
+
+const List<String> kGroupCPrelimsSubjectIds = [
+  'group_c_starter_history',
+  'group_c_prelims_bhugol',
+  'group_c_starter_polity',
+  'group_c_starter_economy',
+  'group_c_starter_science',
+  'group_c_prelims_chalu_ghadamodi',
+  'group_c_prelims_ankganit',
+  'group_c_prelims_buddhibatta',
+];
 
 /// Canonical Student Group B Combined subjects (Prelims GAT + Mains).
 const List<String> kGroupBCombinedSubjectIds = [
@@ -29,24 +44,24 @@ const List<String> kGroupBCombinedSubjectIds = [
 bool isGroupBCombinedSubjectId(String id) =>
     kGroupBCombinedSubjectIds.contains(id);
 
+bool isGroupCPrelimsSubjectId(String id) =>
+    kGroupCPrelimsSubjectIds.contains(id);
+
 /// Resolves exam id for notes / RAG chunks when the stored exam id is missing.
-/// Group B Combined subjects never fall back to [kDefaultExamId].
+/// Group B and Group C subjects never fall back to [kDefaultExamId].
 String resolvedContentExamId({
   required String examId,
   required String subjectId,
 }) {
   if (examId.isNotEmpty) return examId;
   if (isGroupBCombinedSubjectId(subjectId)) return kGroupBCombinedExamId;
+  if (isGroupCPrelimsSubjectId(subjectId)) return kGroupCPrelimsExamId;
   return kDefaultExamId;
 }
 
 /// Stage on an exam document (`prelims` / `mains`). Not a Firestore collection.
 class ExamStageSpec {
-  const ExamStageSpec({
-    required this.id,
-    required this.title,
-    this.order = 0,
-  });
+  const ExamStageSpec({required this.id, required this.title, this.order = 0});
 
   final String id;
   final String title;
@@ -60,11 +75,7 @@ class ExamStageSpec {
     );
   }
 
-  Map<String, dynamic> toMap() => {
-        'id': id,
-        'title': title,
-        'order': order,
-      };
+  Map<String, dynamic> toMap() => {'id': id, 'title': title, 'order': order};
 }
 
 /// Paper on an exam document. Optional marks/duration come from the exam plan.
@@ -141,10 +152,10 @@ class ExamPostSpec {
   }
 
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'title': title,
-        if (extraStages.isNotEmpty) 'extraStages': extraStages,
-      };
+    'id': id,
+    'title': title,
+    if (extraStages.isNotEmpty) 'extraStages': extraStages,
+  };
 }
 
 /// An exam at the top of the content index:
@@ -198,11 +209,7 @@ class ExamItem {
           title: 'Preliminary Examination',
           order: 0,
         ),
-        ExamStageSpec(
-          id: kExamStageMains,
-          title: 'Main Examination',
-          order: 1,
-        ),
+        ExamStageSpec(id: kExamStageMains, title: 'Main Examination', order: 1),
       ],
       papers: [
         ExamPaperSpec(
@@ -230,26 +237,43 @@ class ExamItem {
         ),
       ],
       posts: [
-        ExamPostSpec(
-          id: 'aso',
-          title: 'Assistant Section Officer (ASO)',
-        ),
-        ExamPostSpec(
-          id: 'sti',
-          title: 'State Tax Inspector (STI)',
-        ),
-        ExamPostSpec(
-          id: 'deputy_registrar',
-          title: 'Deputy Registrar',
-        ),
+        ExamPostSpec(id: 'aso', title: 'Assistant Section Officer (ASO)'),
+        ExamPostSpec(id: 'sti', title: 'State Tax Inspector (STI)'),
+        ExamPostSpec(id: 'deputy_registrar', title: 'Deputy Registrar'),
         ExamPostSpec(
           id: 'psi',
           title: 'Police Sub-Inspector (PSI)',
-          extraStages: [
-            'written_examination',
-            'physical_test',
-            'interview',
-          ],
+          extraStages: ['written_examination', 'physical_test', 'interview'],
+        ),
+      ],
+    );
+  }
+
+  factory ExamItem.groupCPrelims() {
+    return const ExamItem(
+      id: kGroupCPrelimsExamId,
+      title: 'MPSC Combine Group C Prelims',
+      titleEn: 'MPSC Combine Group C Prelims',
+      order: 2,
+      published: true,
+      stages: [
+        ExamStageSpec(
+          id: kExamStagePrelims,
+          title: 'Preliminary Examination',
+          order: 0,
+        ),
+      ],
+      papers: [
+        ExamPaperSpec(
+          id: kGroupCPrelimsPaper,
+          title: 'General Studies',
+          stageId: kExamStagePrelims,
+          order: 0,
+          questionCount: 100,
+          marks: 100,
+          durationMinutes: 60,
+          medium: 'Marathi and English',
+          questionType: 'objective_mcq',
         ),
       ],
     );
@@ -284,10 +308,8 @@ class ExamItem {
       'order': order,
       'published': published,
       'updatedAt': DateTime.now().toIso8601String(),
-      if (stages.isNotEmpty)
-        'stages': [for (final s in stages) s.toMap()],
-      if (papers.isNotEmpty)
-        'papers': [for (final p in papers) p.toMap()],
+      if (stages.isNotEmpty) 'stages': [for (final s in stages) s.toMap()],
+      if (papers.isNotEmpty) 'papers': [for (final p in papers) p.toMap()],
       if (posts.isNotEmpty) 'posts': [for (final p in posts) p.toMap()],
     };
   }

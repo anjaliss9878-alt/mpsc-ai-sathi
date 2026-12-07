@@ -19,9 +19,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$flutter = 'D:\flutter\flutter\bin\flutter.bat'
-if (-not (Test-Path $flutter)) { $flutter = 'flutter' }
-
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $repoRoot
 
@@ -97,7 +94,7 @@ Write-Host ""
 # Never pass dart_defines.json into Flutter: that file holds the Gemini
 # secret for the classroom worker only. Pass only non-secret model names.
 $flutterArgs = @(
-  'run', '-d', 'web-server', '-t', $Target,
+  'run', '--device-id=web-server', '--target', $Target,
   "--web-hostname=$Hostname",
   "--web-port=$Port",
   '--no-web-resources-cdn'
@@ -112,4 +109,5 @@ try {
   Write-Warning "Could not read AI_MODEL from $DefinesFile (Flutter Web will use code defaults)."
 }
 
-& $flutter @flutterArgs
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File `
+  (Join-Path $PSScriptRoot 'flutter_safe.ps1') @flutterArgs

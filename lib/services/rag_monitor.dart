@@ -3,7 +3,7 @@ import 'package:mpsc_combine_ai/models/rag_monitor_event.dart';
 
 /// Last Multi-RAG monitor event (tests + optional owner-only Firestore).
 class RagMonitor {
-  RagMonitor({FirebaseFirestore? firestore}) : _firestore = firestore;
+  RagMonitor({this._firestore});
 
   final FirebaseFirestore? _firestore;
   RagMonitorEvent? last;

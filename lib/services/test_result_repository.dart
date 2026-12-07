@@ -77,8 +77,9 @@ class TestResultRepository {
         wrong: wrong,
         score: correct.toDouble(),
         maxScore: questionResults.length.toDouble(),
-        percentage:
-            questionResults.isEmpty ? 0 : (correct / questionResults.length) * 100,
+        percentage: questionResults.isEmpty
+            ? 0
+            : (correct / questionResults.length) * 100,
         timeTakenSeconds: 0,
         questionResults: questionResults,
       ),

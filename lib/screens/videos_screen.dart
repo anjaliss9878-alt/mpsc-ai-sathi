@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/models/study_plan.dart';
 import 'package:mpsc_combine_ai/models/video_item.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
+import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/link_launcher.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/video_repository.dart';
@@ -18,6 +19,71 @@ class VideosScreen extends StatefulWidget {
 class _VideosScreenState extends State<VideosScreen> {
   String? _subjectFilter;
   double _defaultSpeed = 1.0;
+  bool _hasPaidAccess = false;
+  bool _accessLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPaidAccess();
+  }
+
+  Future<void> _loadPaidAccess() async {
+    final uid = authService.currentUser?.uid;
+    if (uid == null) {
+      if (mounted) setState(() => _accessLoaded = true);
+      return;
+    }
+    try {
+      final canAccess = await groupCContentAccess.canAccessPaidContent(uid);
+      if (mounted) {
+        setState(() {
+          _hasPaidAccess = canAccess;
+          _accessLoaded = true;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _accessLoaded = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'कोर्स प्रवेश तपासता आला नाही. कृपया पुन्हा प्रयत्न करा.\n'
+            '(Could not verify course enrollment: $e)',
+          ),
+        ),
+      );
+    }
+  }
+
+  bool _isLocked(VideoItem item) =>
+      !item.isFree && !item.isFreePreview && !_hasPaidAccess;
+
+  Future<bool> _checkVideoAccess(VideoItem item) async {
+    if (item.isFree || item.isFreePreview) return true;
+    if (!_accessLoaded) await _loadPaidAccess();
+    return _hasPaidAccess;
+  }
+
+  Future<void> _promptEnrollment() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Group C Course'),
+        content: const Text(
+          'हा व्हिडिओ कोर्समध्ये प्रवेश घेतलेल्या विद्यार्थ्यांसाठी आहे. '
+          'मोफत डेमोसाठी FREE DEMO चिन्ह असलेले व्हिडिओ उघडा.\n'
+          '(Enroll in the course to unlock this video.)',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('समजले / OK'),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,12 +118,13 @@ class _VideosScreenState extends State<VideosScreen> {
           if (!snapshot.hasData) return const LoadingState();
 
           final all = snapshot.data!;
-          final subjects = all
-              .map((v) => v.subject.trim())
-              .where((s) => s.isNotEmpty)
-              .toSet()
-              .toList()
-            ..sort();
+          final subjects =
+              all
+                  .map((v) => v.subject.trim())
+                  .where((s) => s.isNotEmpty)
+                  .toSet()
+                  .toList()
+                ..sort();
           final items = _subjectFilter == null
               ? all
               : all.where((v) => v.subject == _subjectFilter).toList();
@@ -150,8 +217,10 @@ class _VideosScreenState extends State<VideosScreen> {
                           final item = items[index];
                           final progressStream = uid == null
                               ? null
-                              : studentProgressRepository
-                                  .watchOneVideoProgress(uid, item.id);
+                              : studentProgressRepository.watchOneVideoProgress(
+                                  uid,
+                                  item.id,
+                                );
                           return Card(
                             child: progressStream == null
                                 ? _videoTile(context, item, null)
@@ -178,12 +247,28 @@ class _VideosScreenState extends State<VideosScreen> {
   ) {
     final pct = progress?.progress ?? 0;
     final done = progress?.completed ?? false;
+    final locked = _isLocked(item);
     return ListTile(
       leading: Icon(
-        done ? Icons.check_circle_rounded : Icons.play_circle_fill_rounded,
-        color: done ? Colors.green : AppColors.navy,
+        locked
+            ? Icons.lock_outline_rounded
+            : done
+            ? Icons.check_circle_rounded
+            : Icons.play_circle_fill_rounded,
+        color: locked
+            ? Colors.grey
+            : done
+            ? Colors.green
+            : AppColors.navy,
       ),
-      title: Text(item.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+      title: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        children: [
+          Text(item.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+          if (item.isFreePreview) const _FreeDemoBadge(),
+        ],
+      ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -206,31 +291,43 @@ class _VideosScreenState extends State<VideosScreen> {
         ],
       ),
       isThreeLine: pct > 0,
-      trailing: IconButton(
-        tooltip: 'Bookmark',
-        icon: const Icon(Icons.bookmark_border_rounded),
-        onPressed: () async {
-          final uid = authService.currentUser?.uid;
-          if (uid == null) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Sign in to bookmark videos.')),
-            );
-            return;
-          }
-          await studentProgressRepository.toggleBookmark(
-            uid: uid,
-            id: 'video_${item.id}',
-            type: 'video',
-            title: item.title,
-            subtitle: item.subject,
-            refId: item.id,
-            meta: {'videoUrl': item.videoUrl},
-          );
-        },
-      ),
+      trailing: locked
+          ? const Icon(Icons.lock_outline_rounded, color: Colors.grey)
+          : IconButton(
+              tooltip: 'Bookmark',
+              icon: const Icon(Icons.bookmark_border_rounded),
+              onPressed: () async {
+                final uid = authService.currentUser?.uid;
+                if (uid == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Sign in to bookmark videos.'),
+                    ),
+                  );
+                  return;
+                }
+                await studentProgressRepository.toggleBookmark(
+                  uid: uid,
+                  id: 'video_${item.id}',
+                  type: 'video',
+                  title: item.title,
+                  subtitle: item.subject,
+                  refId: item.id,
+                  meta: {'videoUrl': item.videoUrl},
+                );
+              },
+            ),
       onTap: item.videoUrl.isEmpty
           ? null
-          : () => _openVideo(context, item, progress),
+          : () async {
+              final canAccess = await _checkVideoAccess(item);
+              if (!context.mounted) return;
+              if (!canAccess) {
+                await _promptEnrollment();
+                return;
+              }
+              await _openVideo(context, item, progress);
+            },
     );
   }
 
@@ -239,6 +336,12 @@ class _VideosScreenState extends State<VideosScreen> {
     VideoItem item,
     VideoProgress? existing,
   ) async {
+    final canAccess = await _checkVideoAccess(item);
+    if (!context.mounted) return;
+    if (!canAccess) {
+      await _promptEnrollment();
+      return;
+    }
     final uid = authService.currentUser?.uid;
     final speed = existing?.playbackSpeed ?? _defaultSpeed;
     await openExternalLink(context, item.videoUrl);
@@ -254,4 +357,25 @@ class _VideosScreenState extends State<VideosScreen> {
       playbackSpeed: speed,
     );
   }
+}
+
+class _FreeDemoBadge extends StatelessWidget {
+  const _FreeDemoBadge();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+    decoration: BoxDecoration(
+      color: Colors.green.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: const Text(
+      'FREE DEMO',
+      style: TextStyle(
+        color: Colors.green,
+        fontSize: 10,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
 }

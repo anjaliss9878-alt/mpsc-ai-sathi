@@ -19,11 +19,9 @@ abstract class MultiRagRetriever {
 class MultiRagRetrievalService implements MultiRagRetriever {
   MultiRagRetrievalService({
     RagRetrievalService? retrieval,
-    RagRouter router = ragRouter,
-    Future<List<double>> Function(String query)? embedQuery,
-  })  : _retrieval = retrieval ?? ragRetrievalService,
-        _router = router,
-        _embedQuery = embedQuery;
+    this._router = ragRouter,
+    this._embedQuery,
+  })  : _retrieval = retrieval ?? ragRetrievalService;
 
   final RagRetrievalService _retrieval;
   final RagRouter _router;

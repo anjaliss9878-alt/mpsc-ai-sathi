@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/data/student_onboarding.dart';
+import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
 import 'package:mpsc_combine_ai/models/daily_study_plan.dart';
+import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/student_profile.dart';
 import 'package:mpsc_combine_ai/widgets/target_exam_select_field.dart';
 import 'package:mpsc_combine_ai/screens/mcq_practice_screen.dart';
@@ -9,9 +11,11 @@ import 'package:mpsc_combine_ai/screens/notes_detail_screen.dart';
 import 'package:mpsc_combine_ai/screens/onboarding/diagnostic_flow_screen.dart';
 import 'package:mpsc_combine_ai/screens/pyq_screen.dart';
 import 'package:mpsc_combine_ai/screens/revision/revision_hub_screen.dart';
+import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/subject_notes_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/daily_planner_service.dart';
+import 'package:mpsc_combine_ai/services/group_c_revision_course_repository.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
@@ -76,16 +80,14 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
   }
 
   PlannerPrefs _prefs() => PlannerPrefs(
-        targetExam: _targetExam ?? 'MPSC Combine',
-        examDate: _examDate == null
-            ? ''
-            : DailyStudyPlan.dateKeyFor(_examDate),
-        dailyHours: _hours,
-        assignedSubjectIds: _assignedSubjectIds,
-        preparationDurationDays: _durationDays,
-        preparationStage: _profile?.preparationStage ?? '',
-        preferredLanguage: _profile?.preferredLanguage ?? '',
-      );
+    targetExam: _targetExam ?? 'MPSC Combine',
+    examDate: _examDate == null ? '' : DailyStudyPlan.dateKeyFor(_examDate),
+    dailyHours: _hours,
+    assignedSubjectIds: _assignedSubjectIds,
+    preparationDurationDays: _durationDays,
+    preparationStage: _profile?.preparationStage ?? '',
+    preferredLanguage: _profile?.preferredLanguage ?? '',
+  );
 
   Future<void> _savePrefs() async {
     final uid = _uid;
@@ -113,6 +115,18 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
       if (existing == null || existing.tasks.isEmpty) {
         await _generate(force: true);
         return;
+      }
+      if (isGroupCPrelimsTargetExam(_targetExam ?? '')) {
+        final enrollment = await GroupCRevisionCourseRepository().getEnrollment(
+          uid,
+        );
+        final courseDay = enrollment?.dayNumber() ?? 0;
+        if (courseDay >= 1 &&
+            courseDay <= 40 &&
+            !existing.tasks.any(isGroupCRevisionCourseTask)) {
+          await _generate(force: true);
+          return;
+        }
       }
       final attempts = await studentProgressRepository.getTestAttempts(uid);
       if (attempts.isEmpty || existing.generatedAt == null) return;
@@ -207,8 +221,10 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
       if (updated != null && updated.openTasks.isEmpty) {
         final tomorrow = DateTime.now().add(const Duration(days: 1));
         final nextKey = DailyStudyPlan.dateKeyFor(tomorrow);
-        final existingNext =
-            await studentProgressRepository.getDailyPlan(uid, dateKey: nextKey);
+        final existingNext = await studentProgressRepository.getDailyPlan(
+          uid,
+          dateKey: nextKey,
+        );
         if (existingNext == null || existingNext.tasks.isEmpty) {
           final next = await dailyPlannerService.generate(
             uid: uid,
@@ -268,9 +284,9 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
         targetDateKey: target,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Task moved to $target.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Task moved to $target.')));
     } catch (e) {
       if (!mounted) return;
       setState(() => _actionError = 'Could not reschedule: $e');
@@ -299,14 +315,24 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
       case DailyPlanTaskType.pyq:
         screen = const PyqScreen();
       case DailyPlanTaskType.testQuiz:
-        screen = const MockTestsScreen();
+        screen = isGroupCRevisionCourseTask(task)
+            ? MockTestsScreen(
+                title: task.topic,
+                examId: kGroupCPrelimsExamId,
+                subjectId: task.subjectId,
+                courseSlotId: groupCRevisionCourseSlotIdForTask(task),
+                courseTestType: isGroupCRevisionFullLengthTask(task)
+                    ? 'full_length'
+                    : null,
+              )
+            : const MockTestsScreen();
       case DailyPlanTaskType.study:
         screen = await _notesScreenFor(task);
     }
     if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => screen),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => screen));
   }
 
   Future<Widget> _notesScreenFor(DailyPlanTask task) async {
@@ -328,18 +354,16 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
   Widget build(BuildContext context) {
     final uid = _uid;
     if (uid == null) {
-      return const ErrorState(
-        message: 'Sign in to use the daily planner.',
-      );
+      return const ErrorState(message: 'Sign in to use the daily planner.');
     }
 
     return StreamBuilder<DailyStudyPlan?>(
       stream: studentProgressRepository.watchDailyPlan(uid),
       builder: (context, planSnap) {
         return StreamBuilder<WeeklyPlannerProgress>(
-          stream: studentProgressRepository.watchDailyPlans(uid).asyncMap(
-                (_) => studentProgressRepository.weeklyProgress(uid),
-              ),
+          stream: studentProgressRepository
+              .watchDailyPlans(uid)
+              .asyncMap((_) => studentProgressRepository.weeklyProgress(uid)),
           builder: (context, weekSnap) {
             if (planSnap.hasError) {
               return ErrorState(
@@ -353,7 +377,8 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
               return const LoadingState();
             }
             final plan = planSnap.data;
-            final weekly = weekSnap.data ??
+            final weekly =
+                weekSnap.data ??
                 const WeeklyPlannerProgress(
                   completedTasks: 0,
                   totalTasks: 0,
@@ -379,6 +404,22 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
                     _savePrefs();
                   },
                   onPickDate: _pickExamDate,
+                ),
+                const SizedBox(height: 8),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.flag_rounded),
+                    title: const Text('40-Day Group C Revision + PYQ Course'),
+                    subtitle: const Text(
+                      'Start the day-by-day revision schedule and add its tasks to your planner.',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const GroupCRevisionCourseScreen(),
+                      ),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 _ProgressCard(
@@ -410,8 +451,8 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
                     _generating
                         ? 'Building plan…'
                         : (plan == null
-                            ? 'Create today’s plan'
-                            : 'Rebuild plan'),
+                              ? 'Create today’s plan'
+                              : 'Rebuild plan'),
                   ),
                 ),
                 if (_actionError != null) ...[
@@ -428,9 +469,8 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
                       : () {
                           Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (_) => DiagnosticFlowScreen(
-                                profile: _profile!,
-                              ),
+                              builder: (_) =>
+                                  DiagnosticFlowScreen(profile: _profile!),
                             ),
                           );
                         },
@@ -487,8 +527,8 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
                   Text(
                     "Today's plan",
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   if (plan.remainingTasks.isEmpty)
@@ -509,8 +549,8 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
                   Text(
                     'Completed tasks',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   if (plan.completedTasks.isEmpty)
@@ -550,9 +590,7 @@ class PlannerHistoryTab extends StatelessWidget {
           );
         }
         if (!snapshot.hasData) return const LoadingState();
-        final plans = snapshot.data!
-            .where((p) => p.dateKey != today)
-            .toList();
+        final plans = snapshot.data!.where((p) => p.dateKey != today).toList();
         if (plans.isEmpty) {
           return const EmptyState(
             icon: Icons.history_rounded,
@@ -641,10 +679,9 @@ class _PrefsCard extends StatelessWidget {
           children: [
             Text(
               'Your preparation',
-              style: Theme.of(context)
-                  .textTheme
-                  .titleMedium
-                  ?.copyWith(fontWeight: FontWeight.w800),
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 4),
             const Text(
@@ -757,16 +794,10 @@ class _ProgressCard extends StatelessWidget {
                   ),
                 ),
                 Expanded(
-                  child: _MiniStat(
-                    label: 'Left',
-                    value: '$remaining',
-                  ),
+                  child: _MiniStat(label: 'Left', value: '$remaining'),
                 ),
                 Expanded(
-                  child: _MiniStat(
-                    label: 'Done',
-                    value: '$completed',
-                  ),
+                  child: _MiniStat(label: 'Done', value: '$completed'),
                 ),
               ],
             ),
@@ -801,11 +832,7 @@ class _ProgressCard extends StatelessWidget {
 }
 
 class _MiniStat extends StatelessWidget {
-  const _MiniStat({
-    required this.label,
-    required this.value,
-    this.subtitle,
-  });
+  const _MiniStat({required this.label, required this.value, this.subtitle});
 
   final String label;
   final String value;
@@ -827,7 +854,10 @@ class _MiniStat extends StatelessWidget {
         if (subtitle != null)
           Text(
             subtitle!,
-            style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+            style: const TextStyle(
+              fontSize: 11,
+              color: AppColors.textSecondary,
+            ),
           ),
       ],
     );
@@ -880,10 +910,7 @@ class _TaskCard extends StatelessWidget {
               OverflowBar(
                 alignment: MainAxisAlignment.end,
                 children: [
-                  TextButton(
-                    onPressed: onSkip,
-                    child: const Text('Skip'),
-                  ),
+                  TextButton(onPressed: onSkip, child: const Text('Skip')),
                   TextButton(
                     onPressed: onReschedule,
                     child: const Text('Reschedule'),

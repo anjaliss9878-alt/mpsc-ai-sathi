@@ -371,29 +371,6 @@ class _FlashCard {
 class _MemoryTricksScreen extends StatelessWidget {
   const _MemoryTricksScreen();
 
-  static const _fallback = [
-    (
-      'Polity acronyms',
-      'Remember DPSPs with “EQUALITY”: Education, Quotas, Uniform civil code, Alcohol prohibition, Living wage, Integrity of courts, Temp workers, Youth.',
-    ),
-    (
-      'Geography pegs',
-      'Link rivers west→east (Narmada/Tapi west; Godavari/Krishna/Kaveri east) using a simple left-right hand map.',
-    ),
-    (
-      'History timelines',
-      'Chunk modern India into 1857 → 1885 → 1905 → 1919 → 1942 → 1947 “stepping stones”.',
-    ),
-    (
-      'Economy ratios',
-      'Convert % schemes into “per 100 people” stories so numbers stick longer than bare figures.',
-    ),
-    (
-      'Ask AI for mnemonics',
-      'Open AI Summary and request a Marathi mnemonic for the exact topic you are revising.',
-    ),
-  ];
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -401,7 +378,13 @@ class _MemoryTricksScreen extends StatelessWidget {
       body: StreamBuilder<List<SmartTrickItem>>(
         stream: smartTrickRepository.watchPublished(),
         builder: (context, snapshot) {
-          final published = snapshot.data ?? const <SmartTrickItem>[];
+          if (snapshot.hasError) {
+            return Center(child: Text('स्मरण युक्त्या लोड करता आल्या नाहीत.\n${snapshot.error}'));
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final published = snapshot.data!;
           if (published.isNotEmpty) {
             return ListView.separated(
               padding: const EdgeInsets.all(16),
@@ -437,31 +420,8 @@ class _MemoryTricksScreen extends StatelessWidget {
               },
             );
           }
-          return ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: _fallback.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (context, i) {
-              final t = _fallback[i];
-              return Card(
-                child: ListTile(
-                  leading: const Icon(
-                    Icons.psychology_alt_rounded,
-                    color: AppColors.orange,
-                  ),
-                  title: Text(
-                    t.$1,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(t.$2, style: const TextStyle(height: 1.35)),
-                  ),
-                  isThreeLine: true,
-                  onTap: () => _markRevisionProgress(t.$1),
-                ),
-              );
-            },
+          return const Center(
+            child: Text('स्मरण युक्त्या लवकरच अपलोड होतील.'),
           );
         },
       ),

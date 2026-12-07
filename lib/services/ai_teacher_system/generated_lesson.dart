@@ -601,9 +601,9 @@ class GeneratedPyq {
 
   factory GeneratedPyq.fromMap(Map<String, dynamic> map) {
     final rawYear =
-        '${(map['year'] as String?) ?? (map['examYear'] as String?) ?? ''}'
+        ((map['year'] as String?) ?? (map['examYear'] as String?) ?? '')
             .trim();
-    final rawExam = '${(map['exam'] as String?) ?? (map['paper'] as String?) ?? (map['examName'] as String?) ?? ''}'
+    final rawExam = ((map['exam'] as String?) ?? (map['paper'] as String?) ?? (map['examName'] as String?) ?? '')
         .trim();
     final knownOfficial = _looksLikeOfficialPyq(year: rawYear, exam: rawExam);
     return GeneratedPyq(

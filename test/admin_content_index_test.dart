@@ -72,7 +72,11 @@ void main() {
         .where((d) => d.data()['subjectId'] == subjectId)
         .toList();
     expect(subjectChapters, hasLength(2));
-    expect(topicsCol.docs, isEmpty, reason: 'Do not create a parallel topics collection');
+    expect(
+      topicsCol.docs,
+      isEmpty,
+      reason: 'Do not create a parallel topics collection',
+    );
 
     final roots = await repo.watchRootChapters(subjectId).first;
     expect(roots.map((c) => c.id), [chapterId]);
@@ -157,25 +161,28 @@ void main() {
     expect(student.map((c) => c.title), ['Article 19']);
   });
 
-  test('subject activate/deactivate uses published flag on subjects collection', () async {
-    final id = await repo.addSubject(
-      const SubjectItem(
-        id: '',
-        title: 'Hidden then shown',
-        subtitle: '',
-        iconName: 'menu_book',
-        order: 0,
-        published: false,
-      ),
-    );
-    var student = await repo.watchPublishedSubjects().first;
-    expect(student, isEmpty);
+  test(
+    'subject activate/deactivate uses published flag on subjects collection',
+    () async {
+      final id = await repo.addSubject(
+        const SubjectItem(
+          id: '',
+          title: 'Hidden then shown',
+          subtitle: '',
+          iconName: 'menu_book',
+          order: 0,
+          published: false,
+        ),
+      );
+      var student = await repo.watchPublishedSubjects().first;
+      expect(student, isEmpty);
 
-    final stored = await repo.getSubject(id);
-    await repo.updateSubject(stored!.copyWith(published: true));
-    student = await repo.watchPublishedSubjects().first;
-    expect(student.single.id, id);
-  });
+      final stored = await repo.getSubject(id);
+      await repo.updateSubject(stored!.copyWith(published: true));
+      student = await repo.watchPublishedSubjects().first;
+      expect(student.single.id, id);
+    },
+  );
 
   test('note on a topic is found when student opens that topic id', () async {
     final subjectId = await repo.addSubject(
@@ -273,90 +280,101 @@ void main() {
     expect(student.map((n) => n.id), isNot(contains(noteId)));
   });
 
-  test('Admin Content Index defaults to Group B Combined, not legacy Combine',
-      () {
-    expect(kAdminContentIndexDefaultExamId, kGroupBCombinedExamId);
-    expect(kAdminContentIndexDefaultExamId, isNot(kDefaultExamId));
-    final choices = adminContentIndexExamChoices(const <ExamItem>[]);
-    expect(choices.first.id, kGroupBCombinedExamId);
-    expect(choices.map((e) => e.id), contains(kDefaultExamId));
+  test(
+    'Admin Content Index defaults to Group B Combined, not legacy Combine',
+    () {
+      expect(kAdminContentIndexDefaultExamId, kGroupBCombinedExamId);
+      expect(kAdminContentIndexDefaultExamId, isNot(kDefaultExamId));
+      final choices = adminContentIndexExamChoices(const <ExamItem>[]);
+      expect(choices.first.id, kGroupBCombinedExamId);
+      expect(choices.map((e) => e.id), contains(kDefaultExamId));
+      expect(choices.map((e) => e.id), contains(kGroupCPrelimsExamId));
+      expect(
+        adminContentIndexExamChoices([ExamItem.mpscCombine()]).map((e) => e.id),
+        contains(kGroupCPrelimsExamId),
+      );
 
-    const groupB = SubjectItem(
-      id: kGroupBSubjectPrelimsGatId,
-      title: 'GAT',
-      subtitle: '',
-      iconName: 'psychology',
-      order: 0,
-      examId: kGroupBCombinedExamId,
-    );
-    const legacy = SubjectItem(
-      id: 'rajyashastra',
-      title: 'Polity',
-      subtitle: '',
-      iconName: 'account_balance',
-      order: 0,
-      examId: kDefaultExamId,
-    );
-    expect(
-      adminContentIndexShowsSubject(groupB, kGroupBCombinedExamId),
-      isTrue,
-    );
-    expect(
-      adminContentIndexShowsSubject(legacy, kGroupBCombinedExamId),
-      isFalse,
-    );
-    expect(adminContentIndexShowsSubject(legacy, kDefaultExamId), isTrue);
-    expect(
-      adminContentIndexShowsSubject(groupB, kDefaultExamId),
-      isFalse,
-    );
+      const groupB = SubjectItem(
+        id: kGroupBSubjectPrelimsGatId,
+        title: 'GAT',
+        subtitle: '',
+        iconName: 'psychology',
+        order: 0,
+        examId: kGroupBCombinedExamId,
+      );
+      const legacy = SubjectItem(
+        id: 'rajyashastra',
+        title: 'Polity',
+        subtitle: '',
+        iconName: 'account_balance',
+        order: 0,
+        examId: kDefaultExamId,
+      );
+      expect(
+        adminContentIndexShowsSubject(groupB, kGroupBCombinedExamId),
+        isTrue,
+      );
+      expect(
+        adminContentIndexShowsSubject(legacy, kGroupBCombinedExamId),
+        isFalse,
+      );
+      expect(adminContentIndexShowsSubject(legacy, kDefaultExamId), isTrue);
+      expect(adminContentIndexShowsSubject(groupB, kDefaultExamId), isFalse);
 
-    // Regression: GS subject with stale/mismatched examId must still appear
-    // under Group B Combined (Admin stale-id recovery).
-    const gsStaleExamId = SubjectItem(
-      id: kGroupBSubjectMainsGsId,
-      title: 'General Studies / General Ability & Intelligence',
-      subtitle: 'Paper 2',
-      iconName: 'account_balance',
-      order: 3,
-      examId: kDefaultExamId,
-    );
-    expect(
-      adminContentIndexShowsSubject(gsStaleExamId, kGroupBCombinedExamId),
-      isTrue,
-    );
-    // Extra Firestore subject tagged for Group B must appear in Admin (not
-    // collapsed to the four student curriculum paper ids only).
-    const extraTagged = SubjectItem(
-      id: 'gb_extra_subject',
-      title: 'Extra Group B Subject',
-      subtitle: '',
-      iconName: 'menu_book',
-      order: 10,
-      examId: kGroupBCombinedExamId,
-    );
-    expect(
-      adminContentIndexShowsSubject(extraTagged, kGroupBCombinedExamId),
-      isTrue,
-    );
-    expect(
-      adminSubjectsForExam(
-        [groupB, legacy, gsStaleExamId, extraTagged],
-        kGroupBCombinedExamId,
-      ).map((s) => s.id),
-      [
-        kGroupBSubjectPrelimsGatId,
-        kGroupBSubjectMainsGsId,
-        'gb_extra_subject',
-      ],
-    );
-  });
+      // Regression: GS subject with stale/mismatched examId must still appear
+      // under Group B Combined (Admin stale-id recovery).
+      const gsStaleExamId = SubjectItem(
+        id: kGroupBSubjectMainsGsId,
+        title: 'General Studies / General Ability & Intelligence',
+        subtitle: 'Paper 2',
+        iconName: 'account_balance',
+        order: 3,
+        examId: kDefaultExamId,
+      );
+      expect(
+        adminContentIndexShowsSubject(gsStaleExamId, kGroupBCombinedExamId),
+        isTrue,
+      );
+      // Extra Firestore subject tagged for Group B must appear in Admin (not
+      // collapsed to the four student curriculum paper ids only).
+      const extraTagged = SubjectItem(
+        id: 'gb_extra_subject',
+        title: 'Extra Group B Subject',
+        subtitle: '',
+        iconName: 'menu_book',
+        order: 10,
+        examId: kGroupBCombinedExamId,
+      );
+      expect(
+        adminContentIndexShowsSubject(extraTagged, kGroupBCombinedExamId),
+        isTrue,
+      );
+      expect(
+        adminSubjectsForExam([
+          groupB,
+          legacy,
+          gsStaleExamId,
+          extraTagged,
+        ], kGroupBCombinedExamId).map((s) => s.id),
+        [
+          kGroupBSubjectPrelimsGatId,
+          kGroupBSubjectMainsGsId,
+          'gb_extra_subject',
+        ],
+      );
+    },
+  );
 
   test('ensureDefaultExam does not delete legacy mpsc_combine', () async {
     await repo.ensureDefaultExam();
-    final combine = await firestore.collection('exams').doc(kDefaultExamId).get();
-    final groupB =
-        await firestore.collection('exams').doc(kGroupBCombinedExamId).get();
+    final combine = await firestore
+        .collection('exams')
+        .doc(kDefaultExamId)
+        .get();
+    final groupB = await firestore
+        .collection('exams')
+        .doc(kGroupBCombinedExamId)
+        .get();
     expect(combine.exists, isTrue);
     expect(groupB.exists, isTrue);
   });

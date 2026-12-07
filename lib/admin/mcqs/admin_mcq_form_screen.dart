@@ -163,7 +163,7 @@ class _AdminMcqFormScreenState extends State<AdminMcqFormScreen> {
         ),
         const SizedBox(height: 14),
         DropdownButtonFormField<String>(
-          value: _difficulty,
+          initialValue: _difficulty,
           decoration: const InputDecoration(labelText: 'Difficulty'),
           items: _difficulties
               .map((d) => DropdownMenuItem(value: d, child: Text(d)))
@@ -178,29 +178,31 @@ class _AdminMcqFormScreenState extends State<AdminMcqFormScreen> {
           decoration: const InputDecoration(labelText: 'Question text'),
         ),
         const AdminSectionLabel(label: 'Options (select the correct one)'),
-        ...List.generate(4, (i) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Row(
-              children: [
-                Radio<int>(
-                  value: i,
-                  groupValue: _correctIndex,
-                  onChanged: (value) =>
-                      setState(() => _correctIndex = value ?? 0),
-                ),
-                Expanded(
-                  child: TextField(
-                    controller: _optionControllers[i],
-                    decoration: InputDecoration(
-                      labelText: 'Option ${String.fromCharCode(65 + i)}',
+        RadioGroup<int>(
+          groupValue: _correctIndex,
+          onChanged: (value) =>
+              setState(() => _correctIndex = value ?? 0),
+          child: Column(
+            children: List.generate(4, (i) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  children: [
+                    Radio<int>(value: i),
+                    Expanded(
+                      child: TextField(
+                        controller: _optionControllers[i],
+                        decoration: InputDecoration(
+                          labelText: 'Option ${String.fromCharCode(65 + i)}',
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
-            ),
-          );
-        }),
+              );
+            }),
+          ),
+        ),
         const AdminSectionLabel(label: 'Explanation'),
         TextField(
           controller: _explanationController,
@@ -211,7 +213,10 @@ class _AdminMcqFormScreenState extends State<AdminMcqFormScreen> {
         const SizedBox(height: 14),
         TextField(
           controller: _tagsController,
-          decoration: const InputDecoration(labelText: 'Tags (comma separated)'),
+          decoration: const InputDecoration(
+            labelText: 'Tags (comma separated)',
+            helperText: 'For diagnostics add a tag such as diagnostic:history.',
+          ),
         ),
         const SizedBox(height: 16),
         OutlinedButton.icon(

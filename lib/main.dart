@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
+import 'package:mpsc_combine_ai/models/daily_study_plan.dart';
 import 'package:mpsc_combine_ai/models/student_profile.dart';
 import 'package:mpsc_combine_ai/models/continue_session.dart';
 import 'package:mpsc_combine_ai/models/study_goal.dart';
@@ -10,6 +11,7 @@ import 'package:mpsc_combine_ai/screens/ai_teacher_hub_screen.dart';
 import 'package:mpsc_combine_ai/screens/auth/auth_gate.dart';
 import 'package:mpsc_combine_ai/screens/auth/profile_screen.dart';
 import 'package:mpsc_combine_ai/screens/courses/courses_tab_screen.dart';
+import 'package:mpsc_combine_ai/screens/crash_course/group_c_crash_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/current_affairs_screen.dart';
 import 'package:mpsc_combine_ai/screens/home/home_main_features.dart';
 import 'package:mpsc_combine_ai/screens/home/home_upgrade_sections.dart';
@@ -19,6 +21,7 @@ import 'package:mpsc_combine_ai/screens/mock_tests_screen.dart';
 import 'package:mpsc_combine_ai/screens/my_performance_screen.dart';
 import 'package:mpsc_combine_ai/screens/notifications/notifications_inbox_screen.dart';
 import 'package:mpsc_combine_ai/screens/pyq_screen.dart';
+import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/revision/revision_hub_screen.dart';
 import 'package:mpsc_combine_ai/screens/search/global_search_screen.dart';
 import 'package:mpsc_combine_ai/screens/study_goal_screen.dart';
@@ -34,6 +37,8 @@ import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_brand.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/theme/app_theme.dart';
+import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 import 'package:mpsc_combine_ai/widgets/app_brand_logo.dart';
 import 'package:mpsc_combine_ai/widgets/firebase_initializer.dart';
 
@@ -52,9 +57,9 @@ class FeatureItem {
     this.screen,
     this.onTap,
   }) : assert(
-          screen != null || onTap != null,
-          'FeatureItem needs either a screen to push or a custom onTap.',
-        );
+         screen != null || onTap != null,
+         'FeatureItem needs either a screen to push or a custom onTap.',
+       );
 
   final String title;
   final IconData icon;
@@ -85,67 +90,46 @@ class ContinueItem {
 
 // ─── Root App ─────────────────────────────────────────────────────────────────
 
-class MpscCombineApp extends StatelessWidget {
+class MpscCombineApp extends StatefulWidget {
   const MpscCombineApp({super.key});
+
+  @override
+  State<MpscCombineApp> createState() => _MpscCombineAppState();
+}
+
+class _MpscCombineAppState extends State<MpscCombineApp> {
+  final AppThemeController _themeController = AppThemeController();
+
+  @override
+  void initState() {
+    super.initState();
+    _themeController.addListener(_handleThemeChanged);
+  }
+
+  void _handleThemeChanged() {
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _themeController.removeListener(_handleThemeChanged);
+    _themeController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: kAppName,
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: AppColors.navy,
-          primary: AppColors.navy,
-          secondary: AppColors.sky,
-          surface: AppColors.background,
-        ),
-        scaffoldBackgroundColor: AppColors.background,
-        appBarTheme: const AppBarTheme(
-          backgroundColor: AppColors.navy,
-          foregroundColor: Colors.white,
-          elevation: 0,
-          centerTitle: false,
-        ),
-        cardTheme: CardThemeData(
-          color: AppColors.cardWhite,
-          elevation: 2,
-          shadowColor: AppColors.navy.withValues(alpha: 0.08),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: Colors.white,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide.none,
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 14,
-          ),
-        ),
-        snackBarTheme: SnackBarThemeData(
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-          backgroundColor: AppColors.navy,
-        ),
-        bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-          backgroundColor: Colors.white,
-          selectedItemColor: AppColors.sky,
-          unselectedItemColor: AppColors.textSecondary,
-          type: BottomNavigationBarType.fixed,
-          elevation: 12,
-        ),
-      ),
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: _themeController.themeMode,
       home: const FirebaseInitializer(
         child: AuthGate(loggedInChild: MainShell()),
       ),
+      builder: (context, child) =>
+          AppThemeScope(controller: _themeController, child: child!),
     );
   }
 }
@@ -178,7 +162,8 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
-    final Widget body = switch (_currentIndex) {
+    final tabIndices = [0, 1, if (enableAiVideoFeature) 2, 3, 4];
+    final Widget body = switch (tabIndices[_currentIndex]) {
       0 => HomeScreen(onSnack: _showSnack, onNavigateToTab: _goToTab),
       1 => const CoursesTabScreen(),
       2 => const AiTeacherHubScreen(embeddedInTab: true),
@@ -202,11 +187,12 @@ class _MainShellState extends State<MainShell> {
             activeIcon: Icon(Icons.menu_book_rounded),
             label: 'Courses',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.psychology_outlined),
-            activeIcon: Icon(Icons.psychology_rounded),
-            label: 'AI Teacher',
-          ),
+          if (enableAiVideoFeature)
+            BottomNavigationBarItem(
+              icon: Icon(Icons.psychology_outlined),
+              activeIcon: Icon(Icons.psychology_rounded),
+              label: 'AI Teacher',
+            ),
           BottomNavigationBarItem(
             icon: Icon(Icons.fact_check_outlined),
             activeIcon: Icon(Icons.fact_check_rounded),
@@ -252,7 +238,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadProfile() async {
-    unawaited(notesRepository.ensureDefaultExam());
     final uid = authService.currentUser?.uid;
     if (uid == null) {
       if (mounted) setState(() => _isLoadingProfile = false);
@@ -273,11 +258,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _openAiClassroom(BuildContext context) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => const AiTeacherHubScreen(),
-      ),
-    );
+    if (!enableAiVideoFeature) return;
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const AiTeacherHubScreen()));
   }
 
   Future<void> _openContinueSession(ContinueSession session) async {
@@ -306,9 +290,9 @@ class _HomeScreenState extends State<HomeScreen> {
         );
         return;
       case 'video':
-        await Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const VideosScreen()),
-        );
+        await Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const VideosScreen()));
         return;
       case 'notes':
       case 'chapter':
@@ -320,22 +304,23 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   IconData _iconForContinue(String type) => switch (type) {
-        'mcq' => Icons.quiz_rounded,
-        'classroom' => Icons.co_present_rounded,
-        'test' => Icons.assignment_rounded,
-        'revision' => Icons.style_rounded,
-        'current_affairs' => Icons.newspaper_rounded,
-        'video' => Icons.smart_display_rounded,
-        _ => Icons.menu_book_rounded,
-      };
+    'mcq' => Icons.quiz_rounded,
+    'classroom' => Icons.co_present_rounded,
+    'test' => Icons.assignment_rounded,
+    'revision' => Icons.style_rounded,
+    'current_affairs' => Icons.newspaper_rounded,
+    'video' => Icons.smart_display_rounded,
+    _ => Icons.menu_book_rounded,
+  };
 
   List<FeatureItem> _buildFeatures() {
     return [
-      FeatureItem(
-        title: 'AI Teacher',
-        icon: Icons.psychology_rounded,
-        onTap: () => widget.onNavigateToTab(2),
-      ),
+      if (enableAiVideoFeature)
+        FeatureItem(
+          title: 'AI Teacher',
+          icon: Icons.psychology_rounded,
+          onTap: () => widget.onNavigateToTab(2),
+        ),
       FeatureItem(
         title: 'Courses',
         icon: Icons.menu_book_rounded,
@@ -385,6 +370,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final horizontalPadding = screenWidth > 600 ? 24.0 : 16.0;
     final maxContentWidth = screenWidth > 800 ? 800.0 : double.infinity;
     final features = _buildFeatures();
+    final featureColumns = switch (screenWidth) {
+      >= 1100 => 4,
+      >= 650 => 3,
+      _ => 2,
+    };
+    final featureAspectRatio = screenWidth >= 650 ? 1.2 : 1.25;
 
     return SafeArea(
       child: Center(
@@ -416,6 +407,17 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(
                     horizontalPadding,
+                    14,
+                    horizontalPadding,
+                    0,
+                  ),
+                  child: const GroupCRevisionCourseHeroCard(),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
                     20,
                     horizontalPadding,
                     0,
@@ -435,131 +437,141 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(
                     horizontalPadding,
-                    24,
+                    16,
                     horizontalPadding,
                     0,
                   ),
-                  child: const _SectionTitle(title: 'Continue Learning'),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 148,
                   child: Builder(
                     builder: (context) {
                       final uid = authService.currentUser?.uid;
                       if (uid == null) {
-                        return ListView(
-                          padding: EdgeInsets.fromLTRB(
-                            horizontalPadding,
-                            12,
-                            horizontalPadding,
-                            0,
+                        return _DailyTargetAndStreak(
+                          onTap: () => widget.onSnack(
+                            'Sign in to track daily targets and streaks.',
                           ),
-                          scrollDirection: Axis.horizontal,
-                          children: [
-                            ContinueLearningCard(
-                              item: const ContinueItem(
-                                title: 'Start Learning',
-                                subtitle: 'Open Courses',
-                                progress: 0,
-                                icon: Icons.school_rounded,
-                                snackMessage: '',
-                              ),
-                              onTap: () => widget.onNavigateToTab(1),
-                            ),
-                          ],
                         );
                       }
-                      return StreamBuilder<List<ContinueSession>>(
-                        stream:
-                            studentProgressRepository.watchContinueSessions(uid),
-                        builder: (context, snapshot) {
-                          final sessions =
-                              snapshot.data ?? const <ContinueSession>[];
-                          final items = sessions.isEmpty
-                              ? const [
-                                  ContinueItem(
-                                    title: 'Subject Notes',
-                                    subtitle: 'Start a chapter',
-                                    progress: 0,
-                                    icon: Icons.library_books_rounded,
-                                    snackMessage: '',
-                                  ),
-                                  ContinueItem(
-                                    title: 'MCQ Tests',
-                                    subtitle: 'Practice questions',
-                                    progress: 0,
-                                    icon: Icons.quiz_rounded,
-                                    snackMessage: '',
-                                  ),
-                                  ContinueItem(
-                                    title: 'AI Teacher',
-                                    subtitle: 'Continue the lesson',
-                                    progress: 0,
-                                    icon: Icons.co_present_rounded,
-                                    snackMessage: '',
-                                  ),
-                                ]
-                              : sessions
-                                  .take(8)
-                                  .map(
-                                    (s) => ContinueItem(
-                                      title: s.title,
-                                      subtitle: s.subtitle,
-                                      progress: s.progress,
-                                      icon: _iconForContinue(s.type),
-                                      snackMessage: '',
-                                      session: s,
-                                    ),
-                                  )
-                                  .toList();
-                          return ListView.separated(
-                            padding: EdgeInsets.fromLTRB(
-                              horizontalPadding,
-                              12,
-                              horizontalPadding,
-                              0,
+                      return _DailyTargetAndStreak(
+                        uid: uid,
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const StudyGoalScreen(),
                             ),
-                            scrollDirection: Axis.horizontal,
-                            itemCount: items.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(width: 12),
-                            itemBuilder: (context, index) {
-                              final item = items[index];
-                              return ContinueLearningCard(
-                                item: item,
-                                onTap: () {
-                                  if (item.session != null) {
-                                    _openContinueSession(item.session!);
-                                    return;
-                                  }
-                                  if (item.title.contains('MCQ')) {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) =>
-                                            const McqPracticeScreen(),
-                                      ),
-                                    );
-                                  } else if (item.title.contains('Classroom') ||
-                                      item.title.contains('AI')) {
-                                    _openAiClassroom(context);
-                                  } else {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) =>
-                                            const SubjectNotesScreen(),
-                                      ),
-                                    );
-                                  }
-                                },
-                              );
-                            },
                           );
                         },
                       );
                     },
                   ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    24,
+                    horizontalPadding,
+                    0,
+                  ),
+                  child: const _SectionTitle(title: 'Continue Studying'),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    12,
+                    horizontalPadding,
+                    0,
+                  ),
+                  child: Builder(
+                    builder: (context) {
+                      final uid = authService.currentUser?.uid;
+                      if (uid == null) {
+                        return _ContinueStudyingHero(
+                          onResume: () => widget.onNavigateToTab(1),
+                        );
+                      }
+                      return StreamBuilder<List<ContinueSession>>(
+                        stream: studentProgressRepository.watchContinueSessions(
+                          uid,
+                        ),
+                        builder: (context, snapshot) {
+                          final sessions =
+                              (snapshot.data ?? const <ContinueSession>[])
+                                  .where(
+                                    (session) =>
+                                        enableAiVideoFeature ||
+                                        session.type != 'classroom',
+                                  )
+                                  .toList();
+                          final latestSession = sessions.isEmpty
+                              ? null
+                              : sessions.first;
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _ContinueStudyingHero(
+                                session: latestSession,
+                                hasError: snapshot.hasError,
+                                onResume: latestSession == null
+                                    ? () => widget.onNavigateToTab(1)
+                                    : () => _openContinueSession(latestSession),
+                              ),
+                              if (sessions.length > 1) ...[
+                                const SizedBox(height: 16),
+                                Text(
+                                  'Recent sessions',
+                                  style: Theme.of(context).textTheme.titleSmall
+                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                ),
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  height: 148,
+                                  child: ListView.separated(
+                                    padding: EdgeInsets.zero,
+                                    scrollDirection: Axis.horizontal,
+                                    itemCount: sessions.length > 8
+                                        ? 7
+                                        : sessions.length - 1,
+                                    separatorBuilder: (_, _) =>
+                                        const SizedBox(width: 12),
+                                    itemBuilder: (context, index) {
+                                      final session = sessions[index + 1];
+                                      final item = ContinueItem(
+                                        title: session.title,
+                                        subtitle: session.subtitle,
+                                        progress: session.progress,
+                                        icon: _iconForContinue(session.type),
+                                        snackMessage: '',
+                                        session: session,
+                                      );
+                                      return ContinueLearningCard(
+                                        item: item,
+                                        onTap: () =>
+                                            _openContinueSession(session),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ],
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    24,
+                    horizontalPadding,
+                    0,
+                  ),
+                  child: const GroupCCrashCourseCard(),
                 ),
               ),
               SliverToBoxAdapter(
@@ -577,58 +589,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(
                     horizontalPadding,
-                    24,
-                    horizontalPadding,
-                    0,
-                  ),
-                  child: Builder(
-                    builder: (context) {
-                      final uid = authService.currentUser?.uid;
-                      if (uid == null) {
-                        return _StudyGoalCard(
-                          goal: StudyGoal.emptyForToday(),
-                          streakDays: 0,
-                          onTap: () =>
-                              widget.onSnack('Sign in to track study goals.'),
-                        );
-                      }
-                      return StreamBuilder<StudyGoal>(
-                        stream: studentProgressRepository.watchTodayGoal(uid),
-                        builder: (context, snapshot) {
-                          final goal =
-                              snapshot.data ?? StudyGoal.emptyForToday();
-                          return StreamBuilder<int>(
-                            stream:
-                                studentProgressRepository.watchStudyStreak(uid),
-                            builder: (context, streakSnap) {
-                              return _StudyGoalCard(
-                                goal: goal,
-                                streakDays: streakSnap.data ?? 0,
-                                onTap: () {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => const StudyGoalScreen(),
-                                    ),
-                                  );
-                                },
-                              );
-                            },
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    horizontalPadding,
                     28,
                     horizontalPadding,
                     0,
                   ),
-                        child: const _SectionTitle(title: 'Start Learning'),
+                  child: const _SectionTitle(title: 'Start Learning'),
                 ),
               ),
               SliverPadding(
@@ -639,32 +604,29 @@ class _HomeScreenState extends State<HomeScreen> {
                   0,
                 ),
                 sliver: SliverGrid(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: featureColumns,
                     mainAxisSpacing: 12,
                     crossAxisSpacing: 12,
-                    childAspectRatio: 1.05,
+                    childAspectRatio: featureAspectRatio,
                   ),
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) {
-                      final feature = features[index];
-                      return FeatureCard(
-                        feature: feature,
-                        onTap: () {
-                          if (feature.onTap != null) {
-                            feature.onTap!();
-                          } else {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => feature.screen!,
-                              ),
-                            );
-                          }
-                        },
-                      );
-                    },
-                    childCount: features.length,
-                  ),
+                  delegate: SliverChildBuilderDelegate((context, index) {
+                    final feature = features[index];
+                    return FeatureCard(
+                      feature: feature,
+                      onTap: () {
+                        if (feature.onTap != null) {
+                          feature.onTap!();
+                        } else {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => feature.screen!,
+                            ),
+                          );
+                        }
+                      },
+                    );
+                  }, childCount: features.length),
                 ),
               ),
               SliverToBoxAdapter(
@@ -677,9 +639,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   child: Row(
                     children: [
-                      const Expanded(
-                        child: _SectionTitle(title: 'Subjects'),
-                      ),
+                      const Expanded(child: _SectionTitle(title: 'Subjects')),
                       TextButton(
                         onPressed: () {
                           Navigator.of(context).push(
@@ -712,7 +672,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           child: Text(
                             'Subjects could not be loaded. Please try again.',
-                            style: const TextStyle(color: AppColors.textSecondary),
+                            style: const TextStyle(
+                              color: AppColors.textSecondary,
+                            ),
                           ),
                         );
                       }
@@ -736,9 +698,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           child: Text(
                             'No published subjects yet. Publish them from the Admin Panel.',
-                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                  color: AppColors.textSecondary,
-                                ),
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: AppColors.textSecondary),
                           ),
                         );
                       }
@@ -755,12 +716,17 @@ class _HomeScreenState extends State<HomeScreen> {
                         itemBuilder: (context, index) {
                           final subject = subjects[index];
                           return ActionChip(
-                            avatar: Icon(subject.icon, size: 18, color: AppColors.navy),
+                            avatar: Icon(
+                              subject.icon,
+                              size: 18,
+                              color: AppColors.navy,
+                            ),
                             label: Text(subject.title),
                             onPressed: () {
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(
-                                  builder: (_) => TopicListScreen(subject: subject),
+                                  builder: (_) =>
+                                      TopicListScreen(subject: subject),
                                 ),
                               );
                             },
@@ -772,7 +738,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               SliverToBoxAdapter(
-                child: HomeUpgradeSections(horizontalPadding: horizontalPadding),
+                child: HomeUpgradeSections(
+                  horizontalPadding: horizontalPadding,
+                ),
               ),
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ],
@@ -782,7 +750,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 }
-
 
 // ─── Reusable Widgets ─────────────────────────────────────────────────────────
 
@@ -797,7 +764,9 @@ class _NotificationsBellButton extends StatelessWidget {
     final uid = authService.currentUser?.uid;
     return IconButton(
       onPressed: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => const NotificationsInboxScreen()),
+        MaterialPageRoute<void>(
+          builder: (_) => const NotificationsInboxScreen(),
+        ),
       ),
       icon: uid == null
           ? const Icon(Icons.notifications_outlined, color: Colors.white)
@@ -810,14 +779,20 @@ class _NotificationsBellButton extends StatelessWidget {
                 return Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    const Icon(Icons.notifications_outlined, color: Colors.white),
+                    const Icon(
+                      Icons.notifications_outlined,
+                      color: Colors.white,
+                    ),
                     if (unread > 0)
                       Positioned(
                         right: -4,
                         top: -4,
                         child: Container(
                           padding: const EdgeInsets.all(3),
-                          constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                          constraints: const BoxConstraints(
+                            minWidth: 16,
+                            minHeight: 16,
+                          ),
                           decoration: const BoxDecoration(
                             color: AppColors.sky,
                             shape: BoxShape.circle,
@@ -862,7 +837,12 @@ class _HomeHeader extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(horizontalPadding, 20, horizontalPadding, 28),
+        padding: EdgeInsets.fromLTRB(
+          horizontalPadding,
+          20,
+          horizontalPadding,
+          28,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -877,18 +857,18 @@ class _HomeHeader extends StatelessWidget {
                       Text(
                         kAppName,
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.5,
-                            ),
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.5,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
                         kAppTagline,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: Colors.white.withValues(alpha: 0.85),
-                            ),
+                          color: Colors.white.withValues(alpha: 0.85),
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -937,9 +917,9 @@ class _WelcomeSection extends StatelessWidget {
                 Text(
                   'Hello, $name!',
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        color: AppColors.textPrimary,
-                        fontWeight: FontWeight.w700,
-                      ),
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -966,11 +946,11 @@ class _WelcomeSection extends StatelessWidget {
                         Flexible(
                           child: Text(
                             'Target: ${targetExam!.trim()}',
-                            style:
-                                Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: AppColors.sky,
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: AppColors.sky,
+                                  fontWeight: FontWeight.w700,
+                                ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -982,8 +962,8 @@ class _WelcomeSection extends StatelessWidget {
                   Text(
                     'Ready to crack the MPSC Combine exam?',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
+                      color: AppColors.textSecondary,
+                    ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -1002,7 +982,11 @@ class _WelcomeSection extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20),
+                    Icon(
+                      Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
                     SizedBox(width: 4),
                     Text(
                       'Start',
@@ -1029,10 +1013,11 @@ class _SearchBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: Colors.white,
-      elevation: 2,
-      shadowColor: AppColors.navy.withValues(alpha: 0.06),
+      color: scheme.surface,
+      elevation: 1,
+      shadowColor: scheme.shadow.withValues(alpha: 0.08),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onTap,
@@ -1041,17 +1026,14 @@ class _SearchBar extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
-              Icon(
-                Icons.search_rounded,
-                color: AppColors.textSecondary.withValues(alpha: 0.7),
-              ),
+              Icon(Icons.search_rounded, color: scheme.onSurfaceVariant),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   'Search subjects, notes, or questions',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
+                    color: scheme.onSurfaceVariant,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1064,149 +1046,433 @@ class _SearchBar extends StatelessWidget {
   }
 }
 
-class _StudyGoalCard extends StatelessWidget {
-  const _StudyGoalCard({
-    required this.onTap,
+class _DailyTargetAndStreak extends StatefulWidget {
+  const _DailyTargetAndStreak({this.uid, required this.onTap});
+
+  final String? uid;
+  final VoidCallback onTap;
+
+  @override
+  State<_DailyTargetAndStreak> createState() => _DailyTargetAndStreakState();
+}
+
+class _DailyTargetAndStreakState extends State<_DailyTargetAndStreak> {
+  Stream<StudyGoal>? _goalStream;
+  Stream<int>? _streakStream;
+  Stream<DailyStudyPlan?>? _dailyPlanStream;
+  Stream<List<PersistedTestAttempt>>? _attemptStream;
+
+  @override
+  void initState() {
+    super.initState();
+    final uid = widget.uid;
+    if (uid != null) {
+      _goalStream = studentProgressRepository.watchTodayGoal(uid);
+      _streakStream = studentProgressRepository.watchStudyStreak(uid);
+      _dailyPlanStream = studentProgressRepository.watchDailyPlan(uid);
+      _attemptStream = studentProgressRepository.watchTestAttempts(uid);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.uid == null) {
+      return _DailyTargetCard(
+        goal: StudyGoal.emptyForToday(),
+        streakDays: 0,
+        completedMcqs: 0,
+        studyMinutes: 0,
+        onTap: widget.onTap,
+      );
+    }
+
+    return StreamBuilder<StudyGoal>(
+      stream: _goalStream,
+      builder: (context, goalSnapshot) {
+        return StreamBuilder<int>(
+          stream: _streakStream,
+          builder: (context, streakSnapshot) {
+            return StreamBuilder<DailyStudyPlan?>(
+              stream: _dailyPlanStream,
+              builder: (context, planSnapshot) {
+                return StreamBuilder<List<PersistedTestAttempt>>(
+                  stream: _attemptStream,
+                  builder: (context, attemptSnapshot) {
+                    final todayKey = StudyGoal.todayKey();
+                    final completedMcqs =
+                        (attemptSnapshot.data ?? const <PersistedTestAttempt>[])
+                            .where(
+                              (attempt) =>
+                                  attempt.kind.toLowerCase() == 'mcq' &&
+                                  StudyGoal.todayKey(attempt.dateTime) ==
+                                      todayKey,
+                            )
+                            .fold<int>(
+                              0,
+                              (total, attempt) => total + attempt.attempted,
+                            );
+                    final completedTasks =
+                        planSnapshot.data?.completedTasks ?? const [];
+                    final studyMinutes = completedTasks.fold<int>(0, (
+                      total,
+                      task,
+                    ) {
+                      final recordedMinutes =
+                          task.studyMinutes +
+                          task.revisionMinutes +
+                          task.practiceMinutes;
+                      return total +
+                          (recordedMinutes > 0
+                              ? recordedMinutes
+                              : task.durationMinutes);
+                    });
+                    final hasError =
+                        goalSnapshot.hasError ||
+                        streakSnapshot.hasError ||
+                        planSnapshot.hasError ||
+                        attemptSnapshot.hasError;
+
+                    return _DailyTargetCard(
+                      goal: goalSnapshot.data ?? StudyGoal.emptyForToday(),
+                      streakDays: streakSnapshot.data ?? 0,
+                      completedMcqs: completedMcqs,
+                      studyMinutes: studyMinutes,
+                      hasError: hasError,
+                      onTap: widget.onTap,
+                    );
+                  },
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _DailyTargetCard extends StatelessWidget {
+  const _DailyTargetCard({
     required this.goal,
-    this.streakDays = 0,
+    required this.streakDays,
+    required this.completedMcqs,
+    required this.studyMinutes,
+    required this.onTap,
+    this.hasError = false,
   });
 
-  final VoidCallback onTap;
   final StudyGoal goal;
   final int streakDays;
+  final int completedMcqs;
+  final int studyMinutes;
+  final VoidCallback onTap;
+  final bool hasError;
 
   @override
   Widget build(BuildContext context) {
-    final progress = goal.progress;
-    final completed = goal.completedCount;
-    final total = goal.totalCount;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final studyHours = (studyMinutes / 60).toStringAsFixed(1);
 
-    return TappableCard(
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      elevation: 1,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppColors.sky.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.flag_rounded,
-                  color: AppColors.sky,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      "Today's Study Goal",
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Daily Target & Study Streak',
+                          style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
+                            color: scheme.onSurface,
                           ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      streakDays > 0
-                          ? '$completed / $total complete · $streakDays-day streak'
-                          : '$completed / $total tasks complete',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppColors.textSecondary,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${goal.completedCount} of ${goal.totalCount} daily targets complete',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
                           ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
+                  SizedBox(
+                    width: 64,
+                    height: 64,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        SizedBox.expand(
+                          child: CircularProgressIndicator(
+                            value: goal.progress,
+                            strokeWidth: 6,
+                            strokeCap: StrokeCap.round,
+                            backgroundColor: scheme.primary.withValues(
+                              alpha: 0.12,
+                            ),
+                            color: scheme.primary,
+                            semanticsLabel: 'Daily target progress',
+                          ),
+                        ),
+                        Text(
+                          '${(goal.progress * 100).round()}%',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Divider(height: 1, color: scheme.outlineVariant),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: _DailyMetric(
+                      icon: Icons.quiz_outlined,
+                      value: hasError ? '—' : '$completedMcqs',
+                      label: 'MCQs solved',
+                    ),
+                  ),
+                  _MetricDivider(color: scheme.outlineVariant),
+                  Expanded(
+                    child: _DailyMetric(
+                      icon: Icons.schedule_rounded,
+                      value: hasError ? '—' : '${studyHours}h',
+                      label: 'Study hours',
+                    ),
+                  ),
+                  _MetricDivider(color: scheme.outlineVariant),
+                  Expanded(
+                    child: _DailyMetric(
+                      icon: Icons.local_fire_department_rounded,
+                      value: hasError ? '—' : '$streakDays',
+                      label: 'Day streak',
+                    ),
+                  ),
+                ],
+              ),
+              if (hasError) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Some progress details could not be loaded.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.error,
+                  ),
                 ),
-              ),
-              Text(
-                '${(progress * 100).toInt()}%',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: AppColors.sky,
-                      fontWeight: FontWeight.w800,
-                    ),
-              ),
+              ],
             ],
           ),
-          const SizedBox(height: 16),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: 8,
-              backgroundColor: AppColors.navy.withValues(alpha: 0.08),
-              color: AppColors.sky,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _GoalChip(label: 'Notes', done: goal.notesDone),
-              _GoalChip(label: 'MCQ', done: goal.mcqsDone),
-              _GoalChip(label: 'Revision', done: goal.revisionDone),
-              _GoalChip(label: 'Test', done: goal.testDone),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _GoalChip extends StatelessWidget {
-  const _GoalChip({required this.label, required this.done});
-
-  final String label;
-  final bool done;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: done
-            ? AppColors.navy.withValues(alpha: 0.08)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: done
-              ? AppColors.navy.withValues(alpha: 0.15)
-              : AppColors.textSecondary.withValues(alpha: 0.25),
         ),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            done ? Icons.check_circle_rounded : Icons.circle_outlined,
-            size: 12,
-            color: done ? AppColors.navy : AppColors.textSecondary,
+    );
+  }
+}
+
+class _DailyMetric extends StatelessWidget {
+  const _DailyMetric({
+    required this.icon,
+    required this.value,
+    required this.label,
+  });
+
+  final IconData icon;
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      children: [
+        Icon(icon, size: 19, color: theme.colorScheme.primary),
+        const SizedBox(height: 6),
+        Text(
+          value,
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
           ),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: done ? AppColors.navy : AppColors.textSecondary,
-                  fontWeight: FontWeight.w500,
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    );
+  }
+}
+
+class _MetricDivider extends StatelessWidget {
+  const _MetricDivider({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(width: 1, height: 42, color: color);
+  }
+}
+
+class _ContinueStudyingHero extends StatelessWidget {
+  const _ContinueStudyingHero({
+    this.session,
+    this.hasError = false,
+    required this.onResume,
+  });
+
+  final ContinueSession? session;
+  final bool hasError;
+  final VoidCallback onResume;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final hasSession = session != null && !hasError;
+    final title = hasError
+        ? 'Could not load your recent session'
+        : hasSession
+        ? session!.title
+        : 'Ready for your next topic?';
+    final subtitle = hasError
+        ? 'Open your courses to continue preparing.'
+        : hasSession
+        ? session!.subtitle
+        : 'Choose a subject or chapter and start studying.';
+    final progress = hasSession
+        ? session!.progress.clamp(0.0, 1.0).toDouble()
+        : 0.0;
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      color: scheme.surfaceContainerHighest,
+      elevation: 1,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: scheme.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    hasSession
+                        ? _continueIconForType(session!.type)
+                        : Icons.auto_stories_rounded,
+                    color: scheme.primary,
+                  ),
                 ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    hasSession ? 'LAST STUDIED' : 'YOUR NEXT STUDY SESSION',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: scheme.primary,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.7,
+                    ),
+                  ),
+                ),
+                if (hasSession)
+                  Text(
+                    '${(progress * 100).round()}%',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: scheme.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text(
+              title,
+              style: theme.textTheme.titleLarge?.copyWith(
+                color: scheme.onSurface,
+                fontWeight: FontWeight.w700,
+                height: 1.2,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              subtitle,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+                height: 1.35,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (hasSession) ...[
+              const SizedBox(height: 16),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 5,
+                  backgroundColor: scheme.primary.withValues(alpha: 0.12),
+                  color: scheme.primary,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.icon(
+                onPressed: onResume,
+                icon: Icon(
+                  hasSession
+                      ? Icons.play_arrow_rounded
+                      : Icons.menu_book_rounded,
+                ),
+                label: Text(hasSession ? 'Resume' : 'Browse Courses'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
+
+IconData _continueIconForType(String type) => switch (type) {
+  'mcq' => Icons.quiz_rounded,
+  'classroom' => Icons.co_present_rounded,
+  'test' => Icons.assignment_rounded,
+  'revision' => Icons.style_rounded,
+  'current_affairs' => Icons.newspaper_rounded,
+  'video' => Icons.smart_display_rounded,
+  _ => Icons.menu_book_rounded,
+};
 
 class _SectionTitle extends StatelessWidget {
   const _SectionTitle({required this.title});
@@ -1215,13 +1481,14 @@ class _SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Row(
       children: [
         Container(
           width: 4,
           height: 20,
           decoration: BoxDecoration(
-            color: AppColors.sky,
+            color: scheme.primary,
             borderRadius: BorderRadius.circular(2),
           ),
         ),
@@ -1229,9 +1496,9 @@ class _SectionTitle extends StatelessWidget {
         Text(
           title,
           style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
+            fontWeight: FontWeight.w700,
+            color: scheme.onSurface,
+          ),
         ),
       ],
     );
@@ -1239,11 +1506,7 @@ class _SectionTitle extends StatelessWidget {
 }
 
 class TappableCard extends StatelessWidget {
-  const TappableCard({
-    super.key,
-    required this.onTap,
-    required this.child,
-  });
+  const TappableCard({super.key, required this.onTap, required this.child});
 
   final VoidCallback onTap;
   final Widget child;
@@ -1254,27 +1517,21 @@ class TappableCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: child,
-        ),
+        child: Padding(padding: const EdgeInsets.all(16), child: child),
       ),
     );
   }
 }
 
 class FeatureCard extends StatelessWidget {
-  const FeatureCard({
-    super.key,
-    required this.feature,
-    required this.onTap,
-  });
+  const FeatureCard({super.key, required this.feature, required this.onTap});
 
   final FeatureItem feature;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -1285,25 +1542,21 @@ class FeatureCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: AppColors.navy.withValues(alpha: 0.08),
+                  color: AppColors.gold.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(
-                  feature.icon,
-                  color: AppColors.navy,
-                  size: 26,
-                ),
+                child: Icon(feature.icon, color: AppColors.navy, size: 23),
               ),
               const Spacer(),
               Text(
                 feature.title,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                      height: 1.25,
-                    ),
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurface,
+                  height: 1.25,
+                ),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -1311,7 +1564,7 @@ class FeatureCard extends StatelessWidget {
               Icon(
                 Icons.arrow_forward_ios_rounded,
                 size: 12,
-                color: AppColors.sky.withValues(alpha: 0.8),
+                color: AppColors.gold,
               ),
             ],
           ),
@@ -1333,6 +1586,7 @@ class ContinueLearningCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return SizedBox(
       width: 220,
       child: Card(
@@ -1349,22 +1603,18 @@ class ContinueLearningCard extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: AppColors.sky.withValues(alpha: 0.12),
+                        color: scheme.primary.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: Icon(
-                        item.icon,
-                        color: AppColors.sky,
-                        size: 20,
-                      ),
+                      child: Icon(item.icon, color: scheme.primary, size: 20),
                     ),
                     const Spacer(),
                     Text(
                       '${(item.progress * 100).toInt()}%',
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                            color: AppColors.sky,
-                            fontWeight: FontWeight.w700,
-                          ),
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ],
                 ),
@@ -1372,10 +1622,10 @@ class ContinueLearningCard extends StatelessWidget {
                 Text(
                   item.title,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
-                        height: 1.25,
-                      ),
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onSurface,
+                    height: 1.25,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1383,8 +1633,8 @@ class ContinueLearningCard extends StatelessWidget {
                 Text(
                   item.subtitle,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
+                    color: scheme.onSurfaceVariant,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1394,8 +1644,8 @@ class ContinueLearningCard extends StatelessWidget {
                   child: LinearProgressIndicator(
                     value: item.progress,
                     minHeight: 4,
-                    backgroundColor: AppColors.navy.withValues(alpha: 0.08),
-                    color: AppColors.sky,
+                    backgroundColor: scheme.primary.withValues(alpha: 0.12),
+                    color: scheme.primary,
                   ),
                 ),
               ],

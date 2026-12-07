@@ -65,6 +65,28 @@ class ProfileRepository {
         .set(profile.toMap(), SetOptions(merge: true));
   }
 
+  Future<void> ensurePhoneProfile({
+    required String uid,
+    required String phoneNumber,
+  }) async {
+    final ref = _firestore.collection(studentsCollection).doc(uid);
+    final now = DateTime.now().toIso8601String();
+    await _firestore.runTransaction<void>((transaction) async {
+      final existing = await transaction.get(ref);
+      if (existing.exists) return;
+      transaction.set(ref, {
+        'name': '',
+        'email': '',
+        'mobile': phoneNumber,
+        'targetExam': '',
+        'onboardingCompleted': false,
+        'diagnosticCompleted': false,
+        'createdAt': now,
+        'updatedAt': now,
+      });
+    });
+  }
+
   /// Used by the student-facing Profile screen, which only ever lets a
   /// student edit their own name/mobile/target exam. Writes only those
   /// fields so it can never clobber admin-managed fields (`isBlocked`,
@@ -148,8 +170,7 @@ class ProfileRepository {
       'targetExam': targetExam,
       'examDate': examDate,
       'dailyStudyHours': dailyStudyHours.clamp(1, 12),
-      if (preparationDurationDays != null)
-        'preparationDurationDays': preparationDurationDays,
+      'preparationDurationDays': ?preparationDurationDays,
       'updatedAt': DateTime.now().toIso8601String(),
     }, SetOptions(merge: true));
   }

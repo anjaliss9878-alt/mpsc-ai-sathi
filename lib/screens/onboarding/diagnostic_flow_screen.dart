@@ -22,12 +22,13 @@ class DiagnosticFlowScreen extends StatefulWidget {
 }
 
 class _DiagnosticFlowScreenState extends State<DiagnosticFlowScreen> {
-  late final List<DiagnosticQuestion> _questions;
-  late List<int?> _selected;
+  List<DiagnosticQuestion> _questions = [];
+  List<int?> _selected = [];
   int _index = 0;
   bool _loading = true;
   bool _saving = false;
   String? _error;
+  String? _loadError;
   DiagnosticAttemptResult? _result;
   DiagnosticAttemptResult? _previous;
   DailyStudyPlan? _plan;
@@ -61,9 +62,30 @@ class _DiagnosticFlowScreenState extends State<DiagnosticFlowScreen> {
   @override
   void initState() {
     super.initState();
-    _questions = diagnosticService.questionsForExam(widget.profile.targetExam);
-    _selected = List<int?>.filled(_questions.length, null);
-    _resumeIfNeeded();
+    _initialize();
+  }
+
+  Future<void> _initialize() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _loadError = null;
+    });
+    try {
+      final questions = await diagnosticService.questionsForExam(
+        widget.profile.targetExam,
+      );
+      if (!mounted) return;
+      _questions = questions;
+      _selected = List<int?>.filled(questions.length, null);
+      await _resumeIfNeeded();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = 'प्रश्न लोड करता आले नाहीत.\n$error';
+        _loading = false;
+      });
+    }
   }
 
   Future<void> _resumeIfNeeded() async {
@@ -161,6 +183,9 @@ class _DiagnosticFlowScreenState extends State<DiagnosticFlowScreen> {
     setState(() => _saving = true);
     try {
       await profileRepository.markDiagnosticCompleted(_requireAuthUid());
+      if (mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -189,6 +214,27 @@ class _DiagnosticFlowScreenState extends State<DiagnosticFlowScreen> {
         error: _error,
         onContinue: _finish,
         onRetake: _retake,
+      );
+    }
+    if (_questions.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Diagnostic Test')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(_loadError ?? _error ?? 'डायग्नोस्टिक प्रश्न लवकरच अपलोड होतील.'),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: _saving ? null : (_loadError == null ? _finish : _initialize),
+                  child: Text(_loadError == null ? 'वगळून पुढे जा' : 'पुन्हा प्रयत्न करा'),
+                ),
+              ],
+            ),
+          ),
+        ),
       );
     }
     return _QuestionScaffold(

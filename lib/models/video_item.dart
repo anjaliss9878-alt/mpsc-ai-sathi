@@ -14,6 +14,7 @@ class VideoItem {
     this.thumbnailUrl = '',
     this.durationSeconds = 0,
     this.isFree = true,
+    this.isFreePreview = false,
   });
 
   final String id;
@@ -32,6 +33,7 @@ class VideoItem {
   /// enrolled/paying students once a payment flow exists — the flag is
   /// tracked from day one so no data migration is needed later.
   final bool isFree;
+  final bool isFreePreview;
 
   factory VideoItem.fromMap(Map<String, dynamic> map, String id) {
     return VideoItem(
@@ -44,6 +46,7 @@ class VideoItem {
       thumbnailUrl: map['thumbnailUrl'] as String? ?? '',
       durationSeconds: (map['durationSeconds'] as num?)?.toInt() ?? 0,
       isFree: map['isFree'] as bool? ?? true,
+      isFreePreview: map['isFreePreview'] == true,
     );
   }
 
@@ -57,6 +60,7 @@ class VideoItem {
       'thumbnailUrl': thumbnailUrl,
       'durationSeconds': durationSeconds,
       'isFree': isFree,
+      'isFreePreview': isFreePreview,
       'updatedAt': DateTime.now().toIso8601String(),
     };
   }

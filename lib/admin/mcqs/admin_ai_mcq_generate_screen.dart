@@ -110,7 +110,7 @@ class _AdminAiMcqGenerateScreenState extends State<AdminAiMcqGenerateScreen> {
         ),
         const SizedBox(height: 14),
         DropdownButtonFormField<String>(
-          value: _difficulty,
+          initialValue: _difficulty,
           decoration: const InputDecoration(labelText: 'Difficulty'),
           items: const [
             DropdownMenuItem(value: 'Easy', child: Text('Easy')),
@@ -121,7 +121,7 @@ class _AdminAiMcqGenerateScreenState extends State<AdminAiMcqGenerateScreen> {
         ),
         const SizedBox(height: 14),
         DropdownButtonFormField<int>(
-          value: _count,
+          initialValue: _count,
           decoration: const InputDecoration(labelText: 'Number of questions'),
           items: [
             for (final n in [3, 5, 8, 10])

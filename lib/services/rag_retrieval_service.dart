@@ -36,13 +36,12 @@ class RagRetrievalService {
     RagSourceRepository? sources,
     RagChunkRepository? chunks,
     RagBackendClient? backend,
-    FirebaseFirestore? firestore,
+    this._firestore,
     Future<List<double>> Function(String query)? embedQuery,
     bool serverFirst = true,
   })  : _sources = sources ?? ragSourceRepository,
         _chunks = chunks ?? ragChunkRepository,
         _backend = backend ?? ragBackendClient,
-        _firestore = firestore,
         _embedQuery = embedQuery,
         _serverFirst = serverFirst && embedQuery == null;
 

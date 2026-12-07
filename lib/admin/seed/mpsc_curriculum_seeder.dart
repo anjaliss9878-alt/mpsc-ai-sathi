@@ -14,6 +14,7 @@ Future<String> seedMpscCurriculumStructure({
 }) async {
   final repo = repository ?? notesRepository;
   await repo.ensureMpscGroupBCombinedStructure();
+  final groupC = await repo.ensureMpscGroupCPrelimsStructure();
   var subjectsCreated = 0;
   var subjectsUpdated = 0;
   var chaptersCreated = 0;
@@ -70,7 +71,9 @@ Future<String> seedMpscCurriculumStructure({
       '$mpscCurriculumSubjectCount विषय '
       '(+$subjectsCreated / ~$subjectsUpdated), '
       '$mpscCurriculumTopicCount टॉपिक '
-      '(+$chaptersCreated / ~$chaptersUpdated).';
+      '(+$chaptersCreated / ~$chaptersUpdated), '
+      'Group C Prelims रचना '
+      '(+${groupC.created} / ~${groupC.existing}).';
 }
 
 String _iconNameForCatalog(SubjectNotesData catalog) {

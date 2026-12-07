@@ -14,6 +14,7 @@ class LessonAudioBundle {
     required this.duration,
     required this.script,
     required this.spans,
+    this.useDeviceSpeech = false,
   });
 
   final Uint8List bytes;
@@ -21,20 +22,45 @@ class LessonAudioBundle {
   final Duration duration;
   final String script;
   final List<BeatAudioSpan> spans;
+  final bool useDeviceSpeech;
 
   LessonAudioBundle withDuration(Duration actual) {
     if (actual <= Duration.zero) return this;
-    final spans = beatSpansFor(
-      texts: this.spans.map((s) => s.text).toList(),
-      total: actual,
-      slideIndices: this.spans.map((s) => s.slideIndex).toList(),
-    );
+    final scaledSpans = duration > Duration.zero
+        ? [
+            for (final span in spans)
+              BeatAudioSpan(
+                beatIndex: span.beatIndex,
+                slideIndex: span.slideIndex,
+                text: span.text,
+                start: Duration(
+                  milliseconds:
+                      (span.start.inMilliseconds *
+                              actual.inMilliseconds /
+                              duration.inMilliseconds)
+                          .round(),
+                ),
+                end: Duration(
+                  milliseconds:
+                      (span.end.inMilliseconds *
+                              actual.inMilliseconds /
+                              duration.inMilliseconds)
+                          .round(),
+                ),
+              ),
+          ]
+        : beatSpansFor(
+            texts: spans.map((s) => s.text).toList(),
+            total: actual,
+            slideIndices: spans.map((s) => s.slideIndex).toList(),
+          );
     return LessonAudioBundle(
       bytes: bytes,
       mimeType: mimeType,
       duration: actual,
       script: script,
-      spans: spans,
+      spans: scaledSpans,
+      useDeviceSpeech: useDeviceSpeech,
     );
   }
 }
@@ -76,15 +102,15 @@ int slideIndexForAudioSpan({
     return spanSlideIndex;
   }
   if (spanCount <= 1) return 0;
-  return ((spanIndex / spanCount) * slideCount)
-      .floor()
-      .clamp(0, slideCount - 1);
+  return ((spanIndex / spanCount) * slideCount).floor().clamp(
+    0,
+    slideCount - 1,
+  );
 }
 
 /// Full-lesson Marathi TTS via Google Gemini (`/ai/tts`) — one continuous file.
 class FullLessonNarrationService {
-  FullLessonNarrationService({AiTtsService? tts})
-      : _tts = tts ?? aiTtsService;
+  FullLessonNarrationService({AiTtsService? tts}) : _tts = tts ?? aiTtsService;
 
   final AiTtsService _tts;
 
@@ -98,7 +124,9 @@ class FullLessonNarrationService {
     if (lesson.slides.isEmpty) {
       final cues = <LessonSpeakCue>[];
       for (var i = 0; i < lesson.script.length; i++) {
-        final text = facultyNarration(stripUnspeakableLessonText(lesson.script[i]));
+        final text = facultyNarration(
+          stripUnspeakableLessonText(lesson.script[i]),
+        );
         if (text.trim().isEmpty) continue;
         cues.add(LessonSpeakCue(text: text, slideIndex: i));
       }
@@ -167,20 +195,17 @@ class FullLessonNarrationService {
     final indices = slideIndices.length == texts.length
         ? slideIndices
         : (beats.isNotEmpty
-            ? [for (final beat in beats) beat.slideIndex]
-            : [for (var i = 0; i < texts.length; i++) i]);
+              ? [for (final beat in beats) beat.slideIndex]
+              : [for (var i = 0; i < texts.length; i++) i]);
 
-    final style = subject ??
-        detectMpscTeachingSubject(topic ?? script, hint: topic);
+    final style =
+        subject ?? detectMpscTeachingSubject(topic ?? script, hint: topic);
 
     debugPrint(
       '[FullLessonTTS] Gemini /ai/tts subject=${style.id} chars=${script.length}',
     );
 
-    final clip = await _tts.synthesizeLesson(
-      text: script,
-      subject: style,
-    );
+    final clip = await _tts.synthesizeLesson(text: script, subject: style);
 
     final spans = clip.hasAlignment
         ? beatSpansFromAlignment(
@@ -236,9 +261,7 @@ int slideIndexAtAudioProgress({
 }) {
   if (spans.isEmpty || slideCount <= 0) return 0;
   final ms = total.inMilliseconds <= 0 ? 0 : total.inMilliseconds;
-  final pos = Duration(
-    milliseconds: (progress.clamp(0.0, 1.0) * ms).round(),
-  );
+  final pos = Duration(milliseconds: (progress.clamp(0.0, 1.0) * ms).round());
   final span = spans[spanIndexAtPosition(spans: spans, position: pos)];
   return slideIndexForAudioSpan(
     spanSlideIndex: span.slideIndex,
@@ -301,11 +324,7 @@ List<BeatAudioSpan> beatSpansFromAlignment({
   List<int>? slideIndices,
 }) {
   if (characters.isEmpty || characters.length != starts.length) {
-    return beatSpansFor(
-      texts: texts,
-      total: total,
-      slideIndices: slideIndices,
-    );
+    return beatSpansFor(texts: texts, total: total, slideIndices: slideIndices);
   }
   final aligned = characters.join();
   var searchFrom = 0;
@@ -317,8 +336,10 @@ List<BeatAudioSpan> beatSpansFromAlignment({
       startIdx = script.indexOf(piece, searchFrom);
     }
     if (startIdx < 0) startIdx = searchFrom;
-    final endIdx = (startIdx + (piece.isEmpty ? 1 : piece.length) - 1)
-        .clamp(0, characters.length - 1);
+    final endIdx = (startIdx + (piece.isEmpty ? 1 : piece.length) - 1).clamp(
+      0,
+      characters.length - 1,
+    );
     final safeStart = startIdx.clamp(0, characters.length - 1);
     searchFrom = (endIdx + 1).clamp(0, aligned.length);
 
@@ -358,11 +379,13 @@ List<double> slideSecondsFromSpans({
 }) {
   if (slideCount <= 0) return const [];
   final ms = List<int>.filled(slideCount, 0);
-  for (final span in spans) {
+  for (var index = 0; index < spans.length; index++) {
+    final span = spans[index];
     final i = span.slideIndex < 0
         ? 0
         : (span.slideIndex >= slideCount ? slideCount - 1 : span.slideIndex);
-    final d = span.end.inMilliseconds - span.start.inMilliseconds;
+    final end = index + 1 < spans.length ? spans[index + 1].start : span.end;
+    final d = end.inMilliseconds - span.start.inMilliseconds;
     if (d > 0) ms[i] += d;
   }
   return [for (final m in ms) m / 1000.0];
