@@ -5,8 +5,8 @@ import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
 /// through [WeaknessSnapshot.thresholds] instead of scattering literals.
 class WeaknessThresholds {
   const WeaknessThresholds({
-    this.strongMin = 70,
-    this.improvingMin = 50,
+    this.strongMin = 80,
+    this.improvingMin = 60,
     this.weakMin = 0,
     this.trendDelta = 5,
     this.minSamplesForTrend = 2,
@@ -18,10 +18,10 @@ class WeaknessThresholds {
 
   static const defaults = WeaknessThresholds();
 
-  /// Accuracy >= this ⇒ Strong. MVP: 70%.
+  /// Accuracy >= this ⇒ Strong.
   final double strongMin;
 
-  /// Accuracy >= this and < [strongMin] ⇒ Improving. MVP: 50–69%.
+  /// Accuracy >= this and < [strongMin] ⇒ Average.
   final double improvingMin;
 
   /// Accuracy >= this and < [improvingMin] ⇒ Weak. Below ⇒ Critical.
@@ -56,7 +56,7 @@ extension WeaknessBandX on WeaknessBand {
 
   String get label => switch (this) {
         WeaknessBand.strong => 'Strong',
-        WeaknessBand.improving => 'Improving',
+        WeaknessBand.improving => 'Average',
         WeaknessBand.weak => 'Weak',
         WeaknessBand.critical => 'Critical',
         WeaknessBand.insufficient => 'Not enough data',
@@ -518,11 +518,8 @@ WeaknessAnalysisResult analyzeWeakness(WeaknessAnalysisInput input) {
       correct: correct,
       attempted: attempted,
     );
-    final orderedForBand = [...samples]..sort((a, b) => a.at.compareTo(b.at));
-    final latestForBand =
-        orderedForBand.isEmpty ? accuracy : orderedForBand.last.accuracyPercent;
     final band =
-        attempted <= 0 ? WeaknessBand.insufficient : t.bandFor(latestForBand);
+        attempted <= 0 ? WeaknessBand.insufficient : t.bandFor(accuracy);
 
     final recent = samples.where((s) => !s.at.isBefore(recentStart)).toList();
     final previous = samples
@@ -639,7 +636,7 @@ WeaknessAnalysisResult analyzeWeakness(WeaknessAnalysisInput input) {
     );
   }
 
-  topics.sort((a, b) => b.priority.compareTo(a.priority));
+  topics.sort((a, b) => a.accuracyPercent.compareTo(b.accuracyPercent));
 
   final subjects = <SubjectWeaknessReport>[];
   for (final key in byGroup.keys) {

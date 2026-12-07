@@ -340,7 +340,8 @@ class _StructuredPyqAttemptSheetState
   Future<void> _persist() async {
     if (_saved || item.isCancelled) return;
     _saved = true;
-    await TestResultRepository.instance.savePracticeAttempt(
+    try {
+      await TestResultRepository.instance.savePracticeAttempt(
       title: item.title.isNotEmpty ? item.title : 'PYQ',
       kind: 'pyq',
       subjectId: item.subjectId,
@@ -357,7 +358,15 @@ class _StructuredPyqAttemptSheetState
           chapterId: item.chapterId,
         ),
       ],
-    );
+      );
+    } catch (error) {
+      _saved = false;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save PYQ score: $error')),
+        );
+      }
+    }
   }
 
   @override

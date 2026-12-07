@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/screens/ai_teacher_classroom/ai_teacher_classroom_screen.dart';
 import 'package:mpsc_combine_ai/screens/mcq_practice_screen.dart';
+import 'package:mpsc_combine_ai/screens/crash_course/group_c_crash_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/mock_tests_screen.dart';
+import 'package:mpsc_combine_ai/models/exam_item.dart';
+import 'package:mpsc_combine_ai/screens/notes_detail_screen.dart';
 import 'package:mpsc_combine_ai/screens/pyq_screen.dart';
-import 'package:mpsc_combine_ai/screens/revision/revision_hub_screen.dart';
 import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/study_planner_screen.dart';
 import 'package:mpsc_combine_ai/screens/syllabus/syllabus_subject_screen.dart';
 import 'package:mpsc_combine_ai/services/ai_weakness_tracker.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
+import 'package:mpsc_combine_ai/services/notes_repository.dart';
+import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/utils/feature_flags.dart';
@@ -96,19 +100,13 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
                       OutlinedButton.icon(
                         onPressed: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
-                            builder: (_) => const MockTestsScreen(),
+                            builder: (_) => const MockTestsScreen(
+                              examId: kGroupCPrelimsExamId,
+                            ),
                           ),
                         ),
                         icon: const Icon(Icons.quiz_outlined),
-                        label: const Text('Take a test'),
-                      ),
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: _openRevisionCourse,
-                        icon: const Icon(Icons.flag_rounded),
-                        label: const Text(
-                          'Open 40-Day Group C Revision Course',
-                        ),
+                        label: const Text('Start your first Group C test'),
                       ),
                     ],
                   );
@@ -162,7 +160,11 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
                       )
                     else
                       for (final topic in analysis.topics)
-                        _TopicTile(topic: topic),
+                        _TopicTile(
+                          topic: topic,
+                          onAction: (action) =>
+                              _openAction(context, action, topic),
+                        ),
                     const SizedBox(height: 12),
                     const _SectionTitle('Syllabus mix'),
                     _SyllabusMix(analysis: analysis),
@@ -193,14 +195,59 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
     WeaknessAction action,
     TopicWeaknessReport topic,
   ) async {
+    final courseNote = groupCCrashCourseSubjects.any((s) => s.id == topic.subjectId);
+    if (courseNote &&
+        topic.chapterId.isNotEmpty &&
+        (action.kind == WeaknessActionKind.revise ||
+            action.kind == WeaknessActionKind.mcq)) {
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => GroupCCrashCourseNoteScreen(
+          subjectId: topic.subjectId,
+          noteId: topic.chapterId,
+        ),
+      ));
+      return;
+    }
     switch (action.kind) {
       case WeaknessActionKind.revise:
-        await Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const RevisionHubScreen()),
-        );
+        if (topic.chapterId.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No chapter linked to this result.')),
+          );
+          return;
+        }
+        try {
+          final chapter = await notesRepository.getChapter(topic.chapterId);
+          if (!context.mounted) return;
+          if (chapter == null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Chapter notes are not available.')),
+            );
+            return;
+          }
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => NotesDetailScreen(
+                subjectTitle: topic.subjectTitle,
+                chapter: chapter,
+                topicNumber: chapter.order,
+              ),
+            ),
+          );
+        } catch (error) {
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not load chapter notes: $error')),
+          );
+        }
       case WeaknessActionKind.mcq:
         await Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const McqPracticeScreen()),
+          MaterialPageRoute<void>(
+            builder: (_) => McqPracticeScreen(
+              subjectId: topic.subjectId,
+              chapterId: topic.chapterId,
+            ),
+          ),
         );
       case WeaknessActionKind.pyq:
         await Navigator.of(
@@ -303,9 +350,8 @@ class _OverviewCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               'Strong ≥ ${snapshot.thresholds.strongMin.round()}% · '
-              'Improving ${snapshot.thresholds.improvingMin.round()}–${(snapshot.thresholds.strongMin - 1).round()}% · '
-              'Weak ${snapshot.thresholds.weakMin.round()}–${(snapshot.thresholds.improvingMin - 1).round()}% · '
-              'Critical < ${snapshot.thresholds.weakMin.round()}%',
+              'Average ${snapshot.thresholds.improvingMin.round()}–${(snapshot.thresholds.strongMin - 1).round()}% · '
+              'Weak < ${snapshot.thresholds.improvingMin.round()}%',
               style: const TextStyle(
                 fontSize: 12,
                 color: AppColors.textSecondary,
@@ -436,9 +482,8 @@ class _SubjectGroups extends StatelessWidget {
 
     return Column(
       children: [
-        group('Critical subjects', WeaknessBand.critical),
         group('Weak subjects', WeaknessBand.weak),
-        group('Improving subjects', WeaknessBand.improving),
+        group('Average subjects', WeaknessBand.improving),
         group('Strong subjects', WeaknessBand.strong),
       ],
     );
@@ -446,14 +491,16 @@ class _SubjectGroups extends StatelessWidget {
 }
 
 class _TopicTile extends StatelessWidget {
-  const _TopicTile({required this.topic});
+  const _TopicTile({required this.topic, required this.onAction});
 
   final TopicWeaknessReport topic;
+  final void Function(WeaknessAction action) onAction;
 
   @override
   Widget build(BuildContext context) {
     return Card(
-      child: ListTile(
+      child: Column(children: [
+      ListTile(
         title: Text(
           topic.label,
           style: const TextStyle(fontWeight: FontWeight.w700),
@@ -472,6 +519,18 @@ class _TopicTile extends StatelessWidget {
         ),
         trailing: _BandChip(band: topic.band),
       ),
+      if (topic.band != WeaknessBand.strong)
+        Wrap(children: [
+          TextButton(
+            onPressed: () => onAction(const WeaknessAction(kind: WeaknessActionKind.revise, label: 'Revise Notes')),
+            child: const Text('Revise Notes'),
+          ),
+          TextButton(
+            onPressed: () => onAction(const WeaknessAction(kind: WeaknessActionKind.mcq, label: 'Practice MCQs')),
+            child: const Text('Practice MCQs'),
+          ),
+        ]),
+      ]),
     );
   }
 }
@@ -569,8 +628,8 @@ class _BandChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = switch (band) {
       WeaknessBand.critical => Colors.red.shade700,
-      WeaknessBand.weak => AppColors.orange,
-      WeaknessBand.improving => AppColors.gold,
+      WeaknessBand.weak => Colors.red.shade700,
+      WeaknessBand.improving => AppColors.orange,
       WeaknessBand.strong => Colors.green.shade700,
       WeaknessBand.insufficient => AppColors.textSecondary,
     };

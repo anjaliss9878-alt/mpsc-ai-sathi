@@ -27,14 +27,29 @@ List<_McqSet> _groupBySet(List<McqItem> items) {
 }
 
 class McqPracticeScreen extends StatelessWidget {
-  const McqPracticeScreen({super.key});
+  const McqPracticeScreen({
+    super.key,
+    this.subjectId = '',
+    this.chapterId = '',
+    this.examId = '',
+  });
+
+  final String subjectId;
+  final String chapterId;
+  final String examId;
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<McqItem>>(
       stream: mcqRepository.watchPublished(),
       builder: (context, snapshot) {
-        final items = snapshot.data ?? const <McqItem>[];
+        final items = (snapshot.data ?? const <McqItem>[]).where((q) {
+          if (examId.isNotEmpty && q.examId != examId) return false;
+          if (chapterId.isNotEmpty) {
+            return q.chapterId == chapterId || q.topicId == chapterId;
+          }
+          return subjectId.isEmpty || q.subjectId == subjectId;
+        }).toList();
         final sets = _groupBySet(items);
 
         return FeatureScreenScaffold(

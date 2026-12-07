@@ -5,7 +5,7 @@ import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_prelims.dart'
     show groupCCourseChapterTitles;
 import 'package:mpsc_combine_ai/models/pyq_item.dart';
-import 'package:mpsc_combine_ai/models/test_item.dart';
+import 'package:mpsc_combine_ai/models/test_result.dart';
 import 'package:mpsc_combine_ai/screens/ai_teacher_hub_screen.dart';
 import 'package:mpsc_combine_ai/screens/cbt_test_screen.dart';
 import 'package:mpsc_combine_ai/screens/pyq_screen.dart';
@@ -14,6 +14,7 @@ import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/link_launcher.dart';
 import 'package:mpsc_combine_ai/services/pyq_repository.dart';
+import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 import 'package:mpsc_combine_ai/utils/mcq_option_shuffle.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
@@ -118,6 +119,54 @@ class GroupCCrashCourseNotesScreen extends StatelessWidget {
     pyqRepository: PyqRepository(firestore: repository.firestore),
     initialTab: 1,
   );
+}
+
+/// Opens a specific uploaded course note while enforcing course access.
+class GroupCCrashCourseNoteScreen extends StatelessWidget {
+  const GroupCCrashCourseNoteScreen({
+    super.key,
+    required this.subjectId,
+    required this.noteId,
+  });
+
+  final String subjectId;
+  final String noteId;
+
+  @override
+  Widget build(BuildContext context) {
+    final uid = authService.currentUser?.uid;
+    if (uid == null) {
+      return const Scaffold(body: ErrorState(message: 'Sign in to open this note.'));
+    }
+    return StreamBuilder<List<GroupCCrashCourseNote>>(
+      stream: CrashCourseRepository().notes(subjectId),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Scaffold(body: ErrorState(message: 'Could not load note: ${snapshot.error}'));
+        }
+        if (!snapshot.hasData) return const Scaffold(body: LoadingState());
+        final matches = snapshot.data!.where((note) => note.id == noteId);
+        if (matches.isEmpty) {
+          return const Scaffold(body: EmptyState(message: 'This course note is no longer available.'));
+        }
+        final note = matches.first;
+        if (note.isFreePreview) return _GroupCNoteDetailScreen(note: note, uid: uid);
+        return FutureBuilder<bool>(
+          future: groupCContentAccess.canAccessPaidContent(uid),
+          builder: (context, access) {
+            if (access.hasError) {
+              return Scaffold(body: ErrorState(message: 'Could not verify access: ${access.error}'));
+            }
+            if (!access.hasData) return const Scaffold(body: LoadingState());
+            if (!access.data!) {
+              return const Scaffold(body: ErrorState(message: 'Enroll in the Group C course to open this note.'));
+            }
+            return _GroupCNoteDetailScreen(note: note, uid: uid);
+          },
+        );
+      },
+    );
+  }
 }
 
 class _GroupCCrashCourseScreenState extends State<GroupCCrashCourseScreen> {
@@ -265,7 +314,11 @@ class _GroupCSubjectContentScreenState
     }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => _GroupCNoteDetailScreen(note: note),
+        builder: (_) => _GroupCNoteDetailScreen(
+          note: note,
+          uid: widget.uid,
+          progress: StudentProgressRepository(firestore: widget.repository.firestore),
+        ),
       ),
     );
   }
@@ -759,9 +812,11 @@ class _CourseListPageState extends State<_CourseListPage> {
 }
 
 class _GroupCNoteDetailScreen extends StatelessWidget {
-  const _GroupCNoteDetailScreen({required this.note});
+  const _GroupCNoteDetailScreen({required this.note, this.uid, this.progress});
 
   final GroupCCrashCourseNote note;
+  final String? uid;
+  final StudentProgressRepository? progress;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -781,7 +836,7 @@ class _GroupCNoteDetailScreen extends StatelessWidget {
         ],
         if (note.practiceQuestions.isNotEmpty) ...[
           const Divider(height: 32),
-          _ChapterQuickPractice(questions: note.practiceQuestions),
+          _ChapterQuickPractice(note: note, uid: uid, progress: progress),
         ],
       ],
     ),
@@ -893,9 +948,11 @@ class _NoteImageError extends StatelessWidget {
 /// "Chapter Quick Practice": answers and explanations stay hidden until the
 /// student submits.
 class _ChapterQuickPractice extends StatefulWidget {
-  const _ChapterQuickPractice({required this.questions});
+  const _ChapterQuickPractice({required this.note, this.uid, this.progress});
 
-  final List<TestQuestion> questions;
+  final GroupCCrashCourseNote note;
+  final String? uid;
+  final StudentProgressRepository? progress;
 
   @override
   State<_ChapterQuickPractice> createState() => _ChapterQuickPracticeState();
@@ -904,10 +961,83 @@ class _ChapterQuickPractice extends StatefulWidget {
 class _ChapterQuickPracticeState extends State<_ChapterQuickPractice> {
   final Map<int, int> _selected = {};
   bool _submitted = false;
+  bool _saving = false;
+
+  Future<void> _submit() async {
+    if (_submitted) {
+      setState(() {
+        _selected.clear();
+        _submitted = false;
+      });
+      return;
+    }
+    if (_selected.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Answer at least one question first.')),
+      );
+      return;
+    }
+    final uid = widget.uid ?? authService.currentUser?.uid;
+    if (uid == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sign in to save your practice score.')),
+      );
+      return;
+    }
+    final questions = widget.note.practiceQuestions;
+    final subject = groupCCrashCourseSubjects.where(
+      (item) => item.id == widget.note.subjectId,
+    ).firstOrNull;
+    final results = [
+      for (var i = 0; i < questions.length; i++)
+        QuestionResult(
+          question: questions[i].question,
+          options: questions[i].options,
+          correctIndex: questions[i].correctIndex,
+          selectedIndex: _selected[i],
+          explanation: questions[i].explanation,
+          subjectId: widget.note.subjectId,
+          subjectTitle: subject?.title ?? '',
+          chapterId: widget.note.id,
+        ),
+    ];
+    final correct = results.where((q) => q.isCorrect).length;
+    setState(() => _saving = true);
+    try {
+      await (widget.progress ?? studentProgressRepository).saveTestAttempt(
+        uid,
+        TestResult(
+          testTitle: widget.note.title,
+          dateTime: DateTime.now(),
+          totalQuestions: questions.length,
+          attempted: _selected.length,
+          correct: correct,
+          wrong: _selected.length - correct,
+          score: correct.toDouble(),
+          maxScore: questions.length.toDouble(),
+          percentage: correct / questions.length * 100,
+          timeTakenSeconds: 0,
+          questionResults: results,
+        ),
+        kind: 'mcq',
+        subjectId: widget.note.subjectId,
+        chapterId: widget.note.id,
+      );
+      if (mounted) setState(() => _submitted = true);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save practice score: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final questions = widget.questions;
+    final questions = widget.note.practiceQuestions;
     final score = [
       for (var i = 0; i < questions.length; i++)
         if (_selected[i] == questions[i].correctIndex) i,
@@ -968,10 +1098,7 @@ class _ChapterQuickPracticeState extends State<_ChapterQuickPractice> {
         ],
         const SizedBox(height: 16),
         FilledButton(
-          onPressed: () => setState(() {
-            if (_submitted) _selected.clear();
-            _submitted = !_submitted;
-          }),
+          onPressed: _saving ? null : _submit,
           child: Text(_submitted ? 'Try again' : 'Submit & show answers'),
         ),
       ],

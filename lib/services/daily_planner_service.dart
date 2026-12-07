@@ -8,6 +8,7 @@ import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
 import 'package:mpsc_combine_ai/services/group_c_revision_course_repository.dart';
+import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 
 export 'package:mpsc_combine_ai/services/adaptive_study_plan.dart'
     show PlannerPrefs, AdaptiveStudyPlanBuilder, adaptiveStudyPlanBuilder;
@@ -55,10 +56,7 @@ class DailyPlannerService {
     final clock = now ?? DateTime.now();
     final dateKey = DailyStudyPlan.dateKeyFor(clock);
     var syllabus = await _syllabus.load(uid);
-    StudentProfile? profile;
-    try {
-      profile = await _profiles.getProfile(uid);
-    } catch (_) {}
+    final StudentProfile? profile = await _profiles.getProfile(uid);
     final assigned = List<String>.from(prefs.assignedSubjectIds);
     if (assigned.isEmpty) {
       assigned.addAll(profile?.assignedSubjectIds ?? const []);
@@ -108,27 +106,81 @@ class DailyPlannerService {
     );
     if (isGroupCPrelimsTargetExam(prefs.targetExam)) {
       final enrollment = await _groupCRevisionCourse.getEnrollment(uid);
-      if (enrollment != null) {
-        final courseDay = enrollment.dayNumber(clock);
-        if (courseDay >= 1 && courseDay <= 40) {
-          plan = _appendCourseTasks(
-            plan,
-            groupCRevisionTasksForDay(
-              day: courseDay,
-              dateKey: dateKey,
-              weakness: weakness,
-            ),
+      final courseDay = enrollment?.dayNumber(clock) ?? 0;
+      final tasks = <DailyPlanTask>[];
+      if (courseDay >= 1 && courseDay <= 40) {
+        final day = groupCRevisionCourseDays[courseDay - 1];
+        final subject = day.subject;
+        if (subject != null) {
+          final courseSubject = groupCCrashCourseSubjectForCurriculumId(
+            subject.curriculumSubject.id,
           );
+          final notes = await CrashCourseRepository(
+            firestore: _groupCRevisionCourse.firestore,
+          ).notes(courseSubject.id).first;
+          final days = subject.endDay - subject.startDay + 1;
+          final offset = courseDay - subject.startDay;
+          for (var i = 0; i < notes.length; i++) {
+            if (i % days != offset) continue;
+            final note = notes[i];
+            tasks.add(DailyPlanTask(
+              id: '${dateKey}_${kGroupCRevisionCourseId}_${courseSubject.id}_${note.id}',
+              type: DailyPlanTaskType.revision,
+              subject: courseSubject.title,
+              subjectId: courseSubject.id,
+              chapterId: note.id,
+              topic: note.title,
+              durationMinutes: 25,
+              revisionMinutes: 25,
+              reason: 'Group C course note',
+            ));
+          }
+        }
+        if (day.activity != GroupCRevisionActivity.subjectRevision &&
+            day.activity != GroupCRevisionActivity.weaknessDrill) {
+          tasks.addAll(groupCRevisionTasksForDay(
+            day: courseDay,
+            dateKey: dateKey,
+            weakness: weakness,
+          ));
         }
       }
+      for (final weak in weakness.weakTopics.take(2)) {
+        tasks.add(DailyPlanTask(
+          id: '${dateKey}_weak_${weak.subjectId}_${weak.chapterId}',
+          type: DailyPlanTaskType.revision,
+          subject: weak.subjectTitle,
+          subjectId: weak.subjectId,
+          chapterId: weak.chapterId,
+          topic: weak.label,
+          durationMinutes: 20,
+          revisionMinutes: 20,
+          reason: 'Weak topic',
+        ));
+      }
+      tasks.add(DailyPlanTask(
+        id: '${dateKey}_daily_mcq',
+        type: DailyPlanTaskType.practiceMcq,
+        subject: 'MPSC Group C',
+        topic: 'Daily MCQ practice',
+        durationMinutes: 20,
+        practiceMinutes: 20,
+      ));
+      plan = plan.copyWith(
+        tasks: tasks,
+        adaptationNotes: [
+          if (courseDay >= 1 && courseDay <= 40)
+            '40-day Group C revision course: day $courseDay.',
+          if (enrollment == null)
+            'Start the 40-day Group C course to add its scheduled chapters.',
+        ],
+      );
     }
     if (preserveCompleted) {
-      try {
-        final existing = await _progress.getDailyPlan(uid, dateKey: dateKey);
-        if (existing != null && existing.completedTasks.isNotEmpty) {
-          plan = mergeKeepingCompleted(existing, plan);
-        }
-      } catch (_) {}
+      final existing = await _progress.getDailyPlan(uid, dateKey: dateKey);
+      if (existing != null && existing.completedTasks.isNotEmpty) {
+        plan = mergeKeepingCompleted(existing, plan);
+      }
     }
     if (save && plan.tasks.isNotEmpty) {
       await _progress.saveDailyPlan(uid, plan);
@@ -167,54 +219,11 @@ class DailyPlannerService {
     if (prefs.assignedSubjectIds.isNotEmpty) {
       syllabus = syllabus.forSubjectIds(prefs.assignedSubjectIds);
     }
-    if (!syllabus.hasSyllabus && isGroupCPrelimsTargetExam(prefs.targetExam)) {
-      syllabus = groupCPrelimsFallbackSyllabus();
-    }
     if (!syllabus.hasSyllabus && isGroupBCombinedTargetExam(prefs.targetExam)) {
       syllabus = groupBFallbackSyllabus();
     }
 
     return syllabus;
-  }
-
-  DailyStudyPlan _appendCourseTasks(
-    DailyStudyPlan plan,
-    List<DailyPlanTask> courseTasks,
-  ) {
-    var remaining =
-        (plan.dailyHours * 60).round() -
-        plan.tasks.fold<int>(0, (total, task) => total + task.durationMinutes);
-    if (remaining <= 0) return plan;
-
-    final tasks = <DailyPlanTask>[...plan.tasks];
-    for (final task in courseTasks) {
-      if (remaining <= 0) break;
-      final duration = task.durationMinutes.clamp(1, remaining);
-      tasks.add(
-        DailyPlanTask(
-          id: task.id,
-          type: task.type,
-          subject: task.subject,
-          topic: task.topic,
-          durationMinutes: duration,
-          subjectId: task.subjectId,
-          chapterId: task.chapterId,
-          studyMinutes: task.studyMinutes > 0 ? duration : 0,
-          revisionMinutes: task.revisionMinutes > 0 ? duration : 0,
-          practiceMinutes: task.practiceMinutes > 0 ? duration : 0,
-          reason: task.reason,
-          priority: task.priority,
-        ),
-      );
-      remaining -= duration;
-    }
-    return plan.copyWith(
-      tasks: tasks,
-      adaptationNotes: [
-        ...plan.adaptationNotes,
-        '40-day Group C revision course tasks added to today’s plan.',
-      ],
-    );
   }
 
   DailyStudyPlan buildPlan({

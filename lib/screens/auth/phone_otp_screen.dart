@@ -4,10 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 
+enum PhoneOtpPurpose { signup, resetPassword }
+
 class PhoneOtpScreen extends StatefulWidget {
-  const PhoneOtpScreen({super.key, this.auth});
+  const PhoneOtpScreen({
+    super.key,
+    this.auth,
+    this.purpose = PhoneOtpPurpose.signup,
+  });
 
   final AuthService? auth;
+  final PhoneOtpPurpose purpose;
 
   @override
   State<PhoneOtpScreen> createState() => _PhoneOtpScreenState();
@@ -16,6 +23,8 @@ class PhoneOtpScreen extends StatefulWidget {
 class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
   final _phoneController = TextEditingController();
   final _otpController = TextEditingController();
+  final _nameController = TextEditingController();
+  final _passwordController = TextEditingController();
   Timer? _resendTimer;
   PhoneVerificationSession? _session;
   String? _errorMessage;
@@ -24,6 +33,8 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
   bool _isSending = false;
   bool _isVerifying = false;
   bool _codeSent = false;
+  bool _verified = false;
+  bool _cannotComplete = false;
   int _verificationAttempt = 0;
 
   @override
@@ -31,6 +42,9 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
     _resendTimer?.cancel();
     _phoneController.dispose();
     _otpController.dispose();
+    _nameController.dispose();
+    _passwordController.dispose();
+    if (!_verified) (widget.auth ?? authService).phoneFlowActive.value = false;
     super.dispose();
   }
 
@@ -65,9 +79,11 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
 
     final phoneNumber = '+91$digits';
     final attempt = ++_verificationAttempt;
+    (widget.auth ?? authService).phoneFlowActive.value = true;
     setState(() {
       _isSending = true;
       _errorMessage = null;
+      _phoneNumber = phoneNumber;
     });
     try {
       final session = await (widget.auth ?? authService).sendPhoneOtp(
@@ -108,18 +124,63 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
     PhoneVerificationSession session, {
     required String smsCode,
   }) async {
-    if (_isVerifying) return;
+    if (_isVerifying || _verified) return;
     setState(() {
       _isVerifying = true;
       _errorMessage = null;
     });
     try {
-      await (widget.auth ?? authService).signInWithPhoneOtp(
+      final service = widget.auth ?? authService;
+      final result = await service.verifyPhoneOtp(
         session: session,
         smsCode: smsCode,
       );
       if (!mounted) return;
-      Navigator.of(context).popUntil((route) => route.isFirst);
+      setState(() => _verified = true);
+      if (widget.purpose == PhoneOtpPurpose.resetPassword &&
+          result.isNewUser == true) {
+        setState(() => _cannotComplete = true);
+        await result.user.delete();
+        await service.signOut();
+        service.phoneFlowActive.value = false;
+        if (!mounted) return;
+        setState(() {
+          _verified = false;
+          _cannotComplete = false;
+          _codeSent = false;
+          _errorMessage =
+              'या नंबरवर खाते सापडले नाही. कृपया नोंदणी करा.\n'
+              '(No account found for this number. Please sign up.)';
+        });
+        return;
+      }
+      if (result.isNewUser == null) {
+        setState(() => _cannotComplete = true);
+        await service.signOut();
+        service.phoneFlowActive.value = false;
+        if (!mounted) return;
+        setState(() {
+          _verified = false;
+          _cannotComplete = false;
+          _codeSent = false;
+          _errorMessage = 'Could not verify whether this account exists. Please retry.';
+        });
+        return;
+      }
+      if (widget.purpose == PhoneOtpPurpose.signup &&
+          (result.isNewUser == false ||
+              result.user.providerData.any((p) => p.providerId == 'password'))) {
+        await service.signOut();
+        service.phoneFlowActive.value = false;
+        if (!mounted) return;
+        setState(() {
+          _verified = false;
+          _codeSent = false;
+          _errorMessage =
+              'हे खाते आधीच नोंदणीकृत आहे.\n'
+              '(Account already registered. Log in or use Forgot Password.)';
+        });
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -128,6 +189,61 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
             : 'लॉगिन पूर्ण करता आले नाही. कृपया पुन्हा प्रयत्न करा.\n'
                   '(Could not complete sign-in. Please retry.)';
       });
+    } finally {
+      if (mounted) setState(() => _isVerifying = false);
+    }
+  }
+
+  Future<void> _finish() async {
+    if (_isVerifying) return;
+    final service = widget.auth ?? authService;
+    setState(() {
+      _isVerifying = true;
+      _errorMessage = null;
+    });
+    try {
+      final mobile = _phoneNumber.substring(3);
+      if (widget.purpose == PhoneOtpPurpose.signup) {
+        await service.completePhoneSignup(
+          mobile: mobile,
+          name: _nameController.text,
+          password: _passwordController.text,
+        );
+      } else {
+        await service.resetPhonePassword(
+          mobile: mobile,
+          password: _passwordController.text,
+        );
+      }
+      service.phoneFlowActive.value = false;
+      if (!mounted) return;
+      _verified = false;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = error is AuthException
+              ? error.message
+              : 'माहिती जतन करता आली नाही. पुन्हा प्रयत्न करा.\n'
+                    '(Could not save your account. Please retry.)';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _isVerifying = false);
+    }
+  }
+
+  Future<void> _cancelVerified() async {
+    setState(() => _isVerifying = true);
+    try {
+      final service = widget.auth ?? authService;
+      await service.signOut();
+      service.phoneFlowActive.value = false;
+      if (!mounted) return;
+      _verified = false;
+      Navigator.of(context).pop();
+    } catch (error) {
+      if (mounted) setState(() => _errorMessage = 'Could not sign out: $error');
     } finally {
       if (mounted) setState(() => _isVerifying = false);
     }
@@ -169,8 +285,11 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
   @override
   Widget build(BuildContext context) {
     final busy = _isSending || _isVerifying;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Phone login · OTP')),
+    return PopScope(
+      canPop: !_verified && !busy,
+      child: Scaffold(
+      appBar: AppBar(title: Text(widget.purpose == PhoneOtpPurpose.signup
+          ? 'Sign up · OTP' : 'Forgot password · OTP')),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -190,9 +309,13 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        _codeSent
+                        _verified
+                            ? (widget.purpose == PhoneOtpPurpose.signup
+                                ? 'Complete sign up'
+                                : 'Set a new password')
+                            : _codeSent
                             ? 'Enter verification code'
-                            : 'Continue with Phone (OTP)',
+                            : 'Verify your mobile number',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.w800,
@@ -200,12 +323,14 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        _codeSent
+                        _verified
+                            ? 'Verified: $_phoneNumber'
+                            : _codeSent
                             ? 'We sent a 6-digit code to $_phoneNumber.'
                             : 'India (+91) mobile number वापरून सुरक्षित लॉगिन करा.',
                         textAlign: TextAlign.center,
                       ),
-                      if (!_codeSent) ...[
+                      if (!_codeSent && !_verified) ...[
                         const SizedBox(height: 8),
                         const Text(
                           'Google verifies your phone number. SMS charges may apply.',
@@ -221,7 +346,34 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
                         ),
                       ],
                       const SizedBox(height: 20),
-                      if (!_codeSent) ...[
+                      if (_verified) ...[
+                        if (!_cannotComplete && widget.purpose == PhoneOtpPurpose.signup) ...[
+                          if (!_cannotComplete) TextField(
+                            controller: _nameController,
+                            enabled: !busy,
+                            decoration: const InputDecoration(labelText: 'Name / नाव'),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        TextField(
+                          controller: _passwordController,
+                          enabled: !busy,
+                          obscureText: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Password (minimum 6 characters)',
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        if (!_cannotComplete) FilledButton(
+                          onPressed: busy ? null : _finish,
+                          child: Text(widget.purpose == PhoneOtpPurpose.signup
+                              ? 'Create account' : 'Reset password'),
+                        ),
+                        TextButton(
+                          onPressed: busy ? null : _cancelVerified,
+                          child: const Text('Cancel and sign out'),
+                        ),
+                      ] else if (!_codeSent) ...[
                         TextField(
                           controller: _phoneController,
                           enabled: !busy,
@@ -303,6 +455,7 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

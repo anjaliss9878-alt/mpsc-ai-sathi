@@ -11,7 +11,7 @@ import 'package:mpsc_combine_ai/screens/crash_course/group_c_crash_course_screen
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/utils/mcq_option_shuffle.dart';
 
-Future<void> _openNote(
+Future<FakeFirebaseFirestore> _openNote(
   WidgetTester tester,
   String url, {
   String? markdown,
@@ -49,6 +49,7 @@ Future<void> _openNote(
   await tester.pumpAndSettle();
   await tester.tap(find.text(kGroupCPolityChapters.first));
   await tester.pumpAndSettle();
+  return firestore;
 }
 
 void main() {
@@ -110,7 +111,7 @@ void main() {
         seed: 'student-view-v1:$text',
       ).indexOf(0) > 0,
     );
-    await _openNote(
+    final firestore = await _openNote(
       tester,
       '',
       markdown: 'अभ्यास',
@@ -139,6 +140,10 @@ void main() {
     await tester.tap(find.text('Submit & show answers'));
     await tester.pumpAndSettle();
     expect(find.text('Score: 1 / 1'), findsOneWidget);
+    final attempts = await firestore.collection('students').doc('student').collection('testAttempts').get();
+    expect(attempts.docs, hasLength(1));
+    expect(attempts.docs.single.data()['correct'], 1);
+    expect(attempts.docs.single.data()['chapterId'], isNotEmpty);
   });
 
   testWidgets('note images show an error fallback and open a zoom dialog', (

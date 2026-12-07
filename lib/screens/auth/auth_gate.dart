@@ -57,7 +57,7 @@ class AuthGate extends StatelessWidget {
         if (user == null) {
           return const LoginScreen();
         }
-        return _RoleBasedRoute(
+        Widget route() => _RoleBasedRoute(
           key: ValueKey(user.uid),
           uid: user.uid,
           phoneNumber: user.phoneNumber,
@@ -67,6 +67,12 @@ class AuthGate extends StatelessWidget {
           profiles: profiles,
           studentChild: loggedInChild,
           adminChild: adminChild ?? const AdminDashboardScreen(),
+        );
+        if (authStateChanges != null) return route();
+        return ValueListenableBuilder<bool>(
+          valueListenable: authService.phoneFlowActive,
+          builder: (context, active, _) =>
+              active ? const _AuthLoadingScaffold() : route(),
         );
       },
     );

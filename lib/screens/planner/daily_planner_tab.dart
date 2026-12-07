@@ -6,16 +6,16 @@ import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/student_profile.dart';
 import 'package:mpsc_combine_ai/widgets/target_exam_select_field.dart';
 import 'package:mpsc_combine_ai/screens/mcq_practice_screen.dart';
+import 'package:mpsc_combine_ai/screens/crash_course/group_c_crash_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/mock_tests_screen.dart';
 import 'package:mpsc_combine_ai/screens/notes_detail_screen.dart';
 import 'package:mpsc_combine_ai/screens/onboarding/diagnostic_flow_screen.dart';
 import 'package:mpsc_combine_ai/screens/pyq_screen.dart';
-import 'package:mpsc_combine_ai/screens/revision/revision_hub_screen.dart';
 import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/subject_notes_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/daily_planner_service.dart';
-import 'package:mpsc_combine_ai/services/group_c_revision_course_repository.dart';
+import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
@@ -55,14 +55,26 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
     if (uid == null) return;
     try {
       final profile = await profileRepository.getProfile(uid);
-      if (!mounted || profile == null) return;
+      if (!mounted) return;
+      if (profile == null) {
+        setState(() {
+          _prefsReady = true;
+          _actionError = 'Complete your student profile to create a plan.';
+        });
+        return;
+      }
       setState(() {
         _applyProfile(profile);
         _prefsReady = true;
       });
       await _autoGenerateIfNeeded();
-    } catch (_) {
-      if (mounted) setState(() => _prefsReady = true);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _prefsReady = true;
+          _actionError = 'Could not load planner preferences: $error';
+        });
+      }
     }
   }
 
@@ -111,29 +123,23 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
     if (uid == null || _autoTried) return;
     _autoTried = true;
     try {
+      if (isGroupCPrelimsTargetExam(_targetExam ?? '')) {
+        await _generate(force: true);
+        return;
+      }
       final existing = await studentProgressRepository.getDailyPlan(uid);
       if (existing == null || existing.tasks.isEmpty) {
         await _generate(force: true);
         return;
-      }
-      if (isGroupCPrelimsTargetExam(_targetExam ?? '')) {
-        final enrollment = await GroupCRevisionCourseRepository().getEnrollment(
-          uid,
-        );
-        final courseDay = enrollment?.dayNumber() ?? 0;
-        if (courseDay >= 1 &&
-            courseDay <= 40 &&
-            !existing.tasks.any(isGroupCRevisionCourseTask)) {
-          await _generate(force: true);
-          return;
-        }
       }
       final attempts = await studentProgressRepository.getTestAttempts(uid);
       if (attempts.isEmpty || existing.generatedAt == null) return;
       if (attempts.first.dateTime.isAfter(existing.generatedAt!)) {
         await _generate(force: true);
       }
-    } catch (_) {}
+    } catch (error) {
+      if (mounted) setState(() => _actionError = 'Could not update today’s plan: $error');
+    }
   }
 
   Future<void> _generate({bool force = false}) async {
@@ -158,7 +164,7 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
             builder: (ctx) => AlertDialog(
               title: const Text('A plan already exists for today'),
               content: const Text(
-                'Generating again will replace incomplete tasks. Completed tasks are not kept.',
+                'Generating again will replace incomplete tasks while keeping completed tasks.',
               ),
               actions: [
                 TextButton(
@@ -219,32 +225,31 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
         dateKey: dateKey,
       );
       if (updated != null && updated.openTasks.isEmpty) {
-        final tomorrow = DateTime.now().add(const Duration(days: 1));
-        final nextKey = DailyStudyPlan.dateKeyFor(tomorrow);
-        final existingNext = await studentProgressRepository.getDailyPlan(
-          uid,
-          dateKey: nextKey,
-        );
-        if (existingNext == null || existingNext.tasks.isEmpty) {
-          final next = await dailyPlannerService.generate(
-            uid: uid,
-            prefs: _prefs(),
-            now: tomorrow,
-          );
-          if (next.tasks.isNotEmpty) {
-            await studentProgressRepository.saveDailyPlan(uid, next);
-          }
-        }
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Today is complete. Tomorrow’s plan is ready.'),
+            content: Text('Today is complete.'),
           ),
         );
       }
     } catch (e) {
       if (!mounted) return;
       setState(() => _actionError = 'Could not mark the task complete: $e');
+    }
+  }
+
+  Future<void> _uncomplete(DailyPlanTask task, String dateKey) async {
+    final uid = _uid;
+    if (uid == null) return;
+    try {
+      await studentProgressRepository.setTaskStatus(
+        uid: uid,
+        dateKey: dateKey,
+        taskId: task.id,
+        status: DailyPlanTaskStatus.pending,
+      );
+    } catch (error) {
+      if (mounted) setState(() => _actionError = 'Could not update the task: $error');
     }
   }
 
@@ -309,9 +314,13 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
     Widget screen;
     switch (task.type) {
       case DailyPlanTaskType.revision:
-        screen = const RevisionHubScreen();
+        screen = await _notesScreenFor(task);
       case DailyPlanTaskType.practiceMcq:
-        screen = const McqPracticeScreen();
+        screen = McqPracticeScreen(
+          subjectId: task.subjectId,
+          chapterId: task.chapterId,
+          examId: isGroupCPrelimsTargetExam(_targetExam ?? '') ? kGroupCPrelimsExamId : '',
+        );
       case DailyPlanTaskType.pyq:
         screen = const PyqScreen();
       case DailyPlanTaskType.testQuiz:
@@ -336,17 +345,32 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
   }
 
   Future<Widget> _notesScreenFor(DailyPlanTask task) async {
-    if (task.chapterId.isEmpty) return const SubjectNotesScreen();
+    if (task.reason == 'Group C course note' ||
+        (task.reason == 'Weak topic' &&
+            groupCCrashCourseSubjects.any((subject) => subject.id == task.subjectId))) {
+      return GroupCCrashCourseNoteScreen(subjectId: task.subjectId, noteId: task.chapterId);
+    }
+    if (task.chapterId.isEmpty) {
+      return SubjectNotesScreen(
+        examId: isGroupCPrelimsTargetExam(_targetExam ?? '')
+            ? kGroupCPrelimsExamId
+            : '',
+      );
+    }
     try {
       final chapter = await notesRepository.getChapter(task.chapterId);
-      if (chapter == null) return const SubjectNotesScreen();
+      if (chapter == null) {
+        return const Scaffold(
+          body: ErrorState(message: 'The linked chapter notes are not available.'),
+        );
+      }
       return NotesDetailScreen(
         subjectTitle: task.subject,
         chapter: chapter,
         topicNumber: chapter.order,
       );
-    } catch (_) {
-      return const SubjectNotesScreen();
+    } catch (error) {
+      return Scaffold(body: ErrorState(message: 'Could not load chapter notes: $error'));
     }
   }
 
@@ -433,6 +457,17 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
                   topicsTotal: plan?.topicsTotal ?? 0,
                   daysRemaining: plan?.daysRemaining ?? 0,
                   trackStatus: plan?.trackStatusLabel ?? 'On track',
+                ),
+                StreamBuilder<List<DailyStudyPlan>>(
+                  stream: studentProgressRepository.watchDailyPlans(uid),
+                  builder: (context, streakSnapshot) {
+                    if (streakSnapshot.hasError) {
+                      return Text('Could not load study streak: ${streakSnapshot.error}');
+                    }
+                    if (!streakSnapshot.hasData) return const SizedBox.shrink();
+                    final streak = dailyPlannerStreak(streakSnapshot.data!);
+                    return Text('Study streak: $streak days');
+                  },
                 ),
                 const SizedBox(height: 12),
                 FilledButton.icon(
@@ -560,7 +595,7 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
                     )
                   else
                     for (final task in plan.completedTasks)
-                      _TaskCard(task: task, done: true),
+                      _TaskCard(task: task, done: true, onComplete: () => _uncomplete(task, plan.dateKey)),
                 ],
               ],
             );
@@ -891,9 +926,9 @@ class _TaskCard extends StatelessWidget {
           children: [
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                done ? Icons.check_circle_rounded : Icons.schedule_rounded,
-                color: done ? Colors.green : AppColors.navy,
+              leading: Checkbox(
+                value: done,
+                onChanged: onComplete == null ? null : (_) => onComplete!(),
               ),
               title: Text(
                 '${task.typeLabel} · ${task.topic}',

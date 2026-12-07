@@ -436,6 +436,48 @@ void main() {
     },
   );
 
+  test('planner includes uploaded chapters, weakest topics and daily MCQs', () async {
+    final firestore = FakeFirebaseFirestore();
+    final progress = StudentProgressRepository(firestore: firestore);
+    final course = GroupCRevisionCourseRepository(firestore: firestore);
+    final crash = CrashCourseRepository(firestore: firestore);
+    await course.startCourse('student-a', now: DateTime(2026, 12, 1));
+    for (var i = 0; i < 5; i++) {
+      await crash.saveNote(
+        subjectId: 'geography',
+        subjectTitle: 'Geography',
+        subjectOrder: 0,
+        title: 'Uploaded chapter $i',
+        markdown: 'Content',
+        pdfUrl: '',
+        pdfFileName: '',
+        isFreePreview: true,
+        order: i + 1,
+      );
+    }
+    final service = DailyPlannerService(
+      syllabus: _EmptySyllabus(),
+      weakness: _FixedWeakness(const WeaknessSnapshot(signals: [
+        WeakTopicSignal(label: 'Third', scorePercent: 55, source: 'mcq', subjectId: 's', chapterId: '3'),
+        WeakTopicSignal(label: 'First', scorePercent: 10, source: 'mcq', subjectId: 's', chapterId: '1'),
+        WeakTopicSignal(label: 'Second', scorePercent: 30, source: 'mcq', subjectId: 's', chapterId: '2'),
+      ])),
+      progress: progress,
+      profiles: ProfileRepository(firestore: firestore),
+      groupCRevisionCourse: course,
+    );
+    final plan = await service.generate(
+      uid: 'student-a',
+      prefs: const PlannerPrefs(targetExam: 'MPSC Combine Group C Prelims', examDate: '', dailyHours: 1),
+      now: DateTime(2026, 12, 1),
+    );
+    expect(plan.tasks.where((t) => t.reason == 'Group C course note').map((t) => t.topic),
+        ['Uploaded chapter 0', 'Uploaded chapter 4']);
+    expect(plan.tasks.where((t) => t.reason == 'Weak topic').map((t) => t.topic),
+        ['First', 'Second']);
+    expect(plan.tasks.where((t) => t.type == DailyPlanTaskType.practiceMcq), hasLength(1));
+  });
+
   test(
     'mock test queries can scope published tests to exam and subject',
     () async {

@@ -288,6 +288,14 @@ void main() {
       taskId: 't1',
       status: DailyPlanTaskStatus.completed,
     );
+    expect((await repo.getDailyPlan('student_a', dateKey: '2026-08-21'))!.progress, 1);
+    await repo.setTaskStatus(
+      uid: 'student_a',
+      dateKey: '2026-08-21',
+      taskId: 't1',
+      status: DailyPlanTaskStatus.pending,
+    );
+    expect((await repo.getDailyPlan('student_a', dateKey: '2026-08-21'))!.progress, 0);
     await repo.rescheduleTask(
       uid: 'student_a',
       fromDateKey: '2026-08-21',
@@ -300,6 +308,26 @@ void main() {
 
     final others = await db.collection('students').doc('student_b').get();
     expect(others.exists, isFalse);
+  });
+
+  test('planner streak uses consecutive dates and responds to unchecked tasks', () {
+    DailyStudyPlan plan(String date, bool done) => DailyStudyPlan(
+      dateKey: date,
+      uid: 'u1',
+      targetExam: '',
+      dailyHours: 1,
+      tasks: [
+        DailyPlanTask(
+          id: 'a', type: DailyPlanTaskType.revision, subject: '', topic: '',
+          durationMinutes: 10,
+          status: done ? DailyPlanTaskStatus.completed : DailyPlanTaskStatus.pending,
+        ),
+      ],
+    );
+    final plans = [plan('2026-08-21', true), plan('2026-08-20', true), plan('2026-08-18', true)];
+    expect(dailyPlannerStreak(plans, now: now), 2);
+    expect(dailyPlannerStreak([plan('2026-08-21', false), ...plans.skip(1)], now: now), 1);
+    expect(dailyPlannerStreak(plans, now: DateTime(2026, 8, 23)), 0);
   });
 
   test('generate uses injected syllabus/weakness trackers', () async {

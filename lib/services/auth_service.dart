@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:mpsc_combine_ai/services/profile_repository.dart';
 
 /// Thrown by [AuthService] with a message that is safe to show directly to
 /// the student (already translated into a friendly Marathi/English string).
@@ -31,6 +32,13 @@ class PhoneVerificationSession {
   bool get isAutomaticallyVerified => autoCredential != null;
 }
 
+class PhoneOtpResult {
+  const PhoneOtpResult({required this.user, required this.isNewUser});
+
+  final User user;
+  final bool? isNewUser;
+}
+
 const String _genericAuthError =
     'काहीतरी चुकले. कृपया पुन्हा प्रयत्न करा.\n'
     '(Something went wrong. Please try again.)';
@@ -47,6 +55,19 @@ class AuthService {
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
   final bool _isWeb;
+  String? _pendingSignupUid;
+  final ValueNotifier<bool> phoneFlowActive = ValueNotifier(false);
+
+  static String syntheticEmailForMobile(String mobile) {
+    final digits = mobile.trim();
+    if (!RegExp(r'^[0-9]{10}$').hasMatch(digits)) {
+      throw const AuthException(
+        'कृपया वैध 10 अंकी मोबाईल नंबर टाका.\n'
+        '(Please enter a valid 10-digit mobile number.)',
+      );
+    }
+    return '91$digits@mpscaisaarthi.app';
+  }
 
   /// Emits the current [User] (or `null` when signed out) — drives
   /// [AuthGate]'s logged-in/logged-out routing.
@@ -80,7 +101,9 @@ class AuthService {
   Future<User> signIn({required String email, required String password}) async {
     try {
       final credential = await _auth.signInWithEmailAndPassword(
-        email: email.trim(),
+        email: email.trim().contains('@')
+            ? email.trim()
+            : syntheticEmailForMobile(email),
         password: password,
       );
       final user = credential.user;
@@ -172,6 +195,11 @@ class AuthService {
   Future<User> signInWithPhoneOtp({
     required PhoneVerificationSession session,
     String smsCode = '',
+  }) async => (await verifyPhoneOtp(session: session, smsCode: smsCode)).user;
+
+  Future<PhoneOtpResult> verifyPhoneOtp({
+    required PhoneVerificationSession session,
+    String smsCode = '',
   }) async {
     if (!session.isAutomaticallyVerified &&
         !RegExp(r'^[0-9]{6}$').hasMatch(smsCode)) {
@@ -209,7 +237,10 @@ class AuthService {
           '(Could not sign in with this phone number. Please retry.)',
         );
       }
-      return user;
+      return PhoneOtpResult(
+        user: user,
+        isNewUser: userCredential.additionalUserInfo?.isNewUser,
+      );
     } on FirebaseAuthException catch (error) {
       throw AuthException(_messageFor(error, phone: true));
     } on AuthException {
@@ -217,6 +248,93 @@ class AuthService {
     } catch (error) {
       debugPrint('Unexpected error confirming phone OTP: ${error.runtimeType}');
       throw const AuthException(_genericAuthError);
+    }
+  }
+
+  User _verifiedPhoneUser(String mobile) {
+    final email = syntheticEmailForMobile(mobile);
+    final user = _auth.currentUser;
+    if (user == null || user.phoneNumber != '+91${mobile.trim()}') {
+      throw const AuthException(
+        'मोबाईल नंबर पुन्हा पडताळा.\n(Please verify this mobile number again.)',
+      );
+    }
+    if (user.email != null && user.email!.toLowerCase() != email) {
+      throw const AuthException(
+        'या नंबरचे खाते वेगळ्या ईमेलशी जोडलेले आहे.\n'
+        '(This phone is linked to another email. Use email login or contact support.)',
+      );
+    }
+    return user;
+  }
+
+  void _validatePassword(String password) {
+    if (password.length < 6) {
+      throw const AuthException(
+        'पासवर्ड किमान 6 अक्षरांचा असावा.\n(Password must be at least 6 characters.)',
+      );
+    }
+  }
+
+  Future<void> completePhoneSignup({
+    required String mobile,
+    required String name,
+    required String password,
+  }) async {
+    final user = _verifiedPhoneUser(mobile);
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) {
+      throw const AuthException('नाव टाका.\n(Please enter your name.)');
+    }
+    _validatePassword(password);
+    try {
+      if (_pendingSignupUid != user.uid) {
+        if (user.providerData.any((provider) => provider.providerId == 'password')) {
+          throw const AuthException(
+            'हे खाते आधीच नोंदणीकृत आहे.\n'
+            '(Account already registered. Log in or use Forgot Password.)',
+          );
+        }
+        await user.linkWithCredential(
+          EmailAuthProvider.credential(
+            email: syntheticEmailForMobile(mobile),
+            password: password,
+          ),
+        );
+        _pendingSignupUid = user.uid;
+      } else {
+        await user.updatePassword(password);
+      }
+      await ProfileRepository(firestore: _firestore).completePhoneSignup(
+        uid: user.uid,
+        phoneNumber: '+91${mobile.trim()}',
+        name: cleanName,
+      );
+      _pendingSignupUid = null;
+    } on FirebaseAuthException catch (error) {
+      throw AuthException(_messageFor(error));
+    }
+  }
+
+  Future<void> resetPhonePassword({
+    required String mobile,
+    required String password,
+  }) async {
+    final user = _verifiedPhoneUser(mobile);
+    _validatePassword(password);
+    try {
+      if (user.providerData.any((provider) => provider.providerId == 'password')) {
+        await user.updatePassword(password);
+      } else {
+        await user.linkWithCredential(
+          EmailAuthProvider.credential(
+            email: syntheticEmailForMobile(mobile),
+            password: password,
+          ),
+        );
+      }
+    } on FirebaseAuthException catch (error) {
+      throw AuthException(_messageFor(error));
     }
   }
 
@@ -293,13 +411,19 @@ class AuthService {
     }
   }
 
-  Future<void> signOut() => _auth.signOut();
+  Future<void> signOut() async {
+    await _auth.signOut();
+    _pendingSignupUid = null;
+  }
 
   String _messageFor(FirebaseAuthException e, {bool phone = false}) {
     switch (e.code) {
       case 'email-already-in-use':
+      case 'credential-already-in-use':
+      case 'account-exists-with-different-credential':
+      case 'provider-already-linked':
         return 'हा ईमेल आधीच नोंदणीकृत आहे. कृपया लॉगिन करा.\n'
-            '(This email is already registered. Please log in.)';
+            '(Account already registered. Log in or use Forgot Password.)';
       case 'invalid-email':
         return 'कृपया वैध ईमेल पत्ता टाका.\n'
             '(Please enter a valid email address.)';
@@ -307,18 +431,18 @@ class AuthService {
         return 'पासवर्ड खूप कमजोर आहे. किमान 6 अक्षरे वापरा.\n'
             '(Password is too weak. Use at least 6 characters.)';
       case 'user-not-found':
-        return 'या ईमेलसाठी कोणतेही खाते सापडले नाही.\n'
-            '(No account found for this email.)';
+        return 'या मोबाईल किंवा ईमेलसाठी खाते सापडले नाही.\n'
+            '(No account found for this mobile number or email.)';
       case 'wrong-password':
-        return 'चुकीचा ईमेल किंवा पासवर्ड.\n'
-            '(Incorrect email or password.)';
+        return 'चुकीचा मोबाईल/ईमेल किंवा पासवर्ड.\n'
+            '(Incorrect mobile number/email or password.)';
       case 'invalid-credential':
         if (phone) {
           return 'OTP चुकीचा किंवा कालबाह्य आहे. कृपया तपासा किंवा नवीन OTP मागवा.\n'
               '(The OTP is incorrect or expired. Check it or request a new code.)';
         }
-        return 'चुकीचा ईमेल किंवा पासवर्ड.\n'
-            '(Incorrect email or password.)';
+        return 'चुकीचा मोबाईल/ईमेल किंवा पासवर्ड.\n'
+            '(Incorrect mobile number/email or password.)';
       case 'user-disabled':
         return 'हे खाते निष्क्रिय करण्यात आले आहे.\n'
             '(This account has been disabled.)';
@@ -359,8 +483,8 @@ class AuthService {
         return 'Firebase सेटअप अपूर्ण आहे. कृपया प्रशासकाशी संपर्क करा.\n'
             '(Firebase is not fully configured yet for this app.)';
       case 'requires-recent-login':
-        return 'तुमच्या सुरक्षिततेसाठी, कृपया लॉगआउट करून पुन्हा लॉगिन करा आणि खाते हटवण्याचा पुन्हा प्रयत्न करा.\n'
-            '(For your security, log out and log in again, then retry deleting your account.)';
+        return 'तुमच्या सुरक्षिततेसाठी कृपया पुन्हा पडताळणी करा.\n'
+            '(For your security, log out and log in again, then retry.)';
       default:
         return e.message ?? e.code;
     }

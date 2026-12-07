@@ -386,3 +386,22 @@ class WeeklyPlannerProgress {
 
   double get progress => totalTasks == 0 ? 0 : completedTasks / totalTasks;
 }
+
+/// Consecutive calendar days with at least one completed planner task.
+int dailyPlannerStreak(List<DailyStudyPlan> plans, {DateTime? now}) {
+  final completed = {
+    for (final plan in plans)
+      if (plan.completedCount > 0) plan.dateKey,
+  };
+  final clock = now ?? DateTime.now();
+  var cursor = DateTime(clock.year, clock.month, clock.day);
+  if (!completed.contains(DailyStudyPlan.dateKeyFor(cursor))) {
+    cursor = DateTime(cursor.year, cursor.month, cursor.day - 1);
+  }
+  var count = 0;
+  while (completed.contains(DailyStudyPlan.dateKeyFor(cursor))) {
+    count++;
+    cursor = DateTime(cursor.year, cursor.month, cursor.day - 1);
+  }
+  return count;
+}

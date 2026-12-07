@@ -1,4 +1,5 @@
 import 'package:mpsc_combine_ai/models/test_result.dart';
+import 'package:flutter/foundation.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 
@@ -21,18 +22,21 @@ class TestResultRepository {
     String subjectId = '',
     String chapterId = '',
   }) async {
-    _results.add(result);
     final uid = authService.currentUser?.uid;
-    if (uid == null) return;
+    if (uid == null) {
+      _results.add(result);
+      return;
+    }
+    await studentProgressRepository.saveTestAttempt(
+      uid,
+      result,
+      testId: testId,
+      kind: kind,
+      subjectId: subjectId,
+      chapterId: chapterId,
+    );
+    _results.add(result);
     try {
-      await studentProgressRepository.saveTestAttempt(
-        uid,
-        result,
-        testId: testId,
-        kind: kind,
-        subjectId: subjectId,
-        chapterId: chapterId,
-      );
       await studentProgressRepository.markGoalTask(
         uid: uid,
         task: 'test',
@@ -49,8 +53,8 @@ class TestResultRepository {
         progress: (result.percentage / 100).clamp(0.0, 1.0),
         payload: {'testId': testId ?? ''},
       );
-    } catch (_) {
-      // Session result still available in-memory even if sync fails.
+    } catch (error) {
+      debugPrint('Test saved, but study progress could not be updated: $error');
     }
   }
 

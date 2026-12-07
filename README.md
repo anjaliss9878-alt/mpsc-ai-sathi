@@ -2,6 +2,35 @@
 
 A new Flutter project.
 
+## Student authentication
+
+Enable both Email/Password and Phone providers in Firebase Authentication and
+configure the authorized domains and platform phone verification requirements.
+Students log in with their 10-digit Indian mobile number and password; Firebase
+uses the internal address `91<number>@mpscaisaarthi.app`. This address is not
+an inbox. OTP is used to verify new registrations and mobile password resets,
+not ordinary password login. Admin email/password login and email reset remain
+available by entering the admin email on the login screen.
+
+Existing email-only accounts are not automatically merged with phone accounts.
+An account already linked to a different email must use that email or contact
+support; do not overwrite or merge it without verifying ownership.
+
+## Weakness tracker and daily planner
+
+The tracker uses submitted `students/{uid}/testAttempts` and classroom quiz
+scores. Group C chapter quick-practice submissions are saved as test attempts.
+Accuracy is correct answers divided by attempted answers across submissions.
+The tracker and planner do not call an LLM.
+
+Daily plans remain in `students/{uid}/studyPlans/{yyyy-MM-dd}`; existing
+Firestore rules allow the owner to write them and the owner or an admin to
+read them. For an enrolled Group C student, uploaded course notes are
+distributed in upload order across the subject's scheduled days. Reopening
+the planner refreshes these tasks while retaining completed tasks. A streak
+counts consecutive calendar days with at least one completed planner task,
+ending today or yesterday.
+
 AI Classroom uses Gemini `/ai/tts` for generated narration. If synthesis fails
 or times out, or the generated audio cannot play, the interactive lecture falls
 back to the browser or device speech engine. Press Play to start; browsers may

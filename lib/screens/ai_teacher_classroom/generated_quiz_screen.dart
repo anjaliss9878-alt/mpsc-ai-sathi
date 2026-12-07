@@ -66,7 +66,8 @@ class _GeneratedQuizScreenState extends State<GeneratedQuizScreen> {
   Future<void> _persist() async {
     if (_saved) return;
     _saved = true;
-    await TestResultRepository.instance.savePracticeAttempt(
+    try {
+      await TestResultRepository.instance.savePracticeAttempt(
       title: widget.topicName,
       kind: 'mcq',
       subjectId: widget.subjectId,
@@ -84,7 +85,15 @@ class _GeneratedQuizScreenState extends State<GeneratedQuizScreen> {
             chapterId: widget.chapterId,
           ),
       ],
-    );
+      );
+    } catch (error) {
+      _saved = false;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save quiz score: $error')),
+        );
+      }
+    }
   }
 
   void _restart() {

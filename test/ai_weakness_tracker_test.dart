@@ -120,10 +120,10 @@ void main() {
 
   test('classification uses configurable thresholds', () {
     const t = WeaknessThresholds.defaults;
-    expect(t.bandFor(70), WeaknessBand.strong);
-    expect(t.bandFor(69), WeaknessBand.improving);
-    expect(t.bandFor(50), WeaknessBand.improving);
-    expect(t.bandFor(49), WeaknessBand.weak);
+    expect(t.bandFor(80), WeaknessBand.strong);
+    expect(t.bandFor(79.99), WeaknessBand.improving);
+    expect(t.bandFor(60), WeaknessBand.improving);
+    expect(t.bandFor(59.99), WeaknessBand.weak);
     expect(t.bandFor(0), WeaknessBand.weak);
 
     const custom = WeaknessThresholds(
@@ -163,7 +163,26 @@ void main() {
     expect(polity.attempted, 20);
     expect(polity.correct, 10);
     expect(polity.accuracyPercent, 50);
-    expect(polity.band, WeaknessBand.improving);
+    expect(polity.band, WeaknessBand.weak);
+  });
+
+  test('topic band and ordering use aggregate accuracy, not the latest attempt', () {
+    final result = analyzeWeakness(
+      WeaknessAnalysisInput(
+        now: now,
+        syllabus: _syllabus(),
+        samples: [
+          _sample(at: now.subtract(const Duration(days: 1)), correct: 0, attempted: 9, chapterId: 'rights'),
+          _sample(at: now, correct: 1, attempted: 1, chapterId: 'rights'),
+          _sample(at: now, correct: 6, attempted: 10, chapterId: 'preamble', label: 'Preamble'),
+        ],
+      ),
+    );
+    expect(result.topics.first.chapterId, 'rights');
+    expect(result.topics.first.accuracyPercent, 10);
+    expect(result.topics.first.latestPercent, 100);
+    expect(result.topics.first.band, WeaknessBand.weak);
+    expect(result.topics.last.band, WeaknessBand.improving);
   });
 
   test('trend improving / declining / insufficient', () {
@@ -653,7 +672,7 @@ void main() {
       final low = afterLow.signals.singleWhere(
         (s) => s.chapterId == economyChapter.id,
       );
-      expect(low.scorePercent, 30);
+      expect(low.scorePercent, closeTo(3 / 14 * 100, 0.001));
       expect(low.isWeak, isTrue);
       expect(low.priority, greaterThan(0));
 
@@ -701,9 +720,9 @@ void main() {
       final high = afterHigh.signals.singleWhere(
         (s) => s.chapterId == economyChapter.id,
       );
-      expect(high.scorePercent, 90);
-      expect(high.isStrong, isTrue);
-      expect(high.isWeak, isFalse);
+      expect(high.scorePercent, 50);
+      expect(high.isStrong, isFalse);
+      expect(high.isWeak, isTrue);
 
       final highPlan = DailyPlannerService().buildPlan(
         uid: 'student_w',
@@ -720,7 +739,7 @@ void main() {
       );
       expect(
         highPlan.adaptationNotes.join(' '),
-        isNot(contains('Weak: Economy')),
+        contains('Weak: Economy'),
       );
       expect(
         highPlan.tasks.any(

@@ -101,6 +101,21 @@ class ProfileRepository {
     });
   }
 
+  Future<void> completePhoneSignup({
+    required String uid,
+    required String phoneNumber,
+    required String name,
+  }) async {
+    await ensurePhoneProfile(uid: uid, phoneNumber: phoneNumber);
+    await _firestore.collection(studentsCollection).doc(uid).set({
+      'name': name,
+      'mobile': phoneNumber,
+      'phoneNumber': phoneNumber,
+      'role': 'student',
+      'updatedAt': DateTime.now().toIso8601String(),
+    }, SetOptions(merge: true));
+  }
+
   /// Used by the student-facing Profile screen, which only ever lets a
   /// student edit their own name/mobile/target exam. Writes only those
   /// fields so it can never clobber admin-managed fields (`isBlocked`,

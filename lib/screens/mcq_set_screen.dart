@@ -118,7 +118,14 @@ class _McqSetScreenState extends State<McqSetScreen> {
         subtitle: '${_questions.length} questions',
         progress: 0.1,
       );
-    } catch (_) {}
+    } catch (error) {
+      _scorePersisted = false;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save practice score: $error')),
+        );
+      }
+    }
   }
 
   Future<void> _toggleBookmark() async {

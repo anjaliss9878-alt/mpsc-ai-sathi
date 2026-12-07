@@ -207,12 +207,23 @@ class _CbtTestScreenState extends State<CbtTestScreen>
       questionResults: questionResults,
     );
 
-    await (widget.testResultRepository ?? TestResultRepository.instance).saveResult(
-      result,
-      testId: widget.test.id,
-      subjectId: widget.test.subjectId,
-      chapterId: widget.test.chapterId,
-    );
+    try {
+      await (widget.testResultRepository ?? TestResultRepository.instance)
+          .saveResult(
+            result,
+            testId: widget.test.id,
+            subjectId: widget.test.subjectId,
+            chapterId: widget.test.chapterId,
+          );
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _attemptError =
+              'Could not save your result. Please submit again: $error',
+        );
+      }
+      return;
+    }
     try {
       await _attemptProgressRepository.clear(widget.test.id);
     } catch (error) {

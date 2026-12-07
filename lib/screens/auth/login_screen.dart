@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/screens/auth/forgot_password_screen.dart';
 import 'package:mpsc_combine_ai/screens/auth/phone_otp_screen.dart';
-import 'package:mpsc_combine_ai/screens/auth/signup_screen.dart';
 import 'package:mpsc_combine_ai/screens/legal/legal_policies_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/theme/app_brand.dart';
@@ -9,7 +8,9 @@ import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/widgets/auth_widgets.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.auth});
+
+  final AuthService? auth;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -38,7 +39,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _errorMessage = null;
     });
     try {
-      await authService.signIn(
+      await (widget.auth ?? authService).signIn(
         email: _emailController.text,
         password: _passwordController.text,
       );
@@ -72,13 +73,13 @@ class _LoginScreenState extends State<LoginScreen> {
             ],
             TextFormField(
               controller: _emailController,
-              keyboardType: TextInputType.emailAddress,
+              keyboardType: TextInputType.text,
               enabled: !_isLoading,
               decoration: const InputDecoration(
-                labelText: 'ईमेल',
-                prefixIcon: Icon(Icons.email_outlined),
+                labelText: 'Mobile number (+91) or admin email',
+                prefixIcon: Icon(Icons.person_outline_rounded),
               ),
-              validator: _validateEmail,
+              validator: _validateLogin,
             ),
             const SizedBox(height: 14),
             TextFormField(
@@ -108,7 +109,12 @@ class _LoginScreenState extends State<LoginScreen> {
                     ? null
                     : () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
-                            builder: (_) => const ForgotPasswordScreen(),
+                            builder: (_) => _emailController.text.contains('@')
+                                ? const ForgotPasswordScreen()
+                                : PhoneOtpScreen(
+                                    auth: widget.auth,
+                                    purpose: PhoneOtpPurpose.resetPassword,
+                                  ),
                           ),
                         ),
                 child: const Text('पासवर्ड विसरलात?'),
@@ -119,18 +125,6 @@ class _LoginScreenState extends State<LoginScreen> {
               label: 'लॉगिन करा',
               isLoading: _isLoading,
               onPressed: _submit,
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: _isLoading
-                  ? null
-                  : () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const PhoneOtpScreen(),
-                        ),
-                      ),
-              icon: const Icon(Icons.phone_android_rounded),
-              label: const Text('Continue with Phone (OTP)'),
             ),
             const SizedBox(height: 16),
             Row(
@@ -145,7 +139,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ? null
                       : () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (_) => const SignupScreen(),
+                              builder: (_) => PhoneOtpScreen(auth: widget.auth),
                             ),
                           ),
                   child: const Text('नोंदणी करा'),
@@ -160,8 +154,13 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
-String? _validateEmail(String? value) {
-  if (value == null || value.trim().isEmpty) return 'ईमेल टाका';
+String? _validateLogin(String? value) {
+  if (value == null || value.trim().isEmpty) return 'मोबाईल नंबर किंवा ईमेल टाका';
+  if (!value.contains('@')) {
+    return RegExp(r'^[0-9]{10}$').hasMatch(value.trim())
+        ? null
+        : 'Enter a valid 10-digit mobile number';
+  }
   final regex = RegExp(r'^[\w.+-]+@[\w-]+\.[\w.-]+$');
   if (!regex.hasMatch(value.trim())) return 'वैध ईमेल टाका';
   return null;
