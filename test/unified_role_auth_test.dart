@@ -9,10 +9,28 @@ import 'package:mpsc_combine_ai/screens/auth/login_screen.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 
 class _User extends Fake implements User {
-  _User(this.uid);
+  _User(this.uid, {this.phoneNumber});
 
   @override
   final String uid;
+
+  @override
+  final String? phoneNumber;
+}
+
+class _RetryProfiles extends ProfileRepository {
+  _RetryProfiles(FakeFirebaseFirestore firestore) : super(firestore: firestore);
+
+  int attempts = 0;
+
+  @override
+  Future<void> ensurePhoneProfile({
+    required String uid,
+    required String phoneNumber,
+  }) async {
+    if (attempts++ == 0) throw StateError('offline');
+    await super.ensurePhoneProfile(uid: uid, phoneNumber: phoneNumber);
+  }
 }
 
 class _AuthEvents {
@@ -150,5 +168,42 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Student Home'), findsOneWidget);
+  });
+
+  testWidgets('phone profile sync blocks routing and can be retried', (
+    tester,
+  ) async {
+    final auth = _AuthEvents(
+      _User('student-uid', phoneNumber: '+919876543210'),
+    );
+    addTearDown(auth.close);
+    final firestore = FakeFirebaseFirestore();
+    await firestore.doc('students/student-uid').set({'name': 'Student'});
+    final profiles = _RetryProfiles(firestore);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthGate(
+          loggedInChild: const Text('Student Home'),
+          authStateChanges: auth.stream,
+          isAdmin: (_) async => false,
+          profiles: profiles,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Could not save your phone profile'),
+      findsOneWidget,
+    );
+    expect(find.text('Student Home'), findsNothing);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Student Home'), findsOneWidget);
+    expect(
+      (await firestore.doc('users/student-uid').get()).data()?['phoneNumber'],
+      '+919876543210',
+    );
   });
 }

@@ -60,6 +60,7 @@ class AuthGate extends StatelessWidget {
         return _RoleBasedRoute(
           key: ValueKey(user.uid),
           uid: user.uid,
+          phoneNumber: user.phoneNumber,
           authStateChanges: authStateChanges,
           isAdmin: isAdmin ?? adminRepository.isAdmin,
           signOut: signOut,
@@ -76,6 +77,7 @@ class _RoleBasedRoute extends StatefulWidget {
   const _RoleBasedRoute({
     super.key,
     required this.uid,
+    required this.phoneNumber,
     required this.authStateChanges,
     required this.isAdmin,
     required this.signOut,
@@ -85,6 +87,7 @@ class _RoleBasedRoute extends StatefulWidget {
   });
 
   final String uid;
+  final String? phoneNumber;
   final Stream<User?>? authStateChanges;
   final Future<bool> Function(String uid) isAdmin;
   final Future<void> Function()? signOut;
@@ -116,19 +119,95 @@ class _RoleBasedRouteState extends State<_RoleBasedRoute> {
             }),
           );
         }
+        final Widget destination;
         if (snapshot.data == true) {
-          return AdminAuthGate(
+          destination = AdminAuthGate(
             authStateChanges: widget.authStateChanges,
             isAdmin: widget.isAdmin,
             signOut: widget.signOut,
             child: widget.adminChild,
           );
+        } else {
+          destination = _BlockedStudentGate(
+            uid: widget.uid,
+            profiles: widget.profiles ?? profileRepository,
+            child: widget.studentChild,
+          );
         }
-        return _BlockedStudentGate(
+        final phoneNumber = widget.phoneNumber;
+        if (phoneNumber == null || phoneNumber.isEmpty) {
+          return destination;
+        }
+        return _PhoneProfileGate(
           uid: widget.uid,
+          phoneNumber: phoneNumber,
           profiles: widget.profiles ?? profileRepository,
-          child: widget.studentChild,
+          signOut: widget.signOut ?? _signOutCurrentUser,
+          child: destination,
         );
+      },
+    );
+  }
+}
+
+class _PhoneProfileGate extends StatefulWidget {
+  const _PhoneProfileGate({
+    required this.uid,
+    required this.phoneNumber,
+    required this.profiles,
+    required this.signOut,
+    required this.child,
+  });
+
+  final String uid;
+  final String phoneNumber;
+  final ProfileRepository profiles;
+  final Future<void> Function() signOut;
+  final Widget child;
+
+  @override
+  State<_PhoneProfileGate> createState() => _PhoneProfileGateState();
+}
+
+class _PhoneProfileGateState extends State<_PhoneProfileGate> {
+  late Future<void> _sync = _syncProfile();
+
+  Future<void> _syncProfile() => widget.profiles.ensurePhoneProfile(
+    uid: widget.uid,
+    phoneNumber: widget.phoneNumber,
+  );
+
+  @override
+  void didUpdateWidget(covariant _PhoneProfileGate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.uid != widget.uid ||
+        oldWidget.phoneNumber != widget.phoneNumber ||
+        oldWidget.profiles != widget.profiles) {
+      _sync = _syncProfile();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<void>(
+      future: _sync,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const _AuthLoadingScaffold();
+        }
+        if (snapshot.hasError) {
+          return _AuthRouteErrorScreen(
+            message:
+                'फोन प्रोफाइल सेव्ह करता आले नाही. कृपया पुन्हा प्रयत्न करा.\n'
+                '(Could not save your phone profile. Please retry.)\n'
+                '${snapshot.error}',
+            signOut: widget.signOut,
+            retry: () => setState(() {
+              _sync = _syncProfile();
+            }),
+          );
+        }
+        return widget.child;
       },
     );
   }

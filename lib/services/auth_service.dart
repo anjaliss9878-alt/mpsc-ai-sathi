@@ -39,12 +39,14 @@ const String _genericAuthError =
 /// screens. Kept as a single seam so the app's auth backend could be
 /// swapped later without touching the UI.
 class AuthService {
-  AuthService({FirebaseAuth? auth, FirebaseFirestore? firestore})
+  AuthService({FirebaseAuth? auth, FirebaseFirestore? firestore, bool? isWeb})
     : _auth = auth ?? FirebaseAuth.instance,
-      _firestore = firestore ?? FirebaseFirestore.instance;
+      _firestore = firestore ?? FirebaseFirestore.instance,
+      _isWeb = isWeb ?? kIsWeb;
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
+  final bool _isWeb;
 
   /// Emits the current [User] (or `null` when signed out) — drives
   /// [AuthGate]'s logged-in/logged-out routing.
@@ -101,27 +103,37 @@ class AuthService {
   Future<PhoneVerificationSession> sendPhoneOtp(
     String phoneNumber, {
     int? forceResendingToken,
+    void Function(PhoneVerificationSession session)? onAutoVerified,
   }) async {
+    if (!RegExp(r'^\+91[0-9]{10}$').hasMatch(phoneNumber)) {
+      throw const AuthException(
+        'कृपया वैध 10 अंकी मोबाईल नंबर टाका.\n'
+        '(Please enter a valid 10-digit mobile number.)',
+      );
+    }
     try {
-      if (kIsWeb) {
+      if (_isWeb) {
         final confirmation = await _auth.signInWithPhoneNumber(phoneNumber);
         return PhoneVerificationSession(confirmationResult: confirmation);
       }
 
       final result = Completer<PhoneVerificationSession>();
-      await _auth.verifyPhoneNumber(
+      final verification = _auth.verifyPhoneNumber(
         phoneNumber: phoneNumber,
         forceResendingToken: forceResendingToken,
         verificationCompleted: (credential) {
+          final session = PhoneVerificationSession(autoCredential: credential);
           if (!result.isCompleted) {
-            result.complete(
-              PhoneVerificationSession(autoCredential: credential),
-            );
+            result.complete(session);
+          } else {
+            onAutoVerified?.call(session);
           }
         },
         verificationFailed: (error) {
           if (!result.isCompleted) {
-            result.completeError(AuthException(_messageFor(error)));
+            result.completeError(
+              AuthException(_messageFor(error, phone: true)),
+            );
           }
         },
         codeSent: (verificationId, resendToken) {
@@ -142,12 +154,17 @@ class AuthService {
           }
         },
       );
-      return await result.future;
+      final values = await Future.wait<PhoneVerificationSession?>([
+        result.future,
+        verification.then((_) => null),
+      ]);
+      return values.first!;
     } on FirebaseAuthException catch (error) {
-      throw AuthException(_messageFor(error));
+      throw AuthException(_messageFor(error, phone: true));
     } on AuthException {
       rethrow;
-    } catch (_) {
+    } catch (error) {
+      debugPrint('Unexpected error sending phone OTP: ${error.runtimeType}');
       throw const AuthException(_genericAuthError);
     }
   }
@@ -156,6 +173,12 @@ class AuthService {
     required PhoneVerificationSession session,
     String smsCode = '',
   }) async {
+    if (!session.isAutomaticallyVerified &&
+        !RegExp(r'^[0-9]{6}$').hasMatch(smsCode)) {
+      throw const AuthException(
+        'कृपया 6 अंकी OTP टाका.\n(Please enter the 6-digit OTP.)',
+      );
+    }
     try {
       final credential = session.autoCredential;
       final result = session.confirmationResult;
@@ -188,10 +211,11 @@ class AuthService {
       }
       return user;
     } on FirebaseAuthException catch (error) {
-      throw AuthException(_messageFor(error));
+      throw AuthException(_messageFor(error, phone: true));
     } on AuthException {
       rethrow;
-    } catch (_) {
+    } catch (error) {
+      debugPrint('Unexpected error confirming phone OTP: ${error.runtimeType}');
       throw const AuthException(_genericAuthError);
     }
   }
@@ -216,40 +240,62 @@ class AuthService {
     }
 
     final profileRef = _firestore.collection('students').doc(user.uid);
+    final userRef = _firestore.collection('users').doc(user.uid);
     try {
-      final profile = await profileRef.get();
-      await profileRef.delete();
+      final (profile, phoneProfile) = await _firestore.runTransaction((
+        transaction,
+      ) async {
+        final student = (await transaction.get(profileRef)).data();
+        final phone = (await transaction.get(userRef)).data();
+        if (phone != null &&
+            (phone['role'] != 'student' ||
+                phone['phoneNumber'] != user.phoneNumber ||
+                phone['updatedAt'] is! String ||
+                phone.keys.any(
+                  (key) => !{'role', 'phoneNumber', 'updatedAt'}.contains(key),
+                ))) {
+          throw const AuthException(
+            'हे खाते सुरक्षितपणे हटवण्यासाठी कृपया सहाय्य टीमशी संपर्क करा.\n'
+            '(Please contact support to delete this account safely.)',
+          );
+        }
+        transaction.delete(profileRef);
+        if (phone != null) transaction.delete(userRef);
+        return (student, phone);
+      });
       try {
         await user.delete();
-      } on FirebaseAuthException catch (e) {
-        if (profile.exists) {
-          final data = profile.data();
-          if (data == null) {
-            throw const AuthException(
-              '(Could not restore your student profile. Please contact support.)',
-            );
-          }
+      } catch (error) {
+        if (profile != null || phoneProfile != null) {
           try {
-            await profileRef.set(data);
-          } catch (_) {
+            final batch = _firestore.batch();
+            if (profile != null) batch.set(profileRef, profile);
+            if (phoneProfile != null) batch.set(userRef, phoneProfile);
+            await batch.commit();
+          } catch (error) {
+            debugPrint('Profile restoration failed: ${error.runtimeType}');
             throw const AuthException(
-              '(Could not restore your student profile. Please contact support.)',
+              '(Could not restore your profiles. Please contact support.)',
             );
           }
         }
-        throw AuthException(_messageFor(e));
+        if (error is FirebaseAuthException) {
+          throw AuthException(_messageFor(error));
+        }
+        rethrow;
       }
       await _auth.signOut();
     } on AuthException {
       rethrow;
-    } catch (_) {
+    } catch (error) {
+      debugPrint('Unexpected error deleting account: ${error.runtimeType}');
       throw const AuthException(_genericAuthError);
     }
   }
 
   Future<void> signOut() => _auth.signOut();
 
-  String _messageFor(FirebaseAuthException e) {
+  String _messageFor(FirebaseAuthException e, {bool phone = false}) {
     switch (e.code) {
       case 'email-already-in-use':
         return 'हा ईमेल आधीच नोंदणीकृत आहे. कृपया लॉगिन करा.\n'
@@ -264,7 +310,13 @@ class AuthService {
         return 'या ईमेलसाठी कोणतेही खाते सापडले नाही.\n'
             '(No account found for this email.)';
       case 'wrong-password':
+        return 'चुकीचा ईमेल किंवा पासवर्ड.\n'
+            '(Incorrect email or password.)';
       case 'invalid-credential':
+        if (phone) {
+          return 'OTP चुकीचा किंवा कालबाह्य आहे. कृपया तपासा किंवा नवीन OTP मागवा.\n'
+              '(The OTP is incorrect or expired. Check it or request a new code.)';
+        }
         return 'चुकीचा ईमेल किंवा पासवर्ड.\n'
             '(Incorrect email or password.)';
       case 'user-disabled':
@@ -284,8 +336,16 @@ class AuthService {
         return 'OTP चुकीचा आहे. कृपया पुन्हा तपासा.\n'
             '(The OTP is incorrect. Please check and retry.)';
       case 'session-expired':
+      case 'invalid-verification-id':
         return 'OTP कालबाह्य झाला आहे. नवीन OTP मागवा.\n'
             '(The OTP expired. Request a new code.)';
+      case 'unauthorized-domain':
+      case 'auth-domain-config-required':
+        return 'या वेबसाइटवर फोन लॉगिन अधिकृत नाही. कृपया प्रशासकाशी संपर्क करा.\n'
+            '(Phone login is not authorized for this website. Contact the administrator.)';
+      case 'operation-not-allowed':
+        return 'फोन लॉगिन सक्षम केलेले नाही. कृपया प्रशासकाशी संपर्क करा.\n'
+            '(Phone login is not enabled. Contact the administrator.)';
       case 'captcha-check-failed':
       case 'web-context-cancelled':
         return 'वेब पडताळणी पूर्ण झाली नाही. कृपया पुन्हा प्रयत्न करा.\n'

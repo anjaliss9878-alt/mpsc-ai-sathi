@@ -73,6 +73,38 @@ firebase deploy --only firestore:rules,storage
 Until that deploy succeeds, Admin login can work (client checks `admin/{uid}`)
 while Notes create/update/delete still fail with Firestore `permission-denied`.
 
+### Phone OTP setup
+
+The shared login includes phone sign-in for 10-digit Indian numbers (+91).
+Before using it:
+
+1. In Firebase Authentication, enable the **Phone** provider and allow India
+   in the SMS region policy. Check the project's SMS quota and billing limits.
+2. In Authentication → Settings → Authorized domains, add each web domain
+   that hosts the app. Web sign-in uses Firebase's invisible reCAPTCHA.
+3. Register the Android app's debug and release SHA-1 fingerprints (and
+   SHA-256 for Play Integrity) in Firebase project settings. Configure app
+   verification for the actual signing keys, including Play App Signing if used.
+4. **iOS is not configured in this repository yet.** Register the iOS app,
+   run `flutterfire configure` for its actual bundle ID, and add its Firebase
+   configuration. In Xcode enable Push Notifications and Background Modes
+   for remote notifications, upload an APNs authentication key to Firebase,
+   and add the Firebase encoded app ID URL scheme for reCAPTCHA fallback.
+   See [Firebase's iOS phone-auth setup](https://firebase.google.com/docs/auth/ios/phone-auth).
+5. Deploy the Firestore rules above before enabling the app for users. Phone
+   users are routed only after their verified number is synced to `users/{uid}`
+   and a missing `students/{uid}` profile is created. Existing profile fields
+   and roles are preserved; a sync failure displays a retry option. The `role`
+   field does not grant admin access; the UID allow-list remains authoritative.
+
+Use Firebase Authentication's fictional test phone numbers for development,
+and verify actual SMS and reCAPTCHA on the deployed web domain and physical
+Android/iOS devices. Test numbers do not verify real SMS delivery. Existing
+non-student or extended `users` profiles require support-assisted account
+deletion because their protected fields cannot be safely restored by a client.
+Firebase sends phone numbers to Google for abuse prevention; obtain the
+appropriate user consent and explain potential SMS charges before use.
+
 ## 3. Create your first Admin user
 
 1. Firebase Console → **Authentication** → **Add user** → enter an email +

@@ -70,20 +70,34 @@ class ProfileRepository {
     required String phoneNumber,
   }) async {
     final ref = _firestore.collection(studentsCollection).doc(uid);
+    final userRef = _firestore.collection('users').doc(uid);
     final now = DateTime.now().toIso8601String();
     await _firestore.runTransaction<void>((transaction) async {
       final existing = await transaction.get(ref);
-      if (existing.exists) return;
-      transaction.set(ref, {
-        'name': '',
-        'email': '',
-        'mobile': phoneNumber,
-        'targetExam': '',
-        'onboardingCompleted': false,
-        'diagnosticCompleted': false,
-        'createdAt': now,
+      final existingUser = await transaction.get(userRef);
+      final userData = existingUser.data();
+      final updates = <String, Object>{
+        'phoneNumber': phoneNumber,
+        if (userData == null || userData['role'] == null) 'role': 'student',
         'updatedAt': now,
-      });
+      };
+      if (userData == null) {
+        transaction.set(userRef, updates);
+      } else {
+        transaction.update(userRef, updates);
+      }
+      if (!existing.exists) {
+        transaction.set(ref, {
+          'name': '',
+          'email': '',
+          'mobile': phoneNumber,
+          'targetExam': '',
+          'onboardingCompleted': false,
+          'diagnosticCompleted': false,
+          'createdAt': now,
+          'updatedAt': now,
+        });
+      }
     });
   }
 

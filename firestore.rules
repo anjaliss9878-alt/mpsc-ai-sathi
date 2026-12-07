@@ -86,6 +86,28 @@ service cloud.firestore {
         && get(ragSourcePath(resource.data.sourceId)).data.status == 'Ready';
     }
 
+    // The profile role is informational; only the allow-list grants admin access.
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['phoneNumber', 'role', 'updatedAt'])
+        && request.resource.data.role == 'student'
+        && request.resource.data.phoneNumber == request.auth.token.phone_number
+        && request.resource.data.updatedAt is string;
+      allow update: if isOwner(uid)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['phoneNumber', 'role', 'updatedAt'])
+        && request.resource.data.phoneNumber == request.auth.token.phone_number
+        && request.resource.data.updatedAt is string
+        && (
+          ((!('role' in resource.data) || resource.data.role == null)
+            && request.resource.data.role == 'student')
+          || ('role' in resource.data && resource.data.role != null
+            && request.resource.data.role == resource.data.role)
+        );
+      allow delete: if isOwner(uid);
+    }
+
     match /students/{uid} {
       // Owner: full access to their profile. Admin: read all profiles
       // (Student Management list) and write block/course-assignment fields.

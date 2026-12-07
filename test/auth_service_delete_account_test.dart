@@ -4,12 +4,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 
 class _FakeUser extends Fake implements User {
-  _FakeUser(this.uid, {this.deleteError});
+  _FakeUser(this.uid, {this.deleteError, this.phoneNumber});
 
   @override
   final String uid;
 
-  final FirebaseAuthException? deleteError;
+  @override
+  final String? phoneNumber;
+
+  final Object? deleteError;
   bool deleteCalled = false;
 
   @override
@@ -75,4 +78,88 @@ void main() {
     expect((await profile.get()).data(), {'name': 'Student'});
     expect(auth.signedOut, isFalse);
   });
+
+  test('deletes the phone profile with the account', () async {
+    final firestore = FakeFirebaseFirestore();
+    final user = _FakeUser('student-1', phoneNumber: '+919876543210');
+    final service = AuthService(auth: _FakeAuth(user), firestore: firestore);
+    final phoneProfile = firestore.doc('users/${user.uid}');
+    await phoneProfile.set({
+      'phoneNumber': user.phoneNumber,
+      'role': 'student',
+      'updatedAt': 'now',
+    });
+
+    await service.deleteAccount();
+    expect((await phoneProfile.get()).exists, isFalse);
+    expect(user.deleteCalled, isTrue);
+  });
+
+  test('restores phone profile when auth deletion fails', () async {
+    final firestore = FakeFirebaseFirestore();
+    final user = _FakeUser(
+      'student-1',
+      phoneNumber: '+919876543210',
+      deleteError: FirebaseAuthException(code: 'requires-recent-login'),
+    );
+    final service = AuthService(auth: _FakeAuth(user), firestore: firestore);
+    final phoneProfile = firestore.doc('users/${user.uid}');
+    final data = {
+      'phoneNumber': user.phoneNumber,
+      'role': 'student',
+      'updatedAt': 'now',
+    };
+    await phoneProfile.set(data);
+
+    await expectLater(service.deleteAccount(), throwsA(isA<AuthException>()));
+    expect((await phoneProfile.get()).data(), data);
+  });
+
+  test('restores profiles after an unexpected auth deletion failure', () async {
+    final firestore = FakeFirebaseFirestore();
+    final user = _FakeUser(
+      'student-1',
+      phoneNumber: '+919876543210',
+      deleteError: StateError('offline'),
+    );
+    final service = AuthService(auth: _FakeAuth(user), firestore: firestore);
+    final phoneProfile = firestore.doc('users/${user.uid}');
+    final data = {
+      'phoneNumber': user.phoneNumber,
+      'role': 'student',
+      'updatedAt': 'now',
+    };
+    await phoneProfile.set(data);
+
+    await expectLater(service.deleteAccount(), throwsA(isA<AuthException>()));
+    expect((await phoneProfile.get()).data(), data);
+  });
+
+  test(
+    'does not delete an admin role that cannot be safely restored',
+    () async {
+      final firestore = FakeFirebaseFirestore();
+      final user = _FakeUser('admin-1', phoneNumber: '+919876543210');
+      final service = AuthService(auth: _FakeAuth(user), firestore: firestore);
+      final phoneProfile = firestore.doc('users/${user.uid}');
+      await phoneProfile.set({
+        'phoneNumber': user.phoneNumber,
+        'role': 'admin',
+        'updatedAt': 'now',
+      });
+
+      await expectLater(
+        service.deleteAccount(),
+        throwsA(
+          isA<AuthException>().having(
+            (e) => e.message,
+            'message',
+            contains('support'),
+          ),
+        ),
+      );
+      expect((await phoneProfile.get()).data()?['role'], 'admin');
+      expect(user.deleteCalled, isFalse);
+    },
+  );
 }

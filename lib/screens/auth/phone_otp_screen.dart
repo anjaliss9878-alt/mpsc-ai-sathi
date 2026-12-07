@@ -3,10 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
-import 'package:mpsc_combine_ai/services/profile_repository.dart';
 
 class PhoneOtpScreen extends StatefulWidget {
-  const PhoneOtpScreen({super.key});
+  const PhoneOtpScreen({super.key, this.auth});
+
+  final AuthService? auth;
 
   @override
   State<PhoneOtpScreen> createState() => _PhoneOtpScreenState();
@@ -23,6 +24,7 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
   bool _isSending = false;
   bool _isVerifying = false;
   bool _codeSent = false;
+  int _verificationAttempt = 0;
 
   @override
   void dispose() {
@@ -62,14 +64,20 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
     if (resend && _resendSeconds > 0) return;
 
     final phoneNumber = '+91$digits';
+    final attempt = ++_verificationAttempt;
     setState(() {
       _isSending = true;
       _errorMessage = null;
     });
     try {
-      final session = await authService.sendPhoneOtp(
+      final session = await (widget.auth ?? authService).sendPhoneOtp(
         phoneNumber,
         forceResendingToken: resend ? _session?.resendToken : null,
+        onAutoVerified: (session) {
+          if (mounted && attempt == _verificationAttempt) {
+            unawaited(_completeSignIn(session, smsCode: ''));
+          }
+        },
       );
       if (!mounted) return;
       setState(() {
@@ -106,13 +114,9 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
       _errorMessage = null;
     });
     try {
-      final user = await authService.signInWithPhoneOtp(
+      await (widget.auth ?? authService).signInWithPhoneOtp(
         session: session,
         smsCode: smsCode,
-      );
-      await profileRepository.ensurePhoneProfile(
-        uid: user.uid,
-        phoneNumber: user.phoneNumber ?? _phoneNumber,
       );
       if (!mounted) return;
       Navigator.of(context).popUntil((route) => route.isFirst);
@@ -129,7 +133,29 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
     }
   }
 
+  void _verifyOtp() {
+    final code = _otpController.text.trim();
+    if (!RegExp(r'^[0-9]{6}$').hasMatch(code)) {
+      setState(() {
+        _errorMessage =
+            'कृपया 6 अंकी OTP टाका.\n(Please enter the 6-digit OTP.)';
+      });
+      return;
+    }
+    final session = _session;
+    if (session == null) {
+      setState(() {
+        _errorMessage =
+            'OTP सत्र कालबाह्य झाले आहे. नवीन OTP मागवा.\n'
+            '(The verification session expired. Request a new OTP.)';
+      });
+      return;
+    }
+    _completeSignIn(session, smsCode: code);
+  }
+
   void _changePhoneNumber() {
+    _verificationAttempt++;
     _resendTimer?.cancel();
     setState(() {
       _session = null;
@@ -164,11 +190,13 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        _codeSent ? 'Enter verification code' : 'Continue with Phone (OTP)',
+                        _codeSent
+                            ? 'Enter verification code'
+                            : 'Continue with Phone (OTP)',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -177,6 +205,13 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
                             : 'India (+91) mobile number वापरून सुरक्षित लॉगिन करा.',
                         textAlign: TextAlign.center,
                       ),
+                      if (!_codeSent) ...[
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Google verifies your phone number. SMS charges may apply.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
                       if (_errorMessage != null) ...[
                         const SizedBox(height: 16),
                         Text(
@@ -231,29 +266,11 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
                             labelText: '6-digit OTP',
                             border: OutlineInputBorder(),
                           ),
-                          onSubmitted: (_) {
-                            final session = _session;
-                            if (session != null) {
-                              _completeSignIn(
-                                session,
-                                smsCode: _otpController.text.trim(),
-                              );
-                            }
-                          },
+                          onSubmitted: (_) => _verifyOtp(),
                         ),
                         const SizedBox(height: 16),
                         FilledButton(
-                          onPressed: busy
-                              ? null
-                              : () {
-                                  final session = _session;
-                                  if (session != null) {
-                                    _completeSignIn(
-                                      session,
-                                      smsCode: _otpController.text.trim(),
-                                    );
-                                  }
-                                },
+                          onPressed: busy ? null : _verifyOtp,
                           child: busy
                               ? const SizedBox(
                                   width: 20,
