@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/data/student_onboarding.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
@@ -41,6 +43,7 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
   bool _autoTried = false;
   String? _actionError;
   StudentProfile? _profile;
+  StreamSubscription<List<PersistedTestAttempt>>? _attemptsSub;
 
   String? get _uid => authService.currentUser?.uid;
 
@@ -48,6 +51,37 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
   void initState() {
     super.initState();
     _loadPrefs();
+    _watchAttempts();
+  }
+
+  @override
+  void dispose() {
+    _attemptsSub?.cancel();
+    super.dispose();
+  }
+
+  // Regenerates today's plan as soon as a newer test attempt is saved.
+  void _watchAttempts() {
+    final uid = _uid;
+    if (uid == null) return;
+    _attemptsSub = studentProgressRepository.watchTestAttempts(uid).listen((
+      attempts,
+    ) async {
+      if (!_prefsReady || !_autoTried || _generating || attempts.isEmpty) {
+        return;
+      }
+      try {
+        final existing = await studentProgressRepository.getDailyPlan(uid);
+        final generatedAt = existing?.generatedAt;
+        if (generatedAt != null &&
+            !attempts.first.dateTime.isAfter(generatedAt)) {
+          return;
+        }
+        if (mounted && (_targetExam ?? '').trim().isNotEmpty) {
+          await _generate(force: true);
+        }
+      } catch (_) {}
+    }, onError: (_) {});
   }
 
   Future<void> _loadPrefs() async {

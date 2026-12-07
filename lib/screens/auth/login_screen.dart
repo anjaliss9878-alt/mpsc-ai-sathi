@@ -157,9 +157,12 @@ class _LoginScreenState extends State<LoginScreen> {
 String? _validateLogin(String? value) {
   if (value == null || value.trim().isEmpty) return 'मोबाईल नंबर किंवा ईमेल टाका';
   if (!value.contains('@')) {
-    return RegExp(r'^[0-9]{10}$').hasMatch(value.trim())
-        ? null
-        : 'Enter a valid 10-digit mobile number';
+    try {
+      AuthService.normalizeIndianMobile(value);
+      return null;
+    } on AuthException {
+      return 'Enter a valid 10-digit mobile number';
+    }
   }
   final regex = RegExp(r'^[\w.+-]+@[\w-]+\.[\w.-]+$');
   if (!regex.hasMatch(value.trim())) return 'वैध ईमेल टाका';

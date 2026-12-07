@@ -6,8 +6,67 @@ import 'package:mpsc_combine_ai/models/pyq_item.dart';
 import 'package:mpsc_combine_ai/models/video_item.dart';
 import 'package:mpsc_combine_ai/rag/rag_exceptions.dart';
 import 'package:mpsc_combine_ai/services/daily_ai_usage_repository.dart';
+import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
+import 'package:mpsc_combine_ai/models/test_result.dart';
+import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 
 void main() {
+  test('open testing mode grants paid access by default', () async {
+    expect(await GroupCContentAccess().canAccessPaidContent('anyone'), isTrue);
+  });
+
+  test('saved test attempt stores normalized sync fields', () async {
+    final firestore = FakeFirebaseFirestore();
+    final repo = StudentProgressRepository(firestore: firestore);
+    await repo.saveTestAttempt(
+      'u1',
+      TestResult(
+        testTitle: 'T',
+        dateTime: DateTime(2026, 12, 7),
+        totalQuestions: 2,
+        attempted: 2,
+        correct: 1,
+        wrong: 1,
+        score: 1,
+        maxScore: 2,
+        percentage: 50,
+        timeTakenSeconds: 0,
+        questionResults: const [
+          QuestionResult(
+            question: 'a',
+            options: ['x', 'y'],
+            correctIndex: 0,
+            selectedIndex: 0,
+            subjectId: 'polity',
+            subjectTitle: 'Polity',
+            chapterId: 'c1',
+          ),
+          QuestionResult(
+            question: 'b',
+            options: ['x', 'y'],
+            correctIndex: 0,
+            selectedIndex: 1,
+            subjectId: 'polity',
+            subjectTitle: 'Polity',
+            chapterId: 'c2',
+          ),
+        ],
+      ),
+    );
+    final docs = await firestore
+        .collection('students')
+        .doc('u1')
+        .collection('testAttempts')
+        .get();
+    final data = docs.docs.single.data();
+    expect(data['subjectId'], 'polity');
+    expect(data['subjectName'], 'Polity');
+    expect(data['chapterId'], 'c1');
+    expect(data['accuracy'], 50.0);
+    expect(data['weakTopics'], ['c2']);
+    expect(data.containsKey('timestamp'), isTrue);
+  });
+
   group('free preview flags', () {
     test('round-trip through note, PYQ, and video maps', () {
       final note = NoteItem.fromMap({'isFreePreview': true}, 'note-1');
@@ -26,9 +85,11 @@ void main() {
     late DailyAiUsageRepository repository;
 
     setUp(() {
+      openAccessForTesting = false;
       firestore = FakeFirebaseFirestore();
       repository = DailyAiUsageRepository(firestore: firestore);
     });
+    tearDown(() => openAccessForTesting = true);
 
     test('allows five daily queries for a free user', () async {
       await firestore.collection('students').doc('free-user').set({

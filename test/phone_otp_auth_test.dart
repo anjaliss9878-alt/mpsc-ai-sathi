@@ -447,6 +447,17 @@ void main() {
     expect(auth.sent, isEmpty);
   });
 
+  testWidgets('mobile login accepts the Indian country prefix', (tester) async {
+    final auth = _ScreenAuth();
+    await tester.pumpWidget(MaterialApp(home: LoginScreen(auth: auth)));
+    await tester.enterText(find.byType(TextFormField).first, '+919185004694');
+    await tester.enterText(find.byType(TextFormField).last, 'secret');
+    await tester.tap(find.text('लॉगिन करा').last);
+    await tester.pump();
+    expect(auth.login, '+919185004694');
+    expect(auth.sent, isEmpty);
+  });
+
   for (final purpose in PhoneOtpPurpose.values) {
     testWidgets('$purpose requires OTP before password form', (tester) async {
       final auth = _ScreenAuth()

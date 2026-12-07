@@ -14,6 +14,7 @@ import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.
 import 'package:mpsc_combine_ai/services/ai_weakness_tracker.dart';
 import 'package:mpsc_combine_ai/services/daily_planner_service.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
+import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/group_c_revision_course_repository.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
@@ -219,6 +220,8 @@ void main() {
   testWidgets('revision tests respect free preview and enrollment', (
     tester,
   ) async {
+    openAccessForTesting = false;
+    addTearDown(() => openAccessForTesting = true);
     await tester.binding.setSurfaceSize(const Size(1000, 2000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final firestore = FakeFirebaseFirestore();

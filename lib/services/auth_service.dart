@@ -58,15 +58,24 @@ class AuthService {
   String? _pendingSignupUid;
   final ValueNotifier<bool> phoneFlowActive = ValueNotifier(false);
 
-  static String syntheticEmailForMobile(String mobile) {
-    final digits = mobile.trim();
-    if (!RegExp(r'^[0-9]{10}$').hasMatch(digits)) {
+  static String normalizeIndianMobile(String mobile) {
+    final input = mobile.trim();
+    String digits;
+    if (RegExp(r'^[0-9]{10}$').hasMatch(input)) {
+      digits = input;
+    } else if (RegExp(r'^\+?91[0-9]{10}$').hasMatch(input)) {
+      digits = input.substring(input.length - 10);
+    } else {
       throw const AuthException(
         'कृपया वैध 10 अंकी मोबाईल नंबर टाका.\n'
         '(Please enter a valid 10-digit mobile number.)',
       );
     }
-    return '91$digits@mpscaisaarthi.app';
+    return '+91$digits';
+  }
+
+  static String syntheticEmailForMobile(String mobile) {
+    return '${normalizeIndianMobile(mobile).substring(1)}@mpscaisaarthi.app';
   }
 
   /// Emits the current [User] (or `null` when signed out) — drives
@@ -255,7 +264,7 @@ class AuthService {
   User _verifiedPhoneUser(String mobile) {
     final email = syntheticEmailForMobile(mobile);
     final user = _auth.currentUser;
-    if (user == null || user.phoneNumber != '+91${mobile.trim()}') {
+    if (user == null || user.phoneNumber != normalizeIndianMobile(mobile)) {
       throw const AuthException(
         'मोबाईल नंबर पुन्हा पडताळा.\n(Please verify this mobile number again.)',
       );
@@ -308,7 +317,7 @@ class AuthService {
       }
       await ProfileRepository(firestore: _firestore).completePhoneSignup(
         uid: user.uid,
-        phoneNumber: '+91${mobile.trim()}',
+        phoneNumber: normalizeIndianMobile(mobile),
         name: cleanName,
       );
       _pendingSignupUid = null;

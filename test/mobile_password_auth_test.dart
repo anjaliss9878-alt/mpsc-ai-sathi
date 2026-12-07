@@ -83,10 +83,15 @@ class _Auth extends Fake implements FirebaseAuth {
 }
 
 void main() {
-  test('maps only valid ten-digit numbers to synthetic emails', () {
+  test('normalizes Indian numbers without stripping a ten-digit 91 prefix', () {
     expect(AuthService.syntheticEmailForMobile('9876543210'),
         '919876543210@mpscaisaarthi.app');
-    for (final value in ['+919876543210', '123456789', '987654321a', '']) {
+    for (final value in ['9185004694', '919185004694', '+919185004694']) {
+      expect(AuthService.normalizeIndianMobile(value), '+919185004694');
+      expect(AuthService.syntheticEmailForMobile(value),
+          '919185004694@mpscaisaarthi.app');
+    }
+    for (final value in ['+9185004694', '123456789', '987654321a', '']) {
       expect(() => AuthService.syntheticEmailForMobile(value),
           throwsA(isA<AuthException>()));
     }
@@ -101,6 +106,17 @@ void main() {
     expect(auth.otpCalls, 0);
     await service.signIn(email: 'admin@example.com', password: 'secret');
     expect(auth.email, 'admin@example.com');
+  });
+
+  test('mobile password login preserves a ten-digit number starting with 91', () async {
+    final auth = _Auth(_User());
+    final service = AuthService(auth: auth, firestore: FakeFirebaseFirestore());
+    for (final mobile in ['9185004694', '919185004694', '+919185004694']) {
+      await service.signIn(email: mobile, password: 'secret');
+      expect(auth.email, '919185004694@mpscaisaarthi.app');
+      expect(auth.password, 'secret');
+    }
+    expect(auth.otpCalls, 0);
   });
 
   for (final code in ['wrong-password', 'invalid-credential', 'user-not-found']) {

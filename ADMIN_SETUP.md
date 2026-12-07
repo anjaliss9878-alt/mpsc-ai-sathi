@@ -127,7 +127,9 @@ flutter run -d chrome -t lib/main.dart
 (Or build it for web hosting: `flutter build web -t lib/main.dart`.)
 
 Sign in with the admin email/password from step 3. Other accounts are routed
-to the Student app. On first admin login, use:
+to the Student app. Mobile-password login accepts a 10-digit Indian number
+with or without the `91` or `+91` country prefix. An admin account with a
+different email must still use that email to sign in. On first admin login, use:
 
 - **"Import MPSC structure"** — seeds all **10 subjects** and **every topic**
   (chapters) idempotently by `slug`. Safe to re-run; does not wipe existing

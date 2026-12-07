@@ -248,10 +248,43 @@ class StudentProgressRepository {
     final id = (attemptId != null && attemptId.trim().isNotEmpty)
         ? attemptId.trim()
         : '${result.dateTime.millisecondsSinceEpoch}';
+    final questions = result.questionResults;
+    final normalizedSubjectId = subjectId.trim().isNotEmpty
+        ? subjectId.trim()
+        : questions
+              .map((q) => q.subjectId.trim())
+              .firstWhere((s) => s.isNotEmpty, orElse: () => '');
+    final normalizedChapterId = chapterId.trim().isNotEmpty
+        ? chapterId.trim()
+        : questions
+              .map((q) => q.chapterId.trim())
+              .firstWhere((s) => s.isNotEmpty, orElse: () => '');
+    final subjectName = questions
+        .map((q) => q.subjectTitle.trim())
+        .firstWhere((s) => s.isNotEmpty, orElse: () => '');
+    final accuracy = result.attempted <= 0
+        ? 0.0
+        : result.correct / result.attempted * 100;
+    final topicStats = <String, List<int>>{};
+    for (final q in questions) {
+      if (!q.isAttempted) continue;
+      final key = q.chapterId.trim().isNotEmpty
+          ? q.chapterId.trim()
+          : q.subjectTitle.trim();
+      if (key.isEmpty) continue;
+      final stat = topicStats.putIfAbsent(key, () => [0, 0]);
+      stat[1]++;
+      if (q.isCorrect) stat[0]++;
+    }
+    final weakTopics = [
+      for (final e in topicStats.entries)
+        if (e.value[0] / e.value[1] < 0.6) e.key,
+    ];
     await _col(uid, 'testAttempts').doc(id).set({
       'testId': testId ?? '',
       'testTitle': result.testTitle,
       'dateTime': result.dateTime.toIso8601String(),
+      'timestamp': FieldValue.serverTimestamp(),
       'totalQuestions': result.totalQuestions,
       'attempted': result.attempted,
       'correct': result.correct,
@@ -259,10 +292,13 @@ class StudentProgressRepository {
       'score': result.score,
       'maxScore': result.maxScore,
       'percentage': result.percentage,
+      'accuracy': accuracy,
+      'weakTopics': weakTopics,
       'timeTakenSeconds': result.timeTakenSeconds,
       'kind': kind,
-      'subjectId': subjectId,
-      'chapterId': chapterId,
+      'subjectId': normalizedSubjectId,
+      'subjectName': subjectName,
+      'chapterId': normalizedChapterId,
       'areaId': areaId,
       'questionResults': result.questionResults
           .map(
