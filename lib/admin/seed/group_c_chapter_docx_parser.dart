@@ -1,15 +1,14 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
 import 'package:csv/csv.dart';
 import 'package:mpsc_combine_ai/admin/bulk_upload/spreadsheet_parser.dart';
+import 'package:mpsc_combine_ai/admin/seed/group_c_word_parsers.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_prelims.dart';
 import 'package:mpsc_combine_ai/models/mcq_item.dart';
 import 'package:mpsc_combine_ai/models/note_item.dart';
 import 'package:mpsc_combine_ai/models/pyq_item.dart';
 import 'package:mpsc_combine_ai/models/test_item.dart';
-import 'package:xml/xml.dart';
 
 class GroupCRevisionTestContent {
   const GroupCRevisionTestContent({
@@ -84,22 +83,17 @@ class GroupCChapterDocxParser {
       );
     }
 
-    final archive = ZipDecoder().decodeBytes(bytes);
-    final document = archive.findFile('word/document.xml');
-    if (document == null) {
-      throw const FormatException('DOCX has no word/document.xml file.');
-    }
-    final xml = XmlDocument.parse(utf8.decode(document.content as List<int>));
-    final body = _firstElement(xml, 'body');
-    if (body == null) {
-      throw const FormatException('DOCX document has no Word document body.');
-    }
-
     final sections = <int, List<_DocxBlock>>{};
     var currentSection = 0;
-    for (final element in body.children.whereType<XmlElement>()) {
-      final block = _readBlock(element);
-      if (block == null || block.text.trim().isEmpty) continue;
+    for (final source in readDocxBlocks(Uint8List.fromList(bytes))) {
+      final block = switch (source) {
+        DocxParagraph() => _DocxBlock(text: source.text),
+        DocxTable() => _DocxBlock(
+          text: source.rows.map((row) => row.join(' | ')).join('\n'),
+          rows: source.rows,
+        ),
+      };
+      if (block.text.trim().isEmpty) continue;
       final sectionNumber = _sectionNumber(block.text, currentSection);
       if (sectionNumber != null) {
         currentSection = sectionNumber;
@@ -188,7 +182,9 @@ class GroupCChapterDocxParser {
       for (final row in rows)
         [
           for (var index = 0; index < width; index++)
-            index < row.length ? row[index] : '',
+            index < row.length
+                ? row[index].replaceAll('|', r'\|').replaceAll('\n', '<br>')
+                : '',
         ],
     ];
     final header = normalized.first;
@@ -611,53 +607,6 @@ int? _sectionNumber(String text, int currentSection) {
     return int.tryParse(numberedHeading.group(1)!);
   }
   return null;
-}
-
-XmlElement? _firstElement(XmlNode root, String localName) {
-  for (final node in _descendants(root)) {
-    if (node is XmlElement && node.name.local == localName) return node;
-  }
-  return null;
-}
-
-Iterable<XmlNode> _descendants(XmlNode root) sync* {
-  for (final child in root.children) {
-    yield child;
-    yield* _descendants(child);
-  }
-}
-
-_DocxBlock? _readBlock(XmlElement element) {
-  if (element.name.local == 'p') {
-    final text = _elementText(element).trim();
-    return text.isEmpty ? null : _DocxBlock(text: text);
-  }
-  if (element.name.local != 'tbl') return null;
-  final rows = <List<String>>[];
-  for (final row in _descendants(element).whereType<XmlElement>()) {
-    if (row.name.local != 'tr') continue;
-    final cells = <String>[];
-    for (final cell in row.children.whereType<XmlElement>()) {
-      if (cell.name.local == 'tc') cells.add(_elementText(cell).trim());
-    }
-    if (cells.any((cell) => cell.isNotEmpty)) rows.add(cells);
-  }
-  if (rows.isEmpty) return null;
-  return _DocxBlock(
-    text: rows.map((row) => row.join(' | ')).join('\n'),
-    rows: rows,
-  );
-}
-
-String _elementText(XmlElement element) {
-  final output = StringBuffer();
-  for (final node in _descendants(element)) {
-    if (node is! XmlElement) continue;
-    if (node.name.local == 't') output.write(node.innerText);
-    if (node.name.local == 'tab') output.write('\t');
-    if (node.name.local == 'br') output.write('\n');
-  }
-  return output.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
 class _DocxBlock {

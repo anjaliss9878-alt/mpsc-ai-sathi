@@ -77,7 +77,9 @@ class _DocxImages {
       final id = element.getAttribute('Id');
       final target = element.getAttribute('Target');
       final type = element.getAttribute('Type');
-      if (id != null && target != null && type != null &&
+      if (id != null &&
+          target != null &&
+          type != null &&
           type.endsWith('/image') &&
           element.getAttribute('TargetMode')?.toLowerCase() != 'external') {
         _targets[id] = target;
@@ -93,12 +95,18 @@ class _DocxImages {
   String? tokenFor(String id) {
     final target = _targets[id];
     if (target == null) {
-      throw GroupCWordFormatException('Missing embedded image relationship: $id.');
+      throw GroupCWordFormatException(
+        'Missing embedded image relationship: $id.',
+      );
     }
     final uri = Uri.parse('word/document.xml').resolve(target);
     final path = uri.path.startsWith('/') ? uri.path.substring(1) : uri.path;
-    if (uri.hasScheme || uri.hasAuthority || uri.hasQuery || uri.hasFragment ||
-        !path.startsWith('word/media/') || path.contains(r'\') ||
+    if (uri.hasScheme ||
+        uri.hasAuthority ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        !path.startsWith('word/media/') ||
+        path.contains(r'\') ||
         path.split('/').any((part) => part == '..' || part == '.')) {
       throw GroupCWordFormatException('Invalid embedded image path: $target.');
     }
@@ -121,12 +129,14 @@ class _DocxImages {
       if (bytes.isEmpty) {
         throw GroupCWordFormatException('Embedded image is empty: $path.');
       }
-      images.add(GroupCDocxImage(
-        bytes: bytes,
-        fileName: fileName,
-        contentType: contentType,
-        extension: extension,
-      ));
+      images.add(
+        GroupCDocxImage(
+          bytes: bytes,
+          fileName: fileName,
+          contentType: contentType,
+          extension: extension,
+        ),
+      );
       return images.length - 1;
     });
     return '![चित्र](__DOCX_IMG_${index}__)';
@@ -158,45 +168,68 @@ List<DocxBlock> readDocxBlocks(Uint8List bytes) => _readDocx(bytes).$1;
     orElse: () => throw const GroupCWordFormatException('Empty document.'),
   );
   final blocks = <DocxBlock>[];
-  for (final child in body.childElements) {
+  Iterable<XmlElement> tableChildren(XmlElement parent, String name) sync* {
+    for (final element in parent.childElements) {
+      if (element.name.local == name) {
+        yield element;
+      } else if (const {'sdt', 'sdtContent', 'customXml', 'ins'}
+          .contains(element.name.local)) {
+        yield* tableChildren(element, name);
+      }
+    }
+  }
+
+  void readBlock(XmlElement child, List<DocxBlock> output) {
     switch (child.name.local) {
       case 'p':
         final paragraph = _readParagraph(child, images);
-        if (paragraph.text.trim().isNotEmpty) blocks.add(paragraph);
+        if (paragraph.text.trim().isNotEmpty) output.add(paragraph);
       case 'tbl':
         final rows = <List<String>>[];
         var hasDrawing = false;
         var hasMath = false;
-        for (final row in child.childElements.where(
-          (e) => e.name.local == 'tr',
-        )) {
+        for (final row in tableChildren(child, 'tr')) {
           final cells = <String>[];
-          for (final cell in row.childElements.where(
-            (e) => e.name.local == 'tc',
-          )) {
-            final paragraphs = cell.childElements
-                .where((e) => e.name.local == 'p')
-                .map((paragraph) => _readParagraph(paragraph, images))
-                .toList();
-            if (paragraphs.any((paragraph) => paragraph.hasDrawing)) {
-              hasDrawing = true;
+          for (final cell in tableChildren(row, 'tc')) {
+            final nested = <DocxBlock>[];
+            for (final element in cell.childElements) {
+              readBlock(element, nested);
             }
-            if (paragraphs.any((paragraph) => paragraph.hasMath)) {
-              hasMath = true;
+            final parts = <String>[];
+            for (final block in nested) {
+              switch (block) {
+                case DocxParagraph():
+                  hasDrawing |= block.hasDrawing;
+                  hasMath |= block.hasMath;
+                  parts.add(block.text.trim());
+                case DocxTable():
+                  hasDrawing |= block.hasDrawing;
+                  hasMath |= block.hasMath;
+                  parts.add(block.rows.map((r) => r.join(' | ')).join('\n'));
+              }
             }
-            cells.add(
-              paragraphs
-                  .map((paragraph) => paragraph.text.trim())
-                  .where((text) => text.isNotEmpty)
-                  .join('\n'),
-            );
+            cells.add(parts.where((text) => text.isNotEmpty).join('\n'));
           }
           rows.add(cells);
         }
         if (rows.isNotEmpty) {
-          blocks.add(DocxTable(rows, hasDrawing: hasDrawing, hasMath: hasMath));
+          output.add(DocxTable(rows, hasDrawing: hasDrawing, hasMath: hasMath));
         }
+      case 'sdt' || 'sdtContent' || 'customXml' || 'ins' || 'smartTag':
+        for (final element in child.childElements) {
+          readBlock(element, output);
+        }
+      case 'altChunk':
+        throw const GroupCWordFormatException(
+          'This document contains embedded content that cannot be imported. '
+          'Open it in Word, convert the embedded content to document text, '
+          'and save it as DOCX before importing.',
+        );
     }
+  }
+
+  for (final child in body.childElements) {
+    readBlock(child, blocks);
   }
   return (blocks, images?.images ?? const []);
 }
@@ -236,7 +269,22 @@ DocxParagraph _readParagraph(XmlElement p, _DocxImages? images) {
       return;
     }
     if (run.name.local != 'r') {
-      if (run.name.local == 'pPr') return;
+      if (run.name.local == 'pPr' || run.name.local == 'rPr') return;
+      if (run.name.local == 't') {
+        text.write(run.innerText);
+        markdown.write(run.innerText);
+        return;
+      }
+      if (run.name.local == 'br' || run.name.local == 'cr') {
+        text.write('\n');
+        markdown.write('\n');
+        return;
+      }
+      if (run.name.local == 'tab') {
+        text.write(' ');
+        markdown.write(' ');
+        return;
+      }
       for (final child in run.childElements) {
         visit(child);
       }
@@ -256,11 +304,11 @@ DocxParagraph _readParagraph(XmlElement p, _DocxImages? images) {
     final alignment = properties.isEmpty
         ? null
         : properties.first.childElements
-            .where((property) => property.name.local == 'vertAlign')
-            .expand((property) => property.attributes)
-            .where((attribute) => attribute.name.local == 'val')
-            .map((attribute) => attribute.value)
-            .firstOrNull;
+              .where((property) => property.name.local == 'vertAlign')
+              .expand((property) => property.attributes)
+              .where((attribute) => attribute.name.local == 'val')
+              .map((attribute) => attribute.value)
+              .firstOrNull;
     final runText = StringBuffer();
     void flushText() {
       var value = runText.toString();
@@ -277,6 +325,7 @@ DocxParagraph _readParagraph(XmlElement p, _DocxImages? images) {
         markdown.write(value);
       }
     }
+
     for (final node in run.childElements) {
       switch (node.name.local) {
         case 't':
@@ -290,14 +339,46 @@ DocxParagraph _readParagraph(XmlElement p, _DocxImages? images) {
           final elements = [node, ...node.descendants.whereType<XmlElement>()];
           var extracted = false;
           var unsupported = false;
+          final textBoxes = elements.where(
+            (e) => e.name.local == 'txbxContent',
+          );
+          for (final box in textBoxes) {
+            for (final paragraph
+                in box.descendants.whereType<XmlElement>().where(
+                  (e) =>
+                      e.name.local == 'p' &&
+                      !e.ancestors
+                          .whereType<XmlElement>()
+                          .takeWhile((a) => a != box)
+                          .any((a) => a.name.local == 'p'),
+                )) {
+              final content = _readParagraph(paragraph, images);
+              if (content.text.trim().isNotEmpty) {
+                text.write('\n${content.text}\n');
+                markdown.write('\n${content.markdown}\n');
+                extracted = true;
+              }
+              hasDrawing |= content.hasDrawing;
+            }
+          }
           for (final element in elements) {
+            if (element.ancestors.whereType<XmlElement>().any(
+              (ancestor) => ancestor.name.local == 'txbxContent',
+            )) {
+              continue;
+            }
             if (element.name.local != 'blip' &&
                 element.name.local != 'imagedata') {
               continue;
             }
-            final attribute = element.attributes.where((attribute) =>
-              attribute.name.local == (element.name.local == 'blip' ? 'embed' : 'id') &&
-              attribute.name.prefix != null).firstOrNull;
+            final attribute = element.attributes
+                .where(
+                  (attribute) =>
+                      attribute.name.local ==
+                          (element.name.local == 'blip' ? 'embed' : 'id') &&
+                      attribute.name.prefix != null,
+                )
+                .firstOrNull;
             if (attribute == null || images == null) {
               unsupported = true;
               continue;
@@ -316,7 +397,11 @@ DocxParagraph _readParagraph(XmlElement p, _DocxImages? images) {
             final descriptions = [
               for (final element in elements)
                 for (final attribute in element.attributes)
-                  if (const ['descr', 'alt', 'title'].contains(attribute.name.local) &&
+                  if (const [
+                        'descr',
+                        'alt',
+                        'title',
+                      ].contains(attribute.name.local) &&
                       attribute.value.trim().isNotEmpty)
                     attribute.value.trim(),
             ];
@@ -326,10 +411,16 @@ DocxParagraph _readParagraph(XmlElement p, _DocxImages? images) {
             text.write(description);
             markdown.write(description);
           }
+        default:
+          if (node.name.local != 'rPr') {
+            flushText();
+            visit(node);
+          }
       }
     }
     flushText();
   }
+
   visit(p);
   return DocxParagraph(
     text: text.toString(),
@@ -391,7 +482,9 @@ String _scriptText(String value, String alignment) {
   if (trimmed.isEmpty) return value;
   final prefix = value.substring(0, value.length - value.trimLeft().length);
   final suffix = value.substring(value.trimRight().length);
-  if (trimmed.runes.every((rune) => normal.contains(String.fromCharCode(rune)))) {
+  if (trimmed.runes.every(
+    (rune) => normal.contains(String.fromCharCode(rune)),
+  )) {
     final converted = trimmed.runes
         .map((rune) => scripts[normal.indexOf(String.fromCharCode(rune))])
         .join();
@@ -557,9 +650,9 @@ McqParseResult parseMcqLines(Iterable<String> rawLines) {
     final ans = _answerStart.firstMatch(line);
     if (ans != null && state < 3) {
       var value = ans.group(1)!;
-      final expl = RegExp(r'(?:स्पष्टीकरण|Explanation)\s*[:：\-]').firstMatch(
-        value,
-      );
+      final expl = RegExp(
+        r'(?:स्पष्टीकरण|Explanation)\s*[:：\-]',
+      ).firstMatch(value);
       if (expl != null) {
         explanation.write(value.substring(expl.end).trim());
         value = value.substring(0, expl.start);
@@ -678,6 +771,28 @@ GroupCNotesResult parseGroupCNotesDocx(Uint8List bytes) {
   return parseGroupCNotesBlocks(blocks, images: images);
 }
 
+GroupCNotesResult parseGroupCNotesMarkdown(Uint8List bytes) {
+  final markdown = utf8.decode(bytes).replaceFirst('\uFEFF', '');
+  if (markdown.trim().isEmpty) {
+    throw const GroupCWordFormatException('The notes file has no content.');
+  }
+  final headings = RegExp(r'^#{1,6}\s+.+$', multiLine: true)
+      .allMatches(markdown)
+      .length;
+  final tables = RegExp(
+    r'^\s*\|?[\s:|-]*---[\s:|-]*\|[\s:|-]*$|<table\b',
+    multiLine: true,
+    caseSensitive: false,
+  ).allMatches(markdown).length;
+  return GroupCNotesResult(
+    markdown: markdown,
+    practice: const [],
+    headingCount: headings,
+    tableCount: tables,
+    warnings: const [],
+  );
+}
+
 GroupCNotesResult parseGroupCNotesBlocks(
   List<DocxBlock> blocks, {
   List<GroupCDocxImage> images = const [],
@@ -710,7 +825,7 @@ GroupCNotesResult parseGroupCNotesBlocks(
   var headings = 0;
   var tables = 0;
   var title = '';
-  for (final block in blocks.take(split)) {
+  for (final block in blocks) {
     switch (block) {
       case DocxParagraph():
         final text = block.markdown.trim();
@@ -793,7 +908,8 @@ String _tableToMarkdown(List<List<String>> rows) {
   final lines = <String>[];
   for (var r = 0; r < rows.length; r++) {
     final cells = [
-      for (var c = 0; c < width; c++) c < rows[r].length ? cell(rows[r][c]) : '',
+      for (var c = 0; c < width; c++)
+        c < rows[r].length ? cell(rows[r][c]) : '',
     ];
     lines.add('| ${cells.join(' | ')} |');
     if (r == 0) lines.add('| ${List.filled(width, '---').join(' | ')} |');
@@ -862,9 +978,7 @@ GroupCPyqResult parseGroupCPyqBlocks(List<DocxBlock> blocks) {
 
   void addRecord(Map<String, String> r, int fallbackNumber) {
     final question = (r['question'] ?? '').trim();
-    final options = [
-      for (var i = 1; i <= 4; i++) (r['option$i'] ?? '').trim(),
-    ];
+    final options = [for (var i = 1; i <= 4; i++) (r['option$i'] ?? '').trim()];
     final answer = (r['answer'] ?? '').trim();
     final cancelled = answer.toLowerCase().contains('cancel');
     int? correct;
@@ -899,7 +1013,9 @@ GroupCPyqResult parseGroupCPyqBlocks(List<DocxBlock> blocks) {
         isCancelled: cancelled,
         marks:
             double.tryParse(
-              normalizeDigits(r['marks'] ?? '').replaceAll(RegExp(r'[^0-9.]'), ''),
+              normalizeDigits(
+                r['marks'] ?? '',
+              ).replaceAll(RegExp(r'[^0-9.]'), ''),
             ) ??
             1,
         explanation: (r['explanation'] ?? '').trim(),
@@ -1055,9 +1171,7 @@ String pyqSubjectIdFor(GroupCCrashCourseSubject subject, String subjectName) {
   if (subject.pyqSubjectIds.length > 1) {
     final n = subjectName.toLowerCase();
     final reasoning =
-        n.contains('reason') ||
-        n.contains('बुद्धि') ||
-        n.contains('तर्क');
+        n.contains('reason') || n.contains('बुद्धि') || n.contains('तर्क');
     return subject.pyqSubjectIds[reasoning ? 1 : 0];
   }
   return subject.pyqSubjectIds.first;
@@ -1075,11 +1189,12 @@ int? detectNotesChapterNumber(String fileName, {String subjectId = 'history'}) {
     'economy' => r'(?:economics|economy|eco|e)',
     'science' => r'(?:science|sci|s)',
     'current_affairs' => r'(?:current|module|ca|c)',
-      'aptitude' => r'(?:maths|math|csat|mr|m)',
+    'aptitude' => r'(?:maths|math|csat|mr|m)',
     _ => 'h',
   };
   final match = RegExp(
-    '^$prefix' r'[\s_\-]*([0-9]+)(?![0-9A-Za-z])',
+    '^$prefix'
+    r'[\s_\-]*([0-9]+)(?![0-9A-Za-z])',
     caseSensitive: false,
   ).firstMatch(fileName.trim());
   return match == null ? null : int.tryParse(match.group(1)!);
@@ -1097,7 +1212,8 @@ int? detectMcqSetNumber(String fileName, {String subjectId = 'history'}) {
     _ => 'hm',
   };
   final match = RegExp(
-    '^$prefix' r'[\s_\-]*([0-9]+)(?![0-9A-Za-z])',
+    '^$prefix'
+    r'[\s_\-]*([0-9]+)(?![0-9A-Za-z])',
     caseSensitive: false,
   ).firstMatch(fileName.trim());
   final number = match == null ? null : int.tryParse(match.group(1)!);

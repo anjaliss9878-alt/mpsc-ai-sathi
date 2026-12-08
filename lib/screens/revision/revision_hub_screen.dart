@@ -13,6 +13,7 @@ import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/smart_trick_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/widgets/notes_markdown.dart';
 
 /// Revision hub: smart cards from notes, flashcards, AI summary shortcut,
 /// memory tricks, and a revision timer.
@@ -202,7 +203,7 @@ class _SmartCardsScreen extends StatelessWidget {
                       (line) => ListTile(
                         dense: true,
                         leading: const Icon(Icons.chevron_right, size: 16),
-                        title: Text(line),
+                        title: NotesMarkdown(data: line),
                       ),
                     ),
                     TextButton(

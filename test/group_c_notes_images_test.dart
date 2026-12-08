@@ -53,7 +53,7 @@ Future<FakeFirebaseFirestore> _openNote(
 }
 
 void main() {
-  testWidgets('wide GFM tables scroll and display table-cell images', (
+  testWidgets('wide GFM tables wrap and display table-cell images', (
     tester,
   ) async {
     await _openNote(
@@ -67,7 +67,7 @@ void main() {
 ''',
     );
     final table = tester.widget<Table>(find.byType(Table));
-    expect(table.defaultColumnWidth, isA<IntrinsicColumnWidth>());
+    expect(table.defaultColumnWidth, isA<FlexColumnWidth>());
     expect(table.border, isNotNull);
     final horizontal = find.ancestor(
       of: find.byType(Table),
@@ -77,17 +77,8 @@ void main() {
             widget.scrollDirection == Axis.horizontal,
       ),
     );
-    expect(horizontal, findsOneWidget);
-    final scrollable = find.descendant(
-      of: horizontal,
-      matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is Scrollable && widget.axisDirection == AxisDirection.right,
-      ),
-    );
-    final position = tester.state<ScrollableState>(scrollable).position;
-    expect(position.maxScrollExtent, greaterThan(0));
-    position.jumpTo(position.maxScrollExtent);
+    expect(horizontal, findsNothing);
+    expect(tester.getRect(find.byType(Table)).right, lessThanOrEqualTo(360));
     await tester.pumpAndSettle();
     expect(find.text('चित्र लोड करता आले नाही.'), findsOneWidget);
     await tester.tap(

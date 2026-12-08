@@ -190,6 +190,14 @@ Re-uploading the same chapter or set updates its deterministic documents.
 Existing separately seeded chapter records and admin-authored titles are not
 deleted or renamed; review legacy content if it is still visible.
 
+Group C Content Upload accepts UTF-8 `.md` / `.markdown` notes as well as
+`.docx`. DOCX practice questions remain in the note and are also extracted
+into quick practice when recognized. Older imports may have omitted text after
+the first practice question or inside nested Word content: re-upload the
+original file to recover it. In the separate Admin Notes editor, Upload DOCX
+adds an attachment only; it does not populate Markdown. Paste the text there,
+or use Group C Content Upload for the course importer.
+
 For Geography, names such as `G 1.docx`, `Geo 1.docx`, and
 `Geography 1.docx` map to chapters 1–10; `GM1.docx`, `GM2.docx`, and so on
 identify MCQ sets. Embedded PNG, JPEG, WebP and GIF images are uploaded to

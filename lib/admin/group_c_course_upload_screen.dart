@@ -17,6 +17,7 @@ import 'package:mpsc_combine_ai/services/link_launcher.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/pyq_repository.dart';
 import 'package:mpsc_combine_ai/services/storage_service.dart';
+import 'package:mpsc_combine_ai/widgets/notes_markdown.dart';
 
 class AdminGroupCCourseUploadScreen extends StatelessWidget {
   const AdminGroupCCourseUploadScreen({
@@ -111,13 +112,15 @@ class _McqTestsTabState extends State<_McqTestsTab> {
 
   void _edit(GroupCMcqTest item) {
     final subjectId = _subjectId;
-    Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => AdminTestFormScreen(
-        existing: item.test,
-        onSaveCourseTest: (test) =>
-            widget.repository.updateMcqTest(subjectId, test),
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AdminTestFormScreen(
+          existing: item.test,
+          onSaveCourseTest: (test) =>
+              widget.repository.updateMcqTest(subjectId, test),
+        ),
       ),
-    ));
+    );
   }
 
   @override
@@ -141,23 +144,31 @@ class _McqTestsTabState extends State<_McqTestsTab> {
         stream: widget.repository.watchMcqTests(_subjectId),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return _UploadError(message: 'Could not load MCQ tests: ${snapshot.error}');
+            return _UploadError(
+              message: 'Could not load MCQ tests: ${snapshot.error}',
+            );
           }
-          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-          if (snapshot.data!.isEmpty) return const Text('No MCQ tests uploaded.');
-          return Column(children: [
-            for (final item in snapshot.data!)
-              AdminListTile(
-                title: item.test.title,
-                subtitle: item.isFreePreview ? 'FREE DEMO' : 'Locked',
-                icon: Icons.quiz_outlined,
-                onEdit: () => _edit(item),
-                onDelete: () => _delete(item),
-                onToggleActive: () => _toggle(item),
-                isActive: item.isFreePreview,
-                toggleTooltip: 'Toggle Free Preview',
-              ),
-          ]);
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.data!.isEmpty) {
+            return const Text('No MCQ tests uploaded.');
+          }
+          return Column(
+            children: [
+              for (final item in snapshot.data!)
+                AdminListTile(
+                  title: item.test.title,
+                  subtitle: item.isFreePreview ? 'FREE DEMO' : 'Locked',
+                  icon: Icons.quiz_outlined,
+                  onEdit: () => _edit(item),
+                  onDelete: () => _delete(item),
+                  onToggleActive: () => _toggle(item),
+                  isActive: item.isFreePreview,
+                  toggleTooltip: 'Toggle Free Preview',
+                ),
+            ],
+          );
         },
       ),
     ],
@@ -199,16 +210,21 @@ class _PricingTabState extends State<_PricingTab> {
         !mrp.isFinite ||
         price < 0 ||
         mrp < price) {
-      showAdminMessage(context, 'Enter valid prices; MRP must be at least the selling price.');
+      showAdminMessage(
+        context,
+        'Enter valid prices; MRP must be at least the selling price.',
+      );
       return;
     }
     setState(() => _saving = true);
     try {
-      await widget.repository.savePricing(GroupCCoursePricing(
-        sellingPrice: price,
-        mrp: mrp,
-        offerLabel: _offer.text,
-      ));
+      await widget.repository.savePricing(
+        GroupCCoursePricing(
+          sellingPrice: price,
+          mrp: mrp,
+          offerLabel: _offer.text,
+        ),
+      );
       if (mounted) showAdminMessage(context, 'Course pricing saved.');
     } catch (error) {
       if (mounted) showAdminError(context, error);
@@ -222,7 +238,9 @@ class _PricingTabState extends State<_PricingTab> {
     future: _initial,
     builder: (context, snapshot) {
       if (snapshot.hasError) {
-        return _UploadError(message: 'Could not load pricing: ${snapshot.error}');
+        return _UploadError(
+          message: 'Could not load pricing: ${snapshot.error}',
+        );
       }
       if (snapshot.connectionState != ConnectionState.done) {
         return const Center(child: CircularProgressIndicator());
@@ -239,14 +257,27 @@ class _PricingTabState extends State<_PricingTab> {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          TextField(controller: _price, keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Selling Price (₹)')),
-          TextField(controller: _mrp, keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'MRP (₹)')),
-          TextField(controller: _offer,
-              decoration: const InputDecoration(labelText: 'Offer Label (optional)')),
+          TextField(
+            controller: _price,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Selling Price (₹)'),
+          ),
+          TextField(
+            controller: _mrp,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'MRP (₹)'),
+          ),
+          TextField(
+            controller: _offer,
+            decoration: const InputDecoration(
+              labelText: 'Offer Label (optional)',
+            ),
+          ),
           const SizedBox(height: 16),
-          FilledButton(onPressed: _saving ? null : _save, child: const Text('Save pricing')),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: const Text('Save pricing'),
+          ),
         ],
       );
     },
@@ -648,8 +679,12 @@ class _RevisionNoteUploadTabState extends State<_RevisionNoteUploadTab> {
   Future<void> _seedDemo() async {
     setState(() => _isSeeding = true);
     try {
-      final created = await seedGroupCFreeDemo(firestore: widget.repository.firestore);
-      if (mounted) showAdminMessage(context, 'Free Demo seeded: $created new documents.');
+      final created = await seedGroupCFreeDemo(
+        firestore: widget.repository.firestore,
+      );
+      if (mounted) {
+        showAdminMessage(context, 'Free Demo seeded: $created new documents.');
+      }
     } catch (error) {
       if (mounted) showAdminError(context, error);
     } finally {
@@ -789,13 +824,13 @@ class _RevisionNoteUploadTabState extends State<_RevisionNoteUploadTab> {
                     builder: (context) => AlertDialog(
                       title: Text(note.title),
                       content: SingleChildScrollView(
-                        child: Text(
-                          note.markdown.isEmpty
-                              ? note.pdfFileName.isEmpty
+                        child: note.markdown.isEmpty
+                            ? Text(
+                                note.pdfFileName.isEmpty
                                     ? 'PDF uploaded'
-                                    : note.pdfFileName
-                              : note.markdown,
-                        ),
+                                    : note.pdfFileName,
+                              )
+                            : NotesMarkdown(data: note.markdown),
                       ),
                       actions: [
                         if (note.pdfUrl.isNotEmpty)

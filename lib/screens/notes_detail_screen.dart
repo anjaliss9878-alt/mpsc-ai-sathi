@@ -69,14 +69,20 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
     if (_inheritanceStarted) return;
     _inheritanceStarted = true;
     try {
-      final subject = await notesRepository.getSubject(widget.chapter.subjectId);
+      final subject = await notesRepository.getSubject(
+        widget.chapter.subjectId,
+      );
       var isDemo = subject?.isFreeDemo == true;
       var parentId = widget.chapter.parentChapterId;
       final visited = <String>{widget.chapter.id};
       while (!isDemo && parentId.isNotEmpty) {
-        if (!visited.add(parentId)) throw StateError('Chapter ancestry contains a cycle.');
+        if (!visited.add(parentId)) {
+          throw StateError('Chapter ancestry contains a cycle.');
+        }
         final parent = await notesRepository.getChapter(parentId);
-        if (parent == null) throw StateError('Parent chapter $parentId was not found.');
+        if (parent == null) {
+          throw StateError('Parent chapter $parentId was not found.');
+        }
         isDemo = parent.isFreeDemo;
         parentId = parent.parentChapterId;
       }
@@ -280,8 +286,12 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
           final isGroupCContent =
               notes?.examId == kGroupCPrelimsExamId ||
               isGroupCPrelimsSubjectId(chapter.subjectId);
-          final isDemo = widget.inheritedFreeDemo || _inheritedDemo == true || chapter.isFreeDemo ||
-              notes?.isFreeDemo == true || notes?.isFreePreview == true;
+          final isDemo =
+              widget.inheritedFreeDemo ||
+              _inheritedDemo == true ||
+              chapter.isFreeDemo ||
+              notes?.isFreeDemo == true ||
+              notes?.isFreePreview == true;
           if (isGroupCContent && !(isDemo && authService.currentUser != null)) {
             if (_hasGroupCAccess == null) {
               _loadGroupCAccess();
@@ -290,7 +300,9 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
             if (!_hasGroupCAccess!) {
               _loadInheritedDemo();
               if (_inheritanceError != null) {
-                return ErrorState(message: 'Could not verify demo access: $_inheritanceError');
+                return ErrorState(
+                  message: 'Could not verify demo access: $_inheritanceError',
+                );
               }
               if (_inheritedDemo == null) {
                 return const LoadingState();
@@ -466,9 +478,9 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                               ),
                         ),
                         const SizedBox(height: 10),
-                        Text(
-                          revisionExtra,
-                          style: const TextStyle(height: 1.45),
+                        NotesMarkdown(
+                          data: revisionExtra,
+                          textStyle: const TextStyle(height: 1.45),
                         ),
                       ],
                     ),
@@ -748,69 +760,69 @@ class _ChapterHero extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Stack(
-              children: [
-                Positioned.fill(
-                  child: thumb.isNotEmpty
-                      ? StorageImage(storedUrl: thumb, fit: BoxFit.cover)
-                      : const ColoredBox(color: AppColors.navy),
-                ),
-                const Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0x33071530), Color(0xE60A1F44)],
-                      ),
+            children: [
+              Positioned.fill(
+                child: thumb.isNotEmpty
+                    ? StorageImage(storedUrl: thumb, fit: BoxFit.cover)
+                    : const ColoredBox(color: AppColors.navy),
+              ),
+              const Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x33071530), Color(0xE60A1F44)],
                     ),
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 48, 16, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.orange,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          'Topic $topicNumber',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 12,
-                          ),
-                        ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 48, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
                       ),
-                      const SizedBox(height: 10),
-                      Text(
-                        title,
+                      decoration: BoxDecoration(
+                        color: AppColors.orange,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        'Topic $topicNumber',
                         style: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w800,
-                          fontSize: 22,
-                          height: 1.25,
+                          fontSize: 12,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        subtitle,
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontWeight: FontWeight.w600,
-                        ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 22,
+                        height: 1.25,
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
+          ),
           if (updatedAt != null)
             ColoredBox(
               color: Colors.white,
@@ -1154,9 +1166,9 @@ class _ContentSection extends StatelessWidget {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Text(
-                        point,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      child: NotesMarkdown(
+                        data: point,
+                        textStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: AppColors.textSecondary,
                           height: 1.45,
                         ),

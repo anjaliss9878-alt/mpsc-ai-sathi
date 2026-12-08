@@ -66,47 +66,56 @@ class _RecordingStorage extends StorageService {
 }
 
 void main() {
-  test('shuffling retains the answer and distributes legacy and imported banks', () {
-    const options = ['correct', 'wrong 1', 'wrong 2', 'wrong 3'];
-    final counts = List<int>.filled(4, 0);
-    final legacyCounts = List<int>.filled(4, 0);
-    for (var i = 0; i < 1000; i++) {
-      final question = 'Question $i';
-      final legacyOrder = shuffledMcqOptionIndices(
-        options,
-        seed: 'student-view-v1:$question',
-      );
-      final legacyCorrectIndex = legacyOrder.indexOf(0);
-      expect(options[legacyOrder[legacyCorrectIndex]], options.first);
-      legacyCounts[legacyCorrectIndex]++;
-      final imported = shuffleOptionsDeterministic(options, 0, seed: question);
-      final order = shuffledMcqOptionIndices(
-        imported.options,
-        seed: 'student-view-v1:$question',
-      );
-      final displayed = [for (final index in order) imported.options[index]];
-      final newCorrectIndex = order.indexOf(imported.correctIndex);
-      expect(displayed[newCorrectIndex], options.first);
-      counts[newCorrectIndex]++;
-      expect(
-        order,
-        shuffledMcqOptionIndices(
+  test(
+    'shuffling retains the answer and distributes legacy and imported banks',
+    () {
+      const options = ['correct', 'wrong 1', 'wrong 2', 'wrong 3'];
+      final counts = List<int>.filled(4, 0);
+      final legacyCounts = List<int>.filled(4, 0);
+      for (var i = 0; i < 1000; i++) {
+        final question = 'Question $i';
+        final legacyOrder = shuffledMcqOptionIndices(
+          options,
+          seed: 'student-view-v1:$question',
+        );
+        final legacyCorrectIndex = legacyOrder.indexOf(0);
+        expect(options[legacyOrder[legacyCorrectIndex]], options.first);
+        legacyCounts[legacyCorrectIndex]++;
+        final imported = shuffleOptionsDeterministic(
+          options,
+          0,
+          seed: question,
+        );
+        final order = shuffledMcqOptionIndices(
           imported.options,
           seed: 'student-view-v1:$question',
-        ),
-      );
-    }
-    for (final count in [...counts, ...legacyCounts]) {
-      expect(count, inInclusiveRange(190, 310));
-    }
-    final pinned = shuffledMcqOptionIndices(
-      ['before', 'वरील सर्व', 'after one', 'after two'],
-      seed: 'pinned',
-    );
-    expect(pinned[1], 1);
-    expect(pinned[0], 0);
-    expect(pinned.sublist(2).toSet(), {2, 3});
-  });
+        );
+        final displayed = [for (final index in order) imported.options[index]];
+        final newCorrectIndex = order.indexOf(imported.correctIndex);
+        expect(displayed[newCorrectIndex], options.first);
+        counts[newCorrectIndex]++;
+        expect(
+          order,
+          shuffledMcqOptionIndices(
+            imported.options,
+            seed: 'student-view-v1:$question',
+          ),
+        );
+      }
+      for (final count in [...counts, ...legacyCounts]) {
+        expect(count, inInclusiveRange(190, 310));
+      }
+      final pinned = shuffledMcqOptionIndices([
+        'before',
+        'वरील सर्व',
+        'after one',
+        'after two',
+      ], seed: 'pinned');
+      expect(pinned[1], 1);
+      expect(pinned[0], 0);
+      expect(pinned.sublist(2).toSet(), {2, 3});
+    },
+  );
 
   test('reimport keeps the historic bank option order', () {
     final result = shuffleOptionsDeterministic(
@@ -114,7 +123,12 @@ void main() {
       0,
       seed: 'legacy',
     );
-    expect(result.options, ['wrong two', 'all of the above', 'wrong three', 'correct']);
+    expect(result.options, [
+      'wrong two',
+      'all of the above',
+      'wrong three',
+      'correct',
+    ]);
     expect(result.correctIndex, 3);
   });
 
@@ -157,11 +171,15 @@ void main() {
 <w:document xmlns:w="urn:w" xmlns:a="urn:a" xmlns:r="urn:r">
   <w:body><w:p><w:r><w:drawing><a:blip r:embed="rId1"/></w:drawing></w:r></w:p></w:body>
 </w:document>''');
-      final rels = utf8.encode('''
-<Relationships><Relationship Id="rId1" Type="urn:relationships/image" Target="media/photo.$extension"/></Relationships>''');
+      final rels = utf8.encode(
+        '''
+<Relationships><Relationship Id="rId1" Type="urn:relationships/image" Target="media/photo.$extension"/></Relationships>''',
+      );
       final archive = Archive()
         ..addFile(ArchiveFile('word/document.xml', xml.length, xml))
-        ..addFile(ArchiveFile('word/_rels/document.xml.rels', rels.length, rels))
+        ..addFile(
+          ArchiveFile('word/_rels/document.xml.rels', rels.length, rels),
+        )
         ..addFile(ArchiveFile('word/media/photo.$extension', 2, [1, 2]));
       final result = parseGroupCNotesDocx(
         Uint8List.fromList(ZipEncoder().encode(archive)),
@@ -171,82 +189,79 @@ void main() {
     }
   });
 
-  test(
-    'notes upload images before saving with stable paths and URLs',
-    () async {
-      final firestore = FakeFirebaseFirestore();
-      final repo = CrashCourseRepository(firestore: firestore);
-      final storage = _RecordingStorage();
-      final importer = GroupCWordImporter(
-        firestore: firestore,
-        repo: repo,
-        storage: storage,
+  test('notes upload images before saving with stable paths and URLs', () async {
+    final firestore = FakeFirebaseFirestore();
+    final repo = CrashCourseRepository(firestore: firestore);
+    final storage = _RecordingStorage();
+    final importer = GroupCWordImporter(
+      firestore: firestore,
+      repo: repo,
+      storage: storage,
+    );
+    final result = parseGroupCNotesDocx(_imageDocx());
+    final subject = groupCCrashCourseSubjects.first;
+    final id = GroupCWordImporter.noteDocId(subject.id, 'Chapter');
+    for (var run = 0; run < 2; run++) {
+      await importer.importNotes(
+        result,
+        subject: subject,
+        chapterTitle: 'Chapter',
+        isFreePreview: true,
       );
-      final result = parseGroupCNotesDocx(_imageDocx());
-      final subject = groupCCrashCourseSubjects.first;
-      final id = GroupCWordImporter.noteDocId(subject.id, 'Chapter');
-      for (var run = 0; run < 2; run++) {
-        await importer.importNotes(
-          result,
-          subject: subject,
-          chapterTitle: 'Chapter',
-          isFreePreview: true,
-        );
-      }
-      final paths = [
-        for (var i = 0; i < result.images.length; i++)
-          'group_c_notes/${subject.id}/$id/${i}_${sha256.convert(result.images[i].bytes)}.${result.images[i].extension}',
-      ];
-      expect(storage.paths, [...paths, ...paths]);
-      expect(storage.types, [
-        'image/png',
-        'image/jpeg',
-        'image/png',
-        'image/jpeg',
-      ]);
-      final note = (await repo.notes(subject.id).first).single;
-      expect(
-        note.markdown,
-        contains('https://storage.example.test/${paths.first}'),
-      );
-      expect(note.markdown, isNot(contains('__DOCX_IMG_')));
-      expect(
-        note.practiceQuestions.single.question,
-        contains('https://storage.example.test/${paths.last}'),
-      );
+    }
+    final paths = [
+      for (var i = 0; i < result.images.length; i++)
+        'group_c_notes/${subject.id}/$id/${i}_${sha256.convert(result.images[i].bytes)}.${result.images[i].extension}',
+    ];
+    expect(storage.paths, [...paths, ...paths]);
+    expect(storage.types, [
+      'image/png',
+      'image/jpeg',
+      'image/png',
+      'image/jpeg',
+    ]);
+    final note = (await repo.notes(subject.id).first).single;
+    expect(
+      note.markdown,
+      contains('https://storage.example.test/${paths.first}'),
+    );
+    expect(note.markdown, isNot(contains('__DOCX_IMG_')));
+    expect(
+      note.practiceQuestions.single.question,
+      contains('https://storage.example.test/${paths.last}'),
+    );
 
-      final original = result.images.first;
-      final changed = GroupCNotesResult(
-        markdown: result.markdown,
-        practice: result.practice,
-        headingCount: result.headingCount,
-        tableCount: result.tableCount,
-        warnings: result.warnings,
-        images: [
-          GroupCDocxImage(
-            bytes: Uint8List.fromList([9]),
-            fileName: original.fileName,
-            contentType: original.contentType,
-            extension: original.extension,
-          ),
-          ...result.images.skip(1),
-        ],
-      );
-      storage.failAt = storage.paths.length + 2;
-      await expectLater(
-        importer.importNotes(
-          changed,
-          subject: subject,
-          chapterTitle: 'Chapter',
-          isFreePreview: false,
+    final original = result.images.first;
+    final changed = GroupCNotesResult(
+      markdown: result.markdown,
+      practice: result.practice,
+      headingCount: result.headingCount,
+      tableCount: result.tableCount,
+      warnings: result.warnings,
+      images: [
+        GroupCDocxImage(
+          bytes: Uint8List.fromList([9]),
+          fileName: original.fileName,
+          contentType: original.contentType,
+          extension: original.extension,
         ),
-        throwsStateError,
-      );
-      expect((await repo.notes(subject.id).first).single.isFreePreview, isTrue);
-      expect(storage.objects[paths.first], [1, 2, 3]);
-      expect((await repo.notes(subject.id).first).single.markdown, note.markdown);
-    },
-  );
+        ...result.images.skip(1),
+      ],
+    );
+    storage.failAt = storage.paths.length + 2;
+    await expectLater(
+      importer.importNotes(
+        changed,
+        subject: subject,
+        chapterTitle: 'Chapter',
+        isFreePreview: false,
+      ),
+      throwsStateError,
+    );
+    expect((await repo.notes(subject.id).first).single.isFreePreview, isTrue);
+    expect(storage.objects[paths.first], [1, 2, 3]);
+    expect((await repo.notes(subject.id).first).single.markdown, note.markdown);
+  });
 
   test('Format A columnar table with cancelled question', () {
     final result = parseGroupCPyqBlocks([
@@ -317,7 +332,7 @@ void main() {
     },
   );
 
-  test('Format B splits notes from practice questions', () {
+  test('Format B retains notes and extracts practice questions', () {
     final result = parseGroupCNotesBlocks([
       p('प्रकरण १', h: 1),
       p('माहिती'),
@@ -337,7 +352,7 @@ void main() {
     expect(result.practice, hasLength(1));
     expect(result.practice.first.correctIndex, 1);
     expect(result.markdown, contains('| A | B |'));
-    expect(result.markdown, isNot(contains('प्रश्न?')));
+    expect(result.markdown, contains('प्रश्न?'));
   });
 
   test('file names map to chapter and set numbers', () {
@@ -611,7 +626,7 @@ void main() {
     ];
     final result = parseGroupCNotesBlocks(blocks);
     expect(result.practice, hasLength(100));
-    expect(result.markdown, isNot(contains('मेगा टेस्ट')));
+    expect(result.markdown, contains('मेगा टेस्ट'));
   });
 
   test('tests are split into fixed-size parts', () {

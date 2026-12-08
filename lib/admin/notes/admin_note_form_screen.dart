@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:mpsc_combine_ai/admin/widgets/admin_file_pick_button.dart';
 import 'package:mpsc_combine_ai/admin/widgets/admin_scaffold.dart';
 import 'package:mpsc_combine_ai/admin/widgets/admin_select_field.dart';
@@ -25,6 +24,7 @@ import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/utils/firebase_storage_url.dart';
 import 'package:mpsc_combine_ai/utils/pdf_meta.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
+import 'package:mpsc_combine_ai/widgets/notes_markdown.dart';
 import 'package:mpsc_combine_ai/widgets/topic_pdf_viewer.dart';
 
 String _attachmentTypeFor(String fileName) {
@@ -115,7 +115,8 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
       TextEditingController();
   late final TextEditingController _tagsController = TextEditingController();
   late final TextEditingController _sourceController = TextEditingController();
-  late final TextEditingController _markdownController = TextEditingController();
+  late final TextEditingController _markdownController =
+      TextEditingController();
   late final TextEditingController _pointsController = TextEditingController();
   late final TextEditingController _summaryController = TextEditingController();
 
@@ -261,8 +262,9 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
     if (note.subjectId.isNotEmpty) _subjectId = note.subjectId;
     if (note.chapterId.isNotEmpty) _chapterId = note.chapterId;
     if (note.topicId.isNotEmpty) _topicId = note.topicId;
-    _titleController.text =
-        note.title.trim().isNotEmpty ? note.title : _titleController.text;
+    _titleController.text = note.title.trim().isNotEmpty
+        ? note.title
+        : _titleController.text;
     _descriptionController.text = note.description;
     _tagsController.text = note.tags.join(', ');
     _sourceController.text = note.source;
@@ -362,7 +364,9 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
       return;
     }
     if (bytes.isEmpty) {
-      if (mounted) showAdminMessage(context, 'Could not read the selected PDF.');
+      if (mounted) {
+        showAdminMessage(context, 'Could not read the selected PDF.');
+      }
       return;
     }
     setState(() {
@@ -487,7 +491,9 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
     final confirmed = await confirmDelete(context, attachment.name);
     if (!confirmed) return;
     setState(() {
-      _attachments = _attachments.where((a) => a.url != attachment.url).toList();
+      _attachments = _attachments
+          .where((a) => a.url != attachment.url)
+          .toList();
       if (attachment.type == 'pdf') {
         _pdfBlocks = [];
         _pdfStoragePath = '';
@@ -577,7 +583,7 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
       final wasCreate = _noteId == null || _noteId!.isEmpty;
       final title = _titleController.text.trim().isEmpty
           ? (_topics.where((t) => t.id == _topicId).firstOrNull?.title ??
-              _chapterTitle)
+                _chapterTitle)
           : _titleController.text.trim();
       final groupingChapterId = _chapterId;
       final topicId = _leafId;
@@ -592,8 +598,12 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
         language: _language,
         difficulty: _difficulty,
         source: _sourceController.text.trim(),
-        importantPoints: LineListFieldState.linesFromController(_pointsController),
-        revisionSummary: LineListFieldState.linesFromController(_summaryController),
+        importantPoints: LineListFieldState.linesFromController(
+          _pointsController,
+        ),
+        revisionSummary: LineListFieldState.linesFromController(
+          _summaryController,
+        ),
         contentMarkdown: _markdownController.text.trim(),
         attachments: _attachments,
         pdfStructuredBlocks: _pdfBlocks,
@@ -696,7 +706,10 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
       if (mounted) showAdminError(context, e);
     }
     if (mounted) {
-      showAdminMessage(context, 'Unpublished — hidden from students and student RAG.');
+      showAdminMessage(
+        context,
+        'Unpublished — hidden from students and student RAG.',
+      );
     }
   }
 
@@ -752,7 +765,9 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
     }
     final confirmed = await confirmDelete(
       context,
-      _titleController.text.trim().isEmpty ? 'this note' : _titleController.text.trim(),
+      _titleController.text.trim().isEmpty
+          ? 'this note'
+          : _titleController.text.trim(),
     );
     if (!confirmed) return;
     setState(() => _isDeleting = true);
@@ -793,21 +808,20 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
   @override
   Widget build(BuildContext context) {
     if (!_loaded) {
-      return const Scaffold(
-        body: LoadingState(),
-      );
+      return const Scaffold(body: LoadingState());
     }
     final updatedLabel = _updatedAt == null
         ? 'Not saved yet'
         : 'Last updated: '
-            '${_updatedAt!.day.toString().padLeft(2, '0')}/'
-            '${_updatedAt!.month.toString().padLeft(2, '0')}/'
-            '${_updatedAt!.year}';
+              '${_updatedAt!.day.toString().padLeft(2, '0')}/'
+              '${_updatedAt!.month.toString().padLeft(2, '0')}/'
+              '${_updatedAt!.year}';
     final pdf = _pdf;
     final examItems = uniqueAdminSelectItems([
-      for (final e in (_exams.isEmpty
-          ? [ExamItem.groupBCombined(), ExamItem.mpscCombine()]
-          : _exams))
+      for (final e
+          in (_exams.isEmpty
+              ? [ExamItem.groupBCombined(), ExamItem.mpscCombine()]
+              : _exams))
         AdminSelectItem(id: e.id, label: e.title),
     ]);
     final subjectItems = uniqueAdminSelectItems([
@@ -901,8 +915,10 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
                 ),
               ),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(999),
@@ -938,21 +954,23 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
                   'Non-enrolled students can open this Group C note.',
                 ),
                 value: _isFreePreview,
-                onChanged: (value) =>
-                    setState(() => _isFreePreview = value),
+                onChanged: (value) => setState(() => _isFreePreview = value),
               ),
             if (_examId == kGroupCPrelimsExamId)
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Free Demo / मोफत डेमो'),
                 value: _isFreeDemo,
-                onChanged: (value) => setState(() => _isFreeDemo = value ?? false),
+                onChanged: (value) =>
+                    setState(() => _isFreeDemo = value ?? false),
               ),
             const SizedBox(height: 12),
             AdminSelectField(
               label: 'Subject',
-              value:
-                  committedSelectId(_subjectId, subjectItems.map((e) => e.id)),
+              value: committedSelectId(
+                _subjectId,
+                subjectItems.map((e) => e.id),
+              ),
               items: subjectItems,
               onChanged: _onSubjectChanged,
             ),
@@ -1232,7 +1250,8 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
         ),
         AdminFormSection(
           title: 'Workflow',
-          subtitle: 'Draft stays student-hidden. Publish indexes RAG when a PDF exists.',
+          subtitle:
+              'Draft stays student-hidden. Publish indexes RAG when a PDF exists.',
           icon: Icons.rule_folder_rounded,
           children: [
             Wrap(
@@ -1274,23 +1293,37 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
         ),
         AdminFormSection(
           title: 'Other attachments (optional)',
+          subtitle:
+              'DOCX files are attachments only; their text is not imported here.',
           icon: Icons.attach_file_rounded,
           children: [
-            ..._attachments.where((a) => a.type != 'pdf').map(
-              (a) => Card(
-                margin: const EdgeInsets.only(bottom: 8),
-                elevation: 0,
-                color: AppColors.skySoft,
-                child: ListTile(
-                  leading: Icon(_iconForAttachment(a.type), color: AppColors.navy),
-                  title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Colors.red),
-                    onPressed: () => _removeAttachment(a),
+            ..._attachments
+                .where((a) => a.type != 'pdf')
+                .map(
+                  (a) => Card(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    elevation: 0,
+                    color: AppColors.skySoft,
+                    child: ListTile(
+                      leading: Icon(
+                        _iconForAttachment(a.type),
+                        color: AppColors.navy,
+                      ),
+                      title: Text(
+                        a.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: IconButton(
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.red,
+                        ),
+                        onPressed: () => _removeAttachment(a),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
             Wrap(
               spacing: 10,
               runSpacing: 8,
@@ -1366,7 +1399,8 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
               label: 'Revision Summary',
               initialLines: const [],
               controller: _summaryController,
-              hintText: 'e.g. 1773 — कंपनीच्या कारभारावर संसदीय नियंत्रणाची सुरुवात',
+              hintText:
+                  'e.g. 1773 — कंपनीच्या कारभारावर संसदीय नियंत्रणाची सुरुवात',
               minLines: 5,
             ),
             const SizedBox(height: 12),
@@ -1384,10 +1418,7 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
                         'Nothing to preview yet.',
                         style: TextStyle(color: AppColors.textSecondary),
                       )
-                    : MarkdownBody(
-                        data: _markdownController.text,
-                        selectable: true,
-                      ),
+                    : NotesMarkdown(data: _markdownController.text),
               )
             else
               TextField(

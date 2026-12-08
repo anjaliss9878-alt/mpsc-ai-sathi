@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/widgets/notes_markdown.dart';
 
 /// Displays the AI-generated revision notes for a lesson — architecture
 /// step: "Generate Notes".
@@ -20,7 +21,10 @@ class GeneratedNotesScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: Text('Notes · $topicName', style: const TextStyle(fontWeight: FontWeight.w600)),
+        title: Text(
+          'Notes · $topicName',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
       ),
       body: SafeArea(
         child: ListView(
@@ -38,22 +42,38 @@ class GeneratedNotesScreen extends StatelessWidget {
                   children: [
                     const Row(
                       children: [
-                        Icon(Icons.fact_check_rounded, color: AppColors.navy, size: 18),
+                        Icon(
+                          Icons.fact_check_rounded,
+                          color: AppColors.navy,
+                          size: 18,
+                        ),
                         SizedBox(width: 8),
-                        Text('Summary', style: TextStyle(fontWeight: FontWeight.w700)),
+                        Text(
+                          'Summary',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 8),
-                    Text(summary, style: const TextStyle(fontSize: 13.5, height: 1.5)),
+                    NotesMarkdown(
+                      data: summary,
+                      textStyle: const TextStyle(fontSize: 13.5, height: 1.5),
+                    ),
                   ],
                 ),
               ),
               const SizedBox(height: 18),
             ],
-            const Text('Key Points', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+            const Text(
+              'Key Points',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+            ),
             const SizedBox(height: 12),
             if (notes.isEmpty)
-              const Text('No notes available for this lesson yet.', style: TextStyle(color: AppColors.textSecondary))
+              const Text(
+                'No notes available for this lesson yet.',
+                style: TextStyle(color: AppColors.textSecondary),
+              )
             else
               ...notes.map(
                 (note) => Padding(
@@ -65,10 +85,21 @@ class GeneratedNotesScreen extends StatelessWidget {
                         margin: const EdgeInsets.only(top: 6),
                         width: 8,
                         height: 8,
-                        decoration: BoxDecoration(color: AppColors.orange, borderRadius: BorderRadius.circular(4)),
+                        decoration: BoxDecoration(
+                          color: AppColors.orange,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
                       ),
                       const SizedBox(width: 12),
-                      Expanded(child: Text(note, style: const TextStyle(fontSize: 14.5, height: 1.4))),
+                      Expanded(
+                        child: NotesMarkdown(
+                          data: note,
+                          textStyle: const TextStyle(
+                            fontSize: 14.5,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),

@@ -21,7 +21,7 @@ enum GroupCUploadType {
   final String label;
 }
 
-/// One parsed `.docx` in the bulk preview list.
+/// One parsed file in the bulk preview list.
 class _BulkItem {
   _BulkItem(this.fileName);
 
@@ -106,7 +106,7 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
   }
 
   String _stem(String name) =>
-      name.replaceAll(RegExp(r'\.docx$', caseSensitive: false), '');
+      name.replaceAll(RegExp(r'\.(?:docx|md|markdown)$', caseSensitive: false), '');
 
   void _applyChapterNumber(_BulkItem item, int? number) {
     item.number = number;
@@ -126,7 +126,9 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
       withData: true,
       allowMultiple: _type != GroupCUploadType.yearPyq,
       type: FileType.custom,
-      allowedExtensions: const ['docx'],
+      allowedExtensions: _type == GroupCUploadType.notes
+          ? const ['docx', 'md', 'markdown']
+          : const ['docx'],
     );
     if (picked == null || picked.files.isEmpty) return;
     final items = <_BulkItem>[];
@@ -141,7 +143,10 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
       try {
         switch (_type) {
           case GroupCUploadType.notes:
-            item.notes = parseGroupCNotesDocx(bytes);
+            item.notes = RegExp(r'\.(?:md|markdown)$', caseSensitive: false)
+                    .hasMatch(file.name)
+                ? parseGroupCNotesMarkdown(bytes)
+                : parseGroupCNotesDocx(bytes);
             final chapters = _chapterTitles;
             var number = detectNotesChapterNumber(
               file.name,
@@ -603,6 +608,8 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
                   : '${_items.length} files selected · choose again',
             ),
           ),
+          if (_type == GroupCUploadType.notes)
+            const Text('UTF-8 .md and .markdown notes are also supported.'),
           if (_type == GroupCUploadType.notes && _chapterTitles != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),

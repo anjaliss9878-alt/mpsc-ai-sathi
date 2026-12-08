@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:mpsc_combine_ai/widgets/notes_markdown.dart';
 import 'package:mpsc_combine_ai/models/rag_study_pack.dart';
 import 'package:mpsc_combine_ai/models/test_result.dart';
 import 'package:mpsc_combine_ai/services/test_result_repository.dart';
@@ -65,10 +65,16 @@ class RagSummaryView extends StatelessWidget {
       children: [
         _MdSection(title: 'Detailed Summary', body: summary.detailed),
         _MdSection(title: 'Core Concept', body: summary.shortNotes),
-        _MdSection(title: '2-Minute Revision', body: summary.fiveMinuteRevision),
+        _MdSection(
+          title: '2-Minute Revision',
+          body: summary.fiveMinuteRevision,
+        ),
         _BulletSection(title: 'Important Facts', items: summary.importantFacts),
         _BulletSection(title: 'Exam Focus', items: summary.examPoints),
-        _BulletSection(title: 'Confusing points / traps', items: summary.commonMistakes),
+        _BulletSection(
+          title: 'Confusing points / traps',
+          items: summary.commonMistakes,
+        ),
         RagCitationBlock(citations: summary.citations),
       ],
     );
@@ -129,21 +135,21 @@ class _RagMcqViewState extends State<RagMcqView> {
     });
     try {
       await TestResultRepository.instance.savePracticeAttempt(
-      title: widget.title,
-      kind: 'mcq',
-      subjectId: widget.subjectId,
-      chapterId: widget.chapterId,
-      completedAt: _completedAt ??= DateTime.now(),
-      questionResults: [
-        for (var i = 0; i < widget.questions.length; i++)
-          QuestionResult(
-            question: widget.questions[i].question,
-            options: widget.questions[i].options,
-            correctIndex: widget.questions[i].correctIndex,
-            selectedIndex: _selected[i],
-            explanation: widget.questions[i].explanation,
-          ),
-      ],
+        title: widget.title,
+        kind: 'mcq',
+        subjectId: widget.subjectId,
+        chapterId: widget.chapterId,
+        completedAt: _completedAt ??= DateTime.now(),
+        questionResults: [
+          for (var i = 0; i < widget.questions.length; i++)
+            QuestionResult(
+              question: widget.questions[i].question,
+              options: widget.questions[i].options,
+              correctIndex: widget.questions[i].correctIndex,
+              selectedIndex: _selected[i],
+              explanation: widget.questions[i].explanation,
+            ),
+        ],
       );
       if (mounted) setState(() => _saved = true);
     } catch (error) {
@@ -190,7 +196,10 @@ class _RagMcqViewState extends State<RagMcqView> {
                 alignment: Alignment.centerLeft,
                 foregroundColor: _optionColor(q, i),
                 side: BorderSide(color: _optionColor(q, i)),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
+                ),
               ),
               child: Text('${String.fromCharCode(65 + i)}. ${q.options[i]}'),
             ),
@@ -209,19 +218,22 @@ class _RagMcqViewState extends State<RagMcqView> {
         if (!_saved)
           OutlinedButton(
             onPressed: _saving ? null : _submitPractice,
-            child: Text(_saveError == null ? 'Finish and save practice' : 'Retry saving practice'),
+            child: Text(
+              _saveError == null
+                  ? 'Finish and save practice'
+                  : 'Retry saving practice',
+            ),
           ),
-        if (_saveError != null)
-          Text('Could not save practice: $_saveError'),
+        if (_saveError != null) Text('Could not save practice: $_saveError'),
         Row(
           children: [
             TextButton(
               onPressed: _index == 0
                   ? null
                   : () => setState(() {
-                        _index--;
-                        _picked = _selected[_index];
-                      }),
+                      _index--;
+                      _picked = _selected[_index];
+                    }),
               child: const Text('Previous'),
             ),
             const Spacer(),
@@ -229,9 +241,9 @@ class _RagMcqViewState extends State<RagMcqView> {
               onPressed: _index >= widget.questions.length - 1
                   ? null
                   : () => setState(() {
-                        _index++;
-                        _picked = _selected[_index];
-                      }),
+                      _index++;
+                      _picked = _selected[_index];
+                    }),
               child: const Text('Next'),
             ),
           ],
@@ -314,7 +326,10 @@ class _RagFlashcardDeckState extends State<RagFlashcardDeck> {
               ),
               if (_showBack) ...[
                 const Divider(height: 24),
-                Text(card.back, style: const TextStyle(height: 1.45, fontSize: 15.5)),
+                Text(
+                  card.back,
+                  style: const TextStyle(height: 1.45, fontSize: 15.5),
+                ),
                 if (card.explanation.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Text(
@@ -363,16 +378,16 @@ class _RagFlashcardDeckState extends State<RagFlashcardDeck> {
                 size: 18,
               ),
               label: Text(
-                _difficult.contains(cardIndex) ? 'Marked difficult' : 'Mark difficult',
+                _difficult.contains(cardIndex)
+                    ? 'Marked difficult'
+                    : 'Mark difficult',
               ),
               onPressed: () => setState(() {
                 if (!_difficult.add(cardIndex)) _difficult.remove(cardIndex);
               }),
             ),
             ActionChip(
-              label: Text(
-                _reviewDifficultOnly ? 'Review all' : 'Review again',
-              ),
+              label: Text(_reviewDifficultOnly ? 'Review all' : 'Review again'),
               onPressed: () => setState(() {
                 _reviewDifficultOnly = !_reviewDifficultOnly;
                 _index = 0;
@@ -393,7 +408,8 @@ class RagRevisionView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final empty = revision.keyFacts.isEmpty &&
+    final empty =
+        revision.keyFacts.isEmpty &&
         revision.terms.isEmpty &&
         revision.dates.isEmpty &&
         revision.articles.isEmpty &&
@@ -513,7 +529,7 @@ class _MdSection extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          MarkdownBody(data: body, selectable: true),
+          NotesMarkdown(data: body),
         ],
       ),
     );
@@ -563,7 +579,11 @@ class _EmptyHint extends StatelessWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
-        child: Text(text, textAlign: TextAlign.center, style: const TextStyle(height: 1.45)),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: const TextStyle(height: 1.45),
+        ),
       ),
     );
   }
