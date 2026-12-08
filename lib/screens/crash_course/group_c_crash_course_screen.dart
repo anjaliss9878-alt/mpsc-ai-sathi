@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
-import 'package:markdown/markdown.dart' as md;
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_prelims.dart'
     show groupCCourseChapterTitles;
@@ -18,6 +16,7 @@ import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 import 'package:mpsc_combine_ai/utils/mcq_option_shuffle.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
+import 'package:mpsc_combine_ai/widgets/notes_markdown.dart';
 
 class GroupCCrashCourseCard extends StatelessWidget {
   const GroupCCrashCourseCard({
@@ -111,13 +110,69 @@ class GroupCCrashCourseNotesScreen extends StatelessWidget {
   final Future<bool> Function(String uid)? canAccessPaidContent;
 
   @override
-  Widget build(BuildContext context) => _GroupCSubjectContentScreen(
-    subject: CrashCourseItem(id: subject.id, title: subject.title),
-    repository: repository,
-    uid: uid,
-    canAccessPaidContent: canAccessPaidContent,
-    pyqRepository: PyqRepository(firestore: repository.firestore),
-    initialTab: 1,
+  Widget build(BuildContext context) => StreamBuilder<List<CrashCourseItem>>(
+    stream: repository.subjects(),
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return Scaffold(
+          body: ErrorState(
+            message: 'Could not load subjects: ${snapshot.error}',
+          ),
+        );
+      }
+      if (!snapshot.hasData) return const Scaffold(body: LoadingState());
+      final matches = snapshot.data!.where((item) => item.id == subject.id);
+      return _GroupCSubjectContentScreen(
+        subject:
+            matches.firstOrNull ??
+            CrashCourseItem(id: subject.id, title: subject.title),
+        repository: repository,
+        uid: uid,
+        canAccessPaidContent: canAccessPaidContent,
+        pyqRepository: PyqRepository(firestore: repository.firestore),
+        initialTab: 1,
+      );
+    },
+  );
+}
+
+class GroupCFreeDemoScreen extends StatelessWidget {
+  const GroupCFreeDemoScreen({
+    super.key,
+    required this.repository,
+    this.uid,
+    this.canAccessPaidContent,
+  });
+
+  final CrashCourseRepository repository;
+  final String? uid;
+  final Future<bool> Function(String uid)? canAccessPaidContent;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<List<CrashCourseItem>>(
+    stream: repository.subjects(),
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return Scaffold(
+          body: ErrorState(message: 'Could not load demo: ${snapshot.error}'),
+        );
+      }
+      if (!snapshot.hasData) return const Scaffold(body: LoadingState());
+      final items = snapshot.data!.where((item) => item.id == 'free_demo');
+      if (items.isEmpty) {
+        return const Scaffold(
+          body: EmptyState(message: 'Free demo is not available yet.'),
+        );
+      }
+      return _GroupCSubjectContentScreen(
+        subject: items.first,
+        repository: repository,
+        uid: uid,
+        canAccessPaidContent: canAccessPaidContent,
+        pyqRepository: PyqRepository(firestore: repository.firestore),
+        initialTab: 1,
+      );
+    },
   );
 }
 
@@ -136,34 +191,104 @@ class GroupCCrashCourseNoteScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final uid = authService.currentUser?.uid;
     if (uid == null) {
-      return const Scaffold(body: ErrorState(message: 'Sign in to open this note.'));
+      return const Scaffold(
+        body: ErrorState(message: 'Sign in to open this note.'),
+      );
     }
     return StreamBuilder<List<GroupCCrashCourseNote>>(
       stream: CrashCourseRepository().notes(subjectId),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return Scaffold(body: ErrorState(message: 'Could not load note: ${snapshot.error}'));
+          return Scaffold(
+            body: ErrorState(message: 'Could not load note: ${snapshot.error}'),
+          );
         }
         if (!snapshot.hasData) return const Scaffold(body: LoadingState());
         final matches = snapshot.data!.where((note) => note.id == noteId);
         if (matches.isEmpty) {
-          return const Scaffold(body: EmptyState(message: 'This course note is no longer available.'));
+          return const Scaffold(
+            body: EmptyState(
+              message: 'This course note is no longer available.',
+            ),
+          );
         }
         final note = matches.first;
-        if (note.isFreePreview) return _GroupCNoteDetailScreen(note: note, uid: uid);
-        return FutureBuilder<bool>(
-          future: groupCContentAccess.canAccessPaidContent(uid),
-          builder: (context, access) {
-            if (access.hasError) {
-              return Scaffold(body: ErrorState(message: 'Could not verify access: ${access.error}'));
+        if (note.isFreePreview || note.isFreeDemo) {
+          return _GroupCNoteDetailScreen(note: note, uid: uid);
+        }
+        return FutureBuilder(
+          future: CrashCourseRepository().course
+              .collection('subjects')
+              .doc(subjectId)
+              .get(),
+          builder: (context, subjectSnapshot) {
+            if (subjectSnapshot.hasError) {
+              return Scaffold(
+                body: ErrorState(
+                  message: 'Could not load subject: ${subjectSnapshot.error}',
+                ),
+              );
             }
-            if (!access.hasData) return const Scaffold(body: LoadingState());
-            if (!access.data!) {
-              return const Scaffold(body: ErrorState(message: 'Enroll in the Group C course to open this note.'));
+            if (!subjectSnapshot.hasData) {
+              return const Scaffold(body: LoadingState());
             }
-            return _GroupCNoteDetailScreen(note: note, uid: uid);
+            if (subjectSnapshot.data!.data()?['isFreeDemo'] == true) {
+              return _GroupCNoteDetailScreen(note: note, uid: uid);
+            }
+            if (note.chapterId.isNotEmpty) {
+              return FutureBuilder(
+                future: CrashCourseRepository().course
+                    .collection('subjects')
+                    .doc(subjectId)
+                    .collection('chapters')
+                    .doc(note.chapterId)
+                    .get(),
+                builder: (context, chapterSnapshot) {
+                  if (chapterSnapshot.hasError) {
+                    return Scaffold(
+                      body: ErrorState(
+                        message:
+                            'Could not load chapter: ${chapterSnapshot.error}',
+                      ),
+                    );
+                  }
+                  if (!chapterSnapshot.hasData) {
+                    return const Scaffold(body: LoadingState());
+                  }
+                  if (chapterSnapshot.data!.data()?['isFreeDemo'] == true) {
+                    return _GroupCNoteDetailScreen(note: note, uid: uid);
+                  }
+                  return _paidNote(note, uid);
+                },
+              );
+            }
+            return _paidNote(note, uid);
           },
         );
+      },
+    );
+  }
+
+  Widget _paidNote(GroupCCrashCourseNote note, String uid) {
+    return FutureBuilder<bool>(
+      future: groupCContentAccess.canAccessPaidContent(uid),
+      builder: (context, access) {
+        if (access.hasError) {
+          return Scaffold(
+            body: ErrorState(
+              message: 'Could not verify access: ${access.error}',
+            ),
+          );
+        }
+        if (!access.hasData) return const Scaffold(body: LoadingState());
+        if (!access.data!) {
+          return const Scaffold(
+            body: ErrorState(
+              message: 'Enroll in the Group C course to open this note.',
+            ),
+          );
+        }
+        return _GroupCNoteDetailScreen(note: note, uid: uid);
       },
     );
   }
@@ -179,10 +304,22 @@ class _GroupCCrashCourseScreenState extends State<GroupCCrashCourseScreen> {
   Widget build(BuildContext context) => _CourseListPage(
     title: 'Group C Crash Course',
     emptyMessage: 'अभ्यासक्रम अद्याप उपलब्ध नाही.',
-    load: () => Stream.value([
-      for (final subject in groupCCrashCourseSubjects)
-        CrashCourseItem(id: subject.id, title: subject.title),
-    ]),
+    load: () => _repository.subjects().map(
+      (stored) => [
+        ...stored.where((item) => item.id == 'free_demo'),
+        for (final subject in groupCCrashCourseSubjects)
+          CrashCourseItem(
+            id: subject.id,
+            title: subject.title,
+            isFreeDemo:
+                stored
+                    .where((item) => item.id == subject.id)
+                    .firstOrNull
+                    ?.isFreeDemo ==
+                true,
+          ),
+      ],
+    ),
     onOpen: (context, subject) => Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => _GroupCSubjectContentScreen(
@@ -278,7 +415,8 @@ class _GroupCSubjectContentScreenState
   }
 
   Future<bool> _canOpen(bool isFreePreview) async {
-    if (isFreePreview) return true;
+    if ((widget.uid ?? authService.currentUser?.uid) == null) return false;
+    if (isFreePreview || widget.subject.isFreeDemo) return true;
     if (!_accessLoaded) await _accessFuture;
     if (_hasPaidAccess) return true;
     if (!mounted) return false;
@@ -306,8 +444,13 @@ class _GroupCSubjectContentScreenState
     await openExternalLink(context, video.videoUrl);
   }
 
-  Future<void> _openNote(GroupCCrashCourseNote note) async {
-    if (!await _canOpen(note.isFreePreview) || !mounted) return;
+  Future<void> _openNote(GroupCCrashCourseNote note, bool chapterIsFree) async {
+    if (!await _canOpen(
+          note.isFreePreview || note.isFreeDemo || chapterIsFree,
+        ) ||
+        !mounted) {
+      return;
+    }
     if (note.markdown.isEmpty && note.pdfUrl.isNotEmpty) {
       await openExternalLink(context, note.pdfUrl);
       return;
@@ -317,17 +460,29 @@ class _GroupCSubjectContentScreenState
         builder: (_) => _GroupCNoteDetailScreen(
           note: note,
           uid: widget.uid,
-          progress: StudentProgressRepository(firestore: widget.repository.firestore),
+          progress: StudentProgressRepository(
+            firestore: widget.repository.firestore,
+          ),
         ),
       ),
     );
   }
 
-  Future<void> _openMcqTest(GroupCMcqTest item) async {
-    if (!await _canOpen(item.isFreePreview) || !mounted) return;
+  Future<void> _openMcqTest(GroupCMcqTest item, bool chapterIsFree) async {
+    if (!await _canOpen(
+          item.isFreePreview || item.test.isFreeDemo || chapterIsFree,
+        ) ||
+        !mounted) {
+      return;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => CbtTestScreen(test: item.test, shuffleOptions: true),
+        builder: (_) => CbtTestScreen(
+          test: widget.subject.isFreeDemo || chapterIsFree
+              ? item.test.copyWith(isFreeDemo: true)
+              : item.test,
+          shuffleOptions: true,
+        ),
       ),
     );
   }
@@ -387,49 +542,81 @@ class _GroupCSubjectContentScreenState
           ],
         ),
       ),
-      body: Column(
-        children: [
-          if (_accessError != null)
-            MaterialBanner(
-              content: Text(
-                'Could not verify course enrollment. Paid content remains '
-                'locked. $_accessError',
+      body: StreamBuilder<List<CrashCourseItem>>(
+        stream: widget.repository.chapters(widget.subject.id),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return ErrorState(
+              message: 'Could not load chapters: ${snapshot.error}',
+            );
+          }
+          if (!snapshot.hasData) return const LoadingState();
+          final freeChapters = snapshot.data!
+              .where((chapter) => chapter.isFreeDemo)
+              .map((chapter) => chapter.id)
+              .toSet();
+          return Column(
+            children: [
+              if (_accessError != null)
+                MaterialBanner(
+                  content: Text(
+                    'Could not verify course enrollment. Paid content remains '
+                    'locked. $_accessError',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: _retryAccess,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    _GroupCVideosTab(
+                      subjectId: widget.subject.id,
+                      repository: widget.repository,
+                      onOpen: _openVideo,
+                      hasPaidAccess:
+                          _hasPaidAccess || widget.subject.isFreeDemo,
+                    ),
+                    _GroupCNotesTab(
+                      subjectId: widget.subject.id,
+                      repository: widget.repository,
+                      onOpen: (note) => _openNote(
+                        note,
+                        freeChapters.contains(note.chapterId),
+                      ),
+                      hasPaidAccess:
+                          _hasPaidAccess || widget.subject.isFreeDemo,
+                      isFreeDemo: widget.subject.isFreeDemo,
+                      freeChapters: freeChapters,
+                    ),
+                    _GroupCPyqsTab(
+                      subject: _courseSubject,
+                      hasPaidAccess:
+                          _hasPaidAccess || widget.subject.isFreeDemo,
+                      onOpen: _openPyqs,
+                      pyqRepository: widget.pyqRepository,
+                    ),
+                    _GroupCMcqTestsTab(
+                      subjectId: widget.subject.id,
+                      repository: widget.repository,
+                      onOpen: (item) => _openMcqTest(
+                        item,
+                        freeChapters.contains(item.test.chapterId),
+                      ),
+                      hasPaidAccess:
+                          _hasPaidAccess || widget.subject.isFreeDemo,
+                      isFreeDemo: widget.subject.isFreeDemo,
+                      freeChapters: freeChapters,
+                    ),
+                  ],
+                ),
               ),
-              actions: [
-                TextButton(onPressed: _retryAccess, child: const Text('Retry')),
-              ],
-            ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                _GroupCVideosTab(
-                  subjectId: widget.subject.id,
-                  repository: widget.repository,
-                  onOpen: _openVideo,
-                  hasPaidAccess: _hasPaidAccess,
-                ),
-                _GroupCNotesTab(
-                  subjectId: widget.subject.id,
-                  repository: widget.repository,
-                  onOpen: _openNote,
-                  hasPaidAccess: _hasPaidAccess,
-                ),
-                _GroupCPyqsTab(
-                  subject: _courseSubject,
-                  hasPaidAccess: _hasPaidAccess,
-                  onOpen: _openPyqs,
-                  pyqRepository: widget.pyqRepository,
-                ),
-                _GroupCMcqTestsTab(
-                  subjectId: widget.subject.id,
-                  repository: widget.repository,
-                  onOpen: _openMcqTest,
-                  hasPaidAccess: _hasPaidAccess,
-                ),
-              ],
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     ),
   );
@@ -546,12 +733,16 @@ class _GroupCNotesTab extends StatelessWidget {
     required this.repository,
     required this.onOpen,
     required this.hasPaidAccess,
+    required this.isFreeDemo,
+    required this.freeChapters,
   });
 
   final String subjectId;
   final CrashCourseRepository repository;
   final ValueChanged<GroupCCrashCourseNote> onOpen;
   final bool hasPaidAccess;
+  final bool isFreeDemo;
+  final Set<String> freeChapters;
 
   @override
   Widget build(
@@ -611,10 +802,17 @@ class _GroupCNotesTab extends StatelessWidget {
               Card(
                 child: ListTile(
                   leading: Icon(
-                    !note.isFreePreview && !hasPaidAccess
+                    !note.isFreePreview &&
+                            !note.isFreeDemo &&
+                            !freeChapters.contains(note.chapterId) &&
+                            !hasPaidAccess
                         ? Icons.lock_outline_rounded
                         : Icons.description_outlined,
-                    color: !note.isFreePreview && !hasPaidAccess
+                    color:
+                        !note.isFreePreview &&
+                            !note.isFreeDemo &&
+                            !freeChapters.contains(note.chapterId) &&
+                            !hasPaidAccess
                         ? Colors.grey
                         : null,
                   ),
@@ -623,10 +821,18 @@ class _GroupCNotesTab extends StatelessWidget {
                     [
                       if (note.pdfUrl.isNotEmpty) 'PDF',
                       if (note.markdown.isNotEmpty) 'Text / Markdown',
-                      if (note.isFreePreview) 'FREE DEMO',
+                      if (note.isFreePreview ||
+                          note.isFreeDemo ||
+                          isFreeDemo ||
+                          freeChapters.contains(note.chapterId))
+                        'FREE DEMO',
                     ].join(' · '),
                   ),
-                  trailing: note.isFreePreview
+                  trailing:
+                      note.isFreePreview ||
+                          note.isFreeDemo ||
+                          isFreeDemo ||
+                          freeChapters.contains(note.chapterId)
                       ? const _FreeDemoBadge()
                       : const Icon(Icons.chevron_right),
                   onTap: () => onOpen(note),
@@ -795,13 +1001,11 @@ class _CourseListPageState extends State<_CourseListPage> {
                 title: Text(title),
                 subtitle: item == null
                     ? const Text('या प्रकरणाचा कंटेंट लवकरच अपलोड होईल')
+                    : item.isFreeDemo
+                    ? const Text('FREE DEMO / मोफत डेमो')
                     : null,
-                trailing: item != null
-                    ? const Icon(Icons.chevron_right)
-                    : null,
-                onTap: item != null
-                    ? () => widget.onOpen(context, item)
-                    : null,
+                trailing: item != null ? const Icon(Icons.chevron_right) : null,
+                onTap: item != null ? () => widget.onOpen(context, item) : null,
               ),
             );
           },
@@ -825,7 +1029,18 @@ class _GroupCNoteDetailScreen extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         if (note.markdown.isNotEmpty)
-          _NoteMarkdown(data: note.markdown),
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 800),
+              child: Card(
+                color: Theme.of(context).colorScheme.surface,
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: _NoteMarkdown(data: note.markdown),
+                ),
+              ),
+            ),
+          ),
         if (note.pdfUrl.isNotEmpty) ...[
           const SizedBox(height: 16),
           FilledButton.icon(
@@ -850,17 +1065,9 @@ class _NoteMarkdown extends StatelessWidget {
   final TextStyle? textStyle;
 
   @override
-  Widget build(BuildContext context) => MarkdownBody(
+  Widget build(BuildContext context) => NotesMarkdown(
     data: data,
-    selectable: true,
-    extensionSet: md.ExtensionSet.gitHubFlavored,
-    styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-      p: textStyle,
-      tableBorder: TableBorder.all(color: Theme.of(context).dividerColor),
-      tableHead: const TextStyle(fontWeight: FontWeight.w700),
-      tableCellsPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      tableColumnWidth: const IntrinsicColumnWidth(),
-    ),
+    textStyle: textStyle,
     imageBuilder: (uri, title, alt) => _NoteImage(
       uri: uri,
       label: alt?.trim().isNotEmpty == true ? alt! : 'चित्र',
@@ -985,9 +1192,9 @@ class _ChapterQuickPracticeState extends State<_ChapterQuickPractice> {
       return;
     }
     final questions = widget.note.practiceQuestions;
-    final subject = groupCCrashCourseSubjects.where(
-      (item) => item.id == widget.note.subjectId,
-    ).firstOrNull;
+    final subject = groupCCrashCourseSubjects
+        .where((item) => item.id == widget.note.subjectId)
+        .firstOrNull;
     final results = [
       for (var i = 0; i < questions.length; i++)
         QuestionResult(
@@ -1061,7 +1268,10 @@ class _ChapterQuickPracticeState extends State<_ChapterQuickPractice> {
           const SizedBox(height: 12),
           _NoteMarkdown(
             data: '${i + 1}. ${questions[i].question}',
-            textStyle: const TextStyle(fontWeight: FontWeight.w600, height: 1.4),
+            textStyle: const TextStyle(
+              fontWeight: FontWeight.w600,
+              height: 1.4,
+            ),
           ),
           RadioGroup<int>(
             groupValue: _selected[i],
@@ -1112,12 +1322,16 @@ class _GroupCMcqTestsTab extends StatelessWidget {
     required this.repository,
     required this.onOpen,
     required this.hasPaidAccess,
+    required this.isFreeDemo,
+    required this.freeChapters,
   });
 
   final String subjectId;
   final CrashCourseRepository repository;
   final ValueChanged<GroupCMcqTest> onOpen;
   final bool hasPaidAccess;
+  final bool isFreeDemo;
+  final Set<String> freeChapters;
 
   @override
   Widget build(BuildContext context) => StreamBuilder<List<GroupCMcqTest>>(
@@ -1143,7 +1357,10 @@ class _GroupCMcqTestsTab extends StatelessWidget {
             Card(
               child: ListTile(
                 leading: Icon(
-                  !item.isFreePreview && !hasPaidAccess
+                  !item.isFreePreview &&
+                          !item.test.isFreeDemo &&
+                          !freeChapters.contains(item.test.chapterId) &&
+                          !hasPaidAccess
                       ? Icons.lock_outline_rounded
                       : Icons.quiz_outlined,
                 ),
@@ -1152,7 +1369,11 @@ class _GroupCMcqTestsTab extends StatelessWidget {
                   '${item.test.questionCount} questions · answers shown after '
                   'submit',
                 ),
-                trailing: item.isFreePreview
+                trailing:
+                    item.isFreePreview ||
+                        item.test.isFreeDemo ||
+                        isFreeDemo ||
+                        freeChapters.contains(item.test.chapterId)
                     ? const _FreeDemoBadge()
                     : const Icon(Icons.chevron_right),
                 onTap: () => onOpen(item),

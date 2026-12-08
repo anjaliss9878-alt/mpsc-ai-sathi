@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/admin/bulk_upload/admin_pyq_bulk_upload_screen.dart';
+import 'package:mpsc_combine_ai/admin/group_c_content_upload_tab.dart';
 import 'package:mpsc_combine_ai/admin/pyqs/admin_pyq_form_screen.dart';
 import 'package:mpsc_combine_ai/admin/widgets/admin_content_filter_bar.dart';
 import 'package:mpsc_combine_ai/admin/widgets/admin_list_tile.dart';
@@ -10,6 +11,7 @@ import 'package:mpsc_combine_ai/models/content_index.dart';
 import 'package:mpsc_combine_ai/models/pyq_item.dart';
 import 'package:mpsc_combine_ai/services/audit_log_repository.dart';
 import 'package:mpsc_combine_ai/services/content_knowledge_indexer.dart';
+import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/pyq_analysis_service.dart';
 import 'package:mpsc_combine_ai/services/pyq_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
@@ -80,6 +82,21 @@ class _AdminPyqsScreenState extends State<AdminPyqsScreen> {
     return AdminScaffold(
       title: 'Content → PYQs',
       actions: [
+        IconButton(
+          tooltip: 'Import year-wise bilingual PYQ DOCX',
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => AdminScaffold(
+                title: 'Import year-wise PYQ',
+                body: GroupCContentUploadTab(
+                  repository: CrashCourseRepository(),
+                  initialType: GroupCUploadType.yearPyq,
+                ),
+              ),
+            ),
+          ),
+          icon: const Icon(Icons.description_outlined),
+        ),
         IconButton(
           tooltip: 'Import CSV / Excel',
           onPressed: () => Navigator.of(context).push(

@@ -44,6 +44,7 @@ dependencies:
   # AI Teacher chat: Markdown rendering (tables/bullets/bold) and native share sheet.
   flutter_markdown_plus: ^1.0.12
   markdown: ^7.3.1
+  html: ^0.15.6
   share_plus: ^12.0.2
 
   # Opens Video/Live Class links (YouTube, Zoom, Google Meet, etc.).

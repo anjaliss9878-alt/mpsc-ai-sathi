@@ -98,6 +98,9 @@ class _RagMcqViewState extends State<RagMcqView> {
   int? _picked;
   late List<int?> _selected;
   bool _saved = false;
+  bool _saving = false;
+  String? _saveError;
+  DateTime? _completedAt;
 
   @override
   void initState() {
@@ -114,14 +117,23 @@ class _RagMcqViewState extends State<RagMcqView> {
   }
 
   Future<void> _persistIfComplete() async {
-    if (_saved) return;
     if (_selected.any((s) => s == null)) return;
-    _saved = true;
-    await TestResultRepository.instance.savePracticeAttempt(
+    await _submitPractice();
+  }
+
+  Future<void> _submitPractice() async {
+    if (_saved || _saving) return;
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    try {
+      await TestResultRepository.instance.savePracticeAttempt(
       title: widget.title,
       kind: 'mcq',
       subjectId: widget.subjectId,
       chapterId: widget.chapterId,
+      completedAt: _completedAt ??= DateTime.now(),
       questionResults: [
         for (var i = 0; i < widget.questions.length; i++)
           QuestionResult(
@@ -132,7 +144,13 @@ class _RagMcqViewState extends State<RagMcqView> {
             explanation: widget.questions[i].explanation,
           ),
       ],
-    );
+      );
+      if (mounted) setState(() => _saved = true);
+    } catch (error) {
+      if (mounted) setState(() => _saveError = '$error');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -167,7 +185,7 @@ class _RagMcqViewState extends State<RagMcqView> {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: OutlinedButton(
-              onPressed: () => _pick(i),
+              onPressed: _saving || _saved ? null : () => _pick(i),
               style: OutlinedButton.styleFrom(
                 alignment: Alignment.centerLeft,
                 foregroundColor: _optionColor(q, i),
@@ -188,6 +206,13 @@ class _RagMcqViewState extends State<RagMcqView> {
           RagCitationBlock(citations: q.citations),
         ],
         const SizedBox(height: 16),
+        if (!_saved)
+          OutlinedButton(
+            onPressed: _saving ? null : _submitPractice,
+            child: Text(_saveError == null ? 'Finish and save practice' : 'Retry saving practice'),
+          ),
+        if (_saveError != null)
+          Text('Could not save practice: $_saveError'),
         Row(
           children: [
             TextButton(

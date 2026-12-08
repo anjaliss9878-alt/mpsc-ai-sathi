@@ -1,0 +1,167 @@
+import 'dart:io';
+
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mpsc_combine_ai/models/test_result.dart';
+import 'package:mpsc_combine_ai/models/test_item.dart';
+import 'package:mpsc_combine_ai/screens/cbt_test_screen.dart';
+import 'package:mpsc_combine_ai/screens/mistake_book_screen.dart';
+import 'package:mpsc_combine_ai/services/mistake_book_repository.dart';
+import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
+import 'package:mpsc_combine_ai/services/test_attempt_progress_repository.dart';
+import 'package:mpsc_combine_ai/services/test_result_repository.dart';
+
+class _SavingResults extends Fake implements TestResultRepository {
+  _SavingResults(this.progress);
+  final StudentProgressRepository progress;
+
+  @override
+  Future<void> saveResult(TestResult result, {
+    String? testId, String kind = 'test', String subjectId = '', String chapterId = '',
+  }) => progress.saveTestAttempt('student', result, testId: testId, kind: kind,
+      subjectId: subjectId, chapterId: chapterId);
+}
+
+QuestionResult _question({
+  String text = 'भारताची राजधानी? / Capital of India?',
+  int? selected,
+  List<String> options = const ['Delhi / दिल्ली', 'Mumbai / मुंबई'],
+  int correct = 0,
+  int? year,
+}) => QuestionResult(
+  question: text,
+  options: options,
+  correctIndex: correct,
+  selectedIndex: selected,
+  explanation: 'दिल्ली ही राजधानी आहे. / Delhi is the capital.',
+  subjectId: 'group_c_starter_polity',
+  subjectTitle: 'Polity',
+  examYear: year,
+);
+
+TestResult _result(List<QuestionResult> questions, DateTime time) => TestResult(
+  testTitle: 'Practice', dateTime: time, totalQuestions: questions.length,
+  attempted: questions.where((q) => q.isAttempted).length,
+  correct: questions.where((q) => q.isCorrect).length,
+  wrong: questions.where((q) => q.isAttempted && !q.isCorrect).length,
+  score: 0, maxScore: questions.length.toDouble(), percentage: 0,
+  timeTakenSeconds: 30, questionResults: questions,
+);
+
+void main() {
+  test('mistake book and retry markers are owner-only in Firestore rules', () {
+    final rules = File('firestore.rules').readAsStringSync();
+    expect(rules, contains('match /mistakeBook/{questionId}'));
+    expect(rules, contains('match /mistakeBookChunks/{chunkId}'));
+    final mistakeRule = rules.split('match /mistakeBook/{questionId}').last.split('}').first;
+    expect(mistakeRule, contains('allow read, write: if isOwner(uid);'));
+  });
+
+  testWidgets('CBT submit records wrong and skipped questions', (tester) async {
+    final db = FakeFirebaseFirestore();
+    final progress = StudentProgressRepository(firestore: db);
+    final repo = MistakeBookRepository(firestore: db);
+    const test = TestItem(
+      id: 'demo', title: 'Demo', subtitle: '', durationSeconds: 600,
+      correctMarks: 1, negativeMarks: 0, order: 0,
+      questions: [
+        TestQuestion(question: 'Wrong / चूक', options: ['Yes', 'No'], correctIndex: 0, explanation: 'First'),
+        TestQuestion(question: 'Skipped / वगळले', options: ['One', 'Two'], correctIndex: 1, explanation: 'Second'),
+      ],
+    );
+    await tester.pumpWidget(MaterialApp(home: CbtTestScreen(
+      test: test,
+      attemptProgressRepository: TestAttemptProgressRepository(firestore: db, uid: 'student'),
+      testResultRepository: _SavingResults(progress),
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('No'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Submit'));
+    await tester.pumpAndSettle();
+    final items = await repo.watch('student').first;
+    expect(items.map((item) => item.status), unorderedEquals(['wrong', 'skipped']));
+    expect(items.map((item) => item.questionText), contains('Skipped / वगळले'));
+  });
+
+  test('saving attempts records wrong and skipped, deduplicates retries and shuffled options', () async {
+    final db = FakeFirebaseFirestore();
+    final progress = StudentProgressRepository(firestore: db);
+    final repo = MistakeBookRepository(firestore: db);
+    final wrong = _question(selected: 1, year: 2022);
+    final skipped = _question(text: 'Skipped / वगळलेला प्रश्न');
+    final correct = _question(text: 'Correct / बरोबर', selected: 0);
+    final first = _result([wrong, skipped, correct], DateTime(2026, 1, 1));
+    await progress.saveTestAttempt('student', first, attemptId: 'one');
+    await progress.saveTestAttempt('student', first, attemptId: 'one');
+    var items = await repo.watch('student').first;
+    expect(items, hasLength(2));
+    final wrongItem = items.singleWhere((item) => item.questionText == wrong.question);
+    expect(wrongItem.status, 'wrong');
+    expect(wrongItem.mistakeCount, 1);
+    expect(wrongItem.examYear, 2022);
+    expect(wrongItem.explanation, wrong.explanation);
+    final skippedItem = items.singleWhere((item) => item.questionText == skipped.question);
+    expect(skippedItem.status, 'skipped');
+    expect(skippedItem.lastSelectedIndex, isNull);
+    final shuffled = _question(options: ['Mumbai / मुंबई', 'Delhi / दिल्ली'], correct: 1, selected: 0, year: 2022);
+    expect(mistakeQuestionId(wrong), mistakeQuestionId(shuffled));
+    await progress.saveTestAttempt('student', _result([shuffled], DateTime(2026, 1, 2)), attemptId: 'two');
+    items = await repo.watch('student').first;
+    expect(items, hasLength(2));
+    final repeated = items.singleWhere((item) => item.questionText == wrong.question);
+    expect(repeated.mistakeCount, 2);
+    expect(repeated.options[repeated.correctIndex], 'Delhi / दिल्ली');
+    expect(repeated.options[repeated.lastSelectedIndex!], 'Mumbai / मुंबई');
+    expect(await repo.watch('other-student').first, isEmpty);
+  });
+
+  testWidgets('correct revision marks a question mastered and updates pending count', (tester) async {
+    final db = FakeFirebaseFirestore();
+    final repo = MistakeBookRepository(firestore: db);
+    await StudentProgressRepository(firestore: db).saveTestAttempt(
+      'student', _result([_question(selected: 1)], DateTime(2026, 1, 1)),
+      attemptId: 'one',
+    );
+    await tester.pumpWidget(MaterialApp(home: MistakeBookScreen(uid: 'student', repository: repo)));
+    await tester.pumpAndSettle();
+    expect(find.text('Practice Mistakes (Re-test) · 1'), findsOneWidget);
+    await tester.tap(find.text('Practice Mistakes (Re-test) · 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A. Delhi / दिल्ली'));
+    await tester.pumpAndSettle();
+    expect(find.text('Correct · Mastered'), findsOneWidget);
+    final mastered = (await repo.watch('student').first).single;
+    expect(mastered.isMastered, isTrue);
+    expect(mastered.mistakeCount, 1);
+    await tester.tap(find.text('Finish'));
+    await tester.pumpAndSettle();
+    expect(find.text('Practice Mistakes (Re-test) · 0'), findsOneWidget);
+    await tester.tap(find.text('Mastered'));
+    await tester.pumpAndSettle();
+    expect(find.text('भारताची राजधानी? / Capital of India?'), findsOneWidget);
+    await StudentProgressRepository(firestore: db).saveTestAttempt(
+      'student', _result([_question(selected: 1)], DateTime(2026, 1, 2)),
+      attemptId: 'again',
+    );
+    final missedAgain = (await repo.watch('student').first).single;
+    expect(missedAgain.isMastered, isFalse);
+    expect(missedAgain.mistakeCount, 2);
+  });
+
+  test('stale revision cannot master a newly missed question', () async {
+    final db = FakeFirebaseFirestore();
+    final repo = MistakeBookRepository(firestore: db);
+    final progress = StudentProgressRepository(firestore: db);
+    final question = _question(selected: 1);
+    await progress.saveTestAttempt('student', _result([question], DateTime(2026, 1, 1)), attemptId: 'first');
+    final stale = (await repo.watch('student').first).single;
+    await progress.saveTestAttempt('student', _result([question], DateTime(2026, 1, 2)), attemptId: 'second');
+    await expectLater(repo.revise('student', stale, 0), throwsStateError);
+    expect((await repo.watch('student').first).single.isMastered, isFalse);
+  });
+}
+

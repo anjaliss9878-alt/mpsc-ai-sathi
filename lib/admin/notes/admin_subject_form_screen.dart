@@ -94,6 +94,7 @@ class _AdminSubjectFormScreenState extends State<AdminSubjectFormScreen> {
         stageId: existing?.stageId ?? '',
         paperId: existing?.paperId ?? '',
         published: _published,
+        isFreeDemo: existing?.isFreeDemo ?? false,
       );
 
       if (existing == null) {

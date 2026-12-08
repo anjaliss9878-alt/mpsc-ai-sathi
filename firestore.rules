@@ -163,9 +163,17 @@ service cloud.firestore {
         allow read: if isOwner(uid) || isAdmin();
         allow write: if isOwner(uid);
       }
+      // Submission transactions read/write the attempt, retry markers and
+      // mistake entries under the same authenticated student's UID.
       match /testAttempts/{attemptId} {
         allow read: if isOwner(uid) || isAdmin();
         allow write: if isOwner(uid);
+        match /mistakeBookChunks/{chunkId} {
+          allow read, write: if isOwner(uid);
+        }
+      }
+      match /mistakeBook/{questionId} {
+        allow read, write: if isOwner(uid);
       }
       match /testInProgress/{testId} {
         allow read, write: if isOwner(uid);

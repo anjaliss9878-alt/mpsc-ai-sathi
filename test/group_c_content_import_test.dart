@@ -33,6 +33,54 @@ class _RecordingResults extends Fake implements TestResultRepository {
 }
 
 void main() {
+  testWidgets('demo submission saves once before reporting planner failure', (
+    tester,
+  ) async {
+    final firestore = FakeFirebaseFirestore();
+    final progress = TestAttemptProgressRepository(
+      firestore: firestore,
+      uid: 'student',
+    );
+    final results = _RecordingResults();
+    var refreshes = 0;
+    final test = _testItem('Demo practice', [
+      const TestQuestion(
+        question: 'Practice',
+        options: ['A', 'B', 'C', 'D'],
+        correctIndex: 0,
+        explanation: 'Explanation',
+      ),
+    ]).copyWith(id: 'demo', isFreeDemo: true);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CbtTestScreen(
+          test: test,
+          attemptProgressRepository: progress,
+          testResultRepository: results,
+          refreshDemoPlanner: () async {
+            expect(results.result, isNotNull);
+            refreshes++;
+            throw StateError('planner unavailable');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Submit'));
+    await tester.pumpAndSettle();
+    expect(refreshes, 1);
+    expect(results.result!.questionResults.single.isCorrect, isTrue);
+    expect(find.byType(ResultScreen), findsOneWidget);
+    expect(
+      find.textContaining(
+        'Result saved, but the Daily Planner could not be updated',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets(
     'bank shuffle preserves existing and newly saved answer indices',
     (tester) async {

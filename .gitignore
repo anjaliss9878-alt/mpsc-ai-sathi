@@ -64,9 +64,10 @@ app.*.map.json
 /test_assets/
 
 # Android signing secrets
+/android/key.properties
 **/android/key.properties
-**/*.jks
-**/*.keystore
+*.jks
+*.keystore
 
 # Netlify
 .netlify/

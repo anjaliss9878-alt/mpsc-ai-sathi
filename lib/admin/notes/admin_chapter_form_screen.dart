@@ -264,6 +264,7 @@ class _AdminChapterFormScreenState extends State<AdminChapterFormScreen> {
             ? widget.nodeType
             : (existing?.nodeType ?? ''),
         published: _published,
+        isFreeDemo: existing?.isFreeDemo ?? false,
         tags: existing?.tags ?? const [],
         thumbnailUrl: existing?.thumbnailUrl ?? '',
         pdfUrl: _pdfUrl,
@@ -296,6 +297,7 @@ class _AdminChapterFormScreenState extends State<AdminChapterFormScreen> {
             parentChapterId: chapter.parentChapterId,
             nodeType: chapter.nodeType,
             published: chapter.published,
+            isFreeDemo: chapter.isFreeDemo,
             tags: chapter.tags,
             thumbnailUrl: chapter.thumbnailUrl,
             pdfUrl: chapter.pdfUrl,
@@ -324,6 +326,7 @@ class _AdminChapterFormScreenState extends State<AdminChapterFormScreen> {
         parentChapterId: chapter.parentChapterId,
         nodeType: chapter.nodeType,
         published: chapter.published,
+        isFreeDemo: chapter.isFreeDemo,
         tags: chapter.tags,
         thumbnailUrl: chapter.thumbnailUrl,
         pdfUrl: chapter.pdfUrl,

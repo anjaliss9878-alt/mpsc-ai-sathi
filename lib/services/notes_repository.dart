@@ -891,6 +891,7 @@ class NotesRepository {
     bool? published,
     NoteWorkflowStatus? status,
     bool? isFreePreview,
+    bool? isFreeDemo,
     NoteRagStatus? ragStatus,
     String? ragSourceId,
     String? ragError,
@@ -952,6 +953,7 @@ class NotesRepository {
     putString('contentMarkdown', contentMarkdown, createDefault: '');
     putString('videoUrl', videoUrl, createDefault: '');
     if (isFreePreview != null) data['isFreePreview'] = isFreePreview;
+    if (isFreeDemo != null) data['isFreeDemo'] = isFreeDemo;
     putList('keywords', keywords, createDefault: const []);
     putString('aiSummary', aiSummary, createDefault: '');
     putList('tags', tags, createDefault: const []);

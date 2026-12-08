@@ -36,6 +36,8 @@ class _McqSetScreenState extends State<McqSetScreen> {
   bool _aiLoading = false;
   String? _aiExplanation;
   bool _scorePersisted = false;
+  bool _savingScore = false;
+  TestResult? _pendingScore;
 
   int get _attempted => _selected.where((s) => s != null).length;
   int get _correct {
@@ -201,6 +203,8 @@ class _McqSetScreenState extends State<McqSetScreen> {
       _selected = List.filled(_questions.length, null);
       _current = 0;
       _aiExplanation = null;
+      _scorePersisted = false;
+      _pendingScore = null;
     });
     _resetTimerForCurrent();
   }
@@ -211,6 +215,8 @@ class _McqSetScreenState extends State<McqSetScreen> {
       _selected = List.filled(_questions.length, null);
       _current = 0;
       _aiExplanation = null;
+      _scorePersisted = false;
+      _pendingScore = null;
     });
     _resetTimerForCurrent();
   }
@@ -224,13 +230,12 @@ class _McqSetScreenState extends State<McqSetScreen> {
   }
 
   Future<void> _persistPracticeScore() async {
-    if (_scorePersisted || _attempted <= 0) return;
-    _scorePersisted = true;
+    if (_scorePersisted) return;
     final uid = authService.currentUser?.uid;
-    if (uid == null) return;
+    if (uid == null) throw StateError('Sign in to save your practice score.');
     final first = _questions.isNotEmpty ? _questions.first : null;
     final wrong = _wrongIndexes.length;
-    final result = TestResult(
+    final result = _pendingScore ??= TestResult(
       testTitle: widget.setTitle,
       dateTime: DateTime.now(),
       totalQuestions: _questions.length,
@@ -255,21 +260,34 @@ class _McqSetScreenState extends State<McqSetScreen> {
           ),
       ],
     );
-    try {
-      await studentProgressRepository.saveTestAttempt(
+    await studentProgressRepository.saveTestAttempt(
         uid,
         result,
         testId: 'mcq_${widget.setTitle.hashCode}',
         kind: 'mcq',
         subjectId: first?.subjectId ?? '',
         chapterId: first?.chapterId ?? '',
-      );
-    } catch (_) {}
+    );
+    _scorePersisted = true;
   }
 
-  void _showScoreAndReview() {
+  Future<void> _showScoreAndReview() async {
+    if (_savingScore) return;
+    _savingScore = true;
     _timer?.cancel();
-    _persistPracticeScore();
+    try {
+      await _persistPracticeScore();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save practice score. Please retry: $error')),
+        );
+      }
+      return;
+    } finally {
+      _savingScore = false;
+    }
+    if (!mounted) return;
     final wrong = _wrongIndexes;
     showModalBottomSheet<void>(
       context: context,

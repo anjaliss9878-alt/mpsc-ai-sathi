@@ -18,6 +18,68 @@ import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/pyq_repository.dart';
 
 void main() {
+  testWidgets('year PYQ preview requires a subject and reimports overrides', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1100, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final firestore = FakeFirebaseFirestore();
+    final repository = CrashCourseRepository(firestore: firestore);
+    final bytes = _docx([
+      '1. कोणता पर्याय योग्य आहे?',
+      'Which option is correct?',
+      '(A) पहिला / First',
+      '(B) दुसरा / Second',
+      '(C) तिसरा / Third',
+      '(D) चौथा / Fourth',
+      'Answer: B',
+    ]);
+    FilePicker.platform = _TestPicker([
+      PlatformFile(name: 'paper.docx', size: bytes.length, bytes: bytes),
+    ]);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: GroupCContentUploadTab(
+        repository: repository,
+        importer: GroupCWordImporter(firestore: firestore, repo: repository),
+        initialType: GroupCUploadType.yearPyq,
+      )),
+    ));
+    await tester.tap(find.text('Choose one year-wise .docx file'));
+    await tester.pumpAndSettle();
+    final confirm = find.widgetWithText(FilledButton, 'Confirm & Import');
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+    expect(find.textContaining('Which option is correct?'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('year-pyq-subject-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('History').last);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+    await tester.tap(find.byKey(const ValueKey('year-pyq-paper.docx')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2024').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    var docs = await firestore.collection('pyqs').get();
+    expect(docs.docs, hasLength(1));
+    expect(docs.docs.single.data()['subject'], 'History');
+
+    await tester.ensureVisible(find.byKey(const ValueKey('year-pyq-subject-1')));
+    await tester.tap(find.byKey(const ValueKey('year-pyq-subject-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Geography').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    docs = await firestore.collection('pyqs').get();
+    expect(docs.docs, hasLength(1));
+    expect(docs.docs.single.data()['subject'], 'Geography');
+    expect(docs.docs.single.data()['examYear'], 2024);
+    expect(docs.docs.single.data()['isPyq'], isTrue);
+  });
+
   testWidgets('Maths and Reasoning modules map and display in order', (
     tester,
   ) async {

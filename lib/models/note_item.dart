@@ -103,6 +103,7 @@ class NoteItem {
     this.published = true,
     this.status = NoteWorkflowStatus.published,
     this.isFreePreview = false,
+    this.isFreeDemo = false,
     this.ragStatus = NoteRagStatus.notIndexed,
     this.ragSourceId = '',
     this.ragError = '',
@@ -153,6 +154,7 @@ class NoteItem {
   final bool published;
   final NoteWorkflowStatus status;
   final bool isFreePreview;
+  final bool isFreeDemo;
   final NoteRagStatus ragStatus;
   final String ragSourceId;
   final String ragError;
@@ -234,6 +236,7 @@ class NoteItem {
         published: published,
       ),
       isFreePreview: map['isFreePreview'] == true,
+      isFreeDemo: map['isFreeDemo'] == true,
       ragStatus: noteRagStatusFromString(map['ragStatus'] as String?),
       ragSourceId: map['ragSourceId'] as String? ?? '',
       ragError: map['ragError'] as String? ?? '',
@@ -274,6 +277,7 @@ class NoteItem {
       'published': noteWorkflowPublishedFlag(status),
       'status': noteWorkflowStatusToString(status),
       'isFreePreview': isFreePreview,
+      'isFreeDemo': isFreeDemo,
       'ragStatus': noteRagStatusToString(ragStatus),
       'ragSourceId': ragSourceId,
       'ragError': ragError,

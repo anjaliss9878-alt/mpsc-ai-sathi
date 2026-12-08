@@ -14,11 +14,13 @@ class TopicListScreen extends StatefulWidget {
     required this.subject,
     this.syllabusAreaId = '',
     this.parentChapter,
+    this.inheritedFreeDemo = false,
   });
 
   final SubjectItem subject;
   final String syllabusAreaId;
   final ChapterItem? parentChapter;
+  final bool inheritedFreeDemo;
 
   @override
   State<TopicListScreen> createState() => _TopicListScreenState();
@@ -50,6 +52,7 @@ class _TopicListScreenState extends State<TopicListScreen> {
             subject: widget.subject,
             syllabusAreaId: widget.syllabusAreaId,
             parentChapter: chapter,
+            inheritedFreeDemo: widget.inheritedFreeDemo || widget.subject.isFreeDemo || chapter.isFreeDemo,
           ),
         ),
       );
@@ -63,6 +66,7 @@ class _TopicListScreenState extends State<TopicListScreen> {
               : widget.subject.title,
           chapter: chapter,
           topicNumber: topicNumber,
+          inheritedFreeDemo: widget.inheritedFreeDemo || widget.subject.isFreeDemo,
         ),
       ),
     );

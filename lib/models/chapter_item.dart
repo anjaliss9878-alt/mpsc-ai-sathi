@@ -25,6 +25,7 @@ class ChapterItem {
     this.parentChapterId = '',
     this.nodeType = '',
     this.published = true,
+    this.isFreeDemo = false,
     this.tags = const [],
     this.thumbnailUrl = '',
     this.pdfUrl = '',
@@ -62,6 +63,7 @@ class ChapterItem {
   final String nodeType;
 
   final bool published;
+  final bool isFreeDemo;
   final List<String> tags;
   final String thumbnailUrl;
 
@@ -126,6 +128,7 @@ class ChapterItem {
       parentChapterId: map['parentChapterId'] as String? ?? '',
       nodeType: map['nodeType'] as String? ?? '',
       published: asBool(map['published'], defaultValue: true),
+      isFreeDemo: map['isFreeDemo'] == true,
       tags: asStringList(map['tags']),
       thumbnailUrl: map['thumbnailUrl'] as String? ?? '',
       pdfUrl: map['pdfUrl'] as String? ?? '',
@@ -151,6 +154,7 @@ class ChapterItem {
       'parentChapterId': parentChapterId,
       'nodeType': nodeType,
       'published': published,
+      'isFreeDemo': isFreeDemo,
       'tags': tags,
       'thumbnailUrl': thumbnailUrl,
       'pdfUrl': pdfUrl,
@@ -172,6 +176,7 @@ class ChapterItem {
     String? parentChapterId,
     String? nodeType,
     bool? published,
+    bool? isFreeDemo,
     List<String>? tags,
     String? thumbnailUrl,
     String? pdfUrl,
@@ -193,6 +198,7 @@ class ChapterItem {
       parentChapterId: parentChapterId ?? this.parentChapterId,
       nodeType: nodeType ?? this.nodeType,
       published: published ?? this.published,
+      isFreeDemo: isFreeDemo ?? this.isFreeDemo,
       tags: tags ?? this.tags,
       thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
       pdfUrl: pdfUrl ?? this.pdfUrl,

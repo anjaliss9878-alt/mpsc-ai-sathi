@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/admin/group_c_content_upload_tab.dart';
 import 'package:mpsc_combine_ai/admin/pyqs/admin_pyq_form_screen.dart';
+import 'package:mpsc_combine_ai/admin/seed/group_c_free_demo_seeder.dart';
 import 'package:mpsc_combine_ai/admin/tests/admin_test_form_screen.dart';
 import 'package:mpsc_combine_ai/admin/widgets/admin_file_upload_field.dart';
 import 'package:mpsc_combine_ai/admin/widgets/admin_list_tile.dart';
@@ -531,7 +532,9 @@ class _RevisionNoteUploadTabState extends State<_RevisionNoteUploadTab> {
   final _markdown = TextEditingController();
   late String _subjectId = groupCCrashCourseSubjects.first.id;
   bool _isFreePreview = false;
+  bool _isFreeDemo = false;
   bool _isSaving = false;
+  bool _isSeeding = false;
   String _pdfUrl = '';
   String _pdfFileName = '';
   String _originalPdfUrl = '';
@@ -560,6 +563,7 @@ class _RevisionNoteUploadTabState extends State<_RevisionNoteUploadTab> {
       _originalPdfUrl = note.pdfUrl;
       _pdfFileName = note.pdfFileName;
       _isFreePreview = note.isFreePreview;
+      _isFreeDemo = note.isFreeDemo;
     });
   }
 
@@ -571,6 +575,7 @@ class _RevisionNoteUploadTabState extends State<_RevisionNoteUploadTab> {
     _pdfFileName = '';
     _originalPdfUrl = '';
     _isFreePreview = false;
+    _isFreeDemo = false;
   }
 
   Future<void> _save() async {
@@ -595,6 +600,7 @@ class _RevisionNoteUploadTabState extends State<_RevisionNoteUploadTab> {
         pdfUrl: _pdfUrl,
         pdfFileName: _pdfFileName,
         isFreePreview: _isFreePreview,
+        isFreeDemo: _isFreeDemo,
       );
       if (_originalPdfUrl.isNotEmpty && _originalPdfUrl != _pdfUrl) {
         await storageService.deleteByUrl(_originalPdfUrl);
@@ -639,10 +645,28 @@ class _RevisionNoteUploadTabState extends State<_RevisionNoteUploadTab> {
     }
   }
 
+  Future<void> _seedDemo() async {
+    setState(() => _isSeeding = true);
+    try {
+      final created = await seedGroupCFreeDemo(firestore: widget.repository.firestore);
+      if (mounted) showAdminMessage(context, 'Free Demo seeded: $created new documents.');
+    } catch (error) {
+      if (mounted) showAdminError(context, error);
+    } finally {
+      if (mounted) setState(() => _isSeeding = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.all(16),
     children: [
+      FilledButton.tonalIcon(
+        onPressed: _isSeeding ? null : _seedDemo,
+        icon: const Icon(Icons.add_circle_outline),
+        label: const Text('Seed Free Demo Module'),
+      ),
+      const SizedBox(height: 12),
       _UploadSection(
         title: _editingId == null ? 'Add Revision Note' : 'Edit Revision Note',
         children: [
@@ -700,6 +724,12 @@ class _RevisionNoteUploadTabState extends State<_RevisionNoteUploadTab> {
             title: const Text('Free Demo (Preview)'),
             value: _isFreePreview,
             onChanged: (value) => setState(() => _isFreePreview = value),
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Free Demo / मोफत डेमो'),
+            value: _isFreeDemo,
+            onChanged: (value) => setState(() => _isFreeDemo = value ?? false),
           ),
           Row(
             children: [

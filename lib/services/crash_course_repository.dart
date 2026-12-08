@@ -105,10 +105,15 @@ GroupCCrashCourseSubject groupCCrashCourseSubjectForCurriculumId(
 );
 
 class CrashCourseItem {
-  const CrashCourseItem({required this.id, required this.title});
+  const CrashCourseItem({
+    required this.id,
+    required this.title,
+    this.isFreeDemo = false,
+  });
 
   final String id;
   final String title;
+  final bool isFreeDemo;
 
   factory CrashCourseItem.fromDocument(
     QueryDocumentSnapshot<Map<String, dynamic>> document,
@@ -119,7 +124,11 @@ class CrashCourseItem {
         'Course item ${document.reference.path} has no title',
       );
     }
-    return CrashCourseItem(id: document.id, title: title.trim());
+    return CrashCourseItem(
+      id: document.id,
+      title: title.trim(),
+      isFreeDemo: document.data()['isFreeDemo'] == true,
+    );
   }
 }
 
@@ -186,6 +195,8 @@ class GroupCCrashCourseNote {
     required this.pdfUrl,
     required this.pdfFileName,
     required this.isFreePreview,
+    this.isFreeDemo = false,
+    this.chapterId = '',
     this.practiceQuestions = const [],
     this.order = 0,
   });
@@ -197,6 +208,8 @@ class GroupCCrashCourseNote {
   final String pdfUrl;
   final String pdfFileName;
   final bool isFreePreview;
+  final bool isFreeDemo;
+  final String chapterId;
 
   /// Chapter number (1-based) for chapter-wise notes; 0 when unordered.
   final int order;
@@ -227,6 +240,8 @@ class GroupCCrashCourseNote {
       pdfUrl: pdfUrl,
       pdfFileName: data['pdfFileName'] as String? ?? '',
       isFreePreview: data['isFreePreview'] == true,
+      isFreeDemo: data['isFreeDemo'] == true,
+      chapterId: data['chapterId'] as String? ?? '',
       order: (data['order'] as num?)?.toInt() ?? 0,
       practiceQuestions: [
         for (final q in (data['practiceQuestions'] as List? ?? const []))
@@ -295,10 +310,12 @@ class CrashCourseRepository {
           final data = doc.data();
           final test = TestItem.fromMap(data, doc.id);
           if (!test.isStudentVisible || data['isPublished'] == false) continue;
-          items.add(GroupCMcqTest(
-            test: test,
-            isFreePreview: data['isFreePreview'] == true,
-          ));
+          items.add(
+            GroupCMcqTest(
+              test: test,
+              isFreePreview: data['isFreePreview'] == true,
+            ),
+          );
         }
         return items..sort((a, b) => a.test.order.compareTo(b.test.order));
       });
@@ -313,8 +330,10 @@ class CrashCourseRepository {
     required bool isFreePreview,
   }) async {
     await _ensureSubject(subjectId, subjectTitle, subjectOrder);
+    final testData = test.toMap();
+    if (!test.isFreeDemo) testData.remove('isFreeDemo');
     await mcqTests(subjectId).doc(id).set({
-      ...test.toMap(),
+      ...testData,
       'isFreePreview': isFreePreview,
       'isPublished': test.isStudentVisible,
     }, SetOptions(merge: true));
@@ -409,6 +428,7 @@ class CrashCourseRepository {
     required String pdfUrl,
     required String pdfFileName,
     required bool isFreePreview,
+    bool? isFreeDemo,
     String chapterTitle = '',
     int? order,
     List<TestQuestion>? practiceQuestions,
@@ -425,6 +445,7 @@ class CrashCourseRepository {
       'pdfUrl': pdfUrl.trim(),
       'pdfFileName': pdfFileName.trim(),
       'isFreePreview': isFreePreview,
+      'isFreeDemo': ?isFreeDemo,
       if (chapterTitle.isNotEmpty) 'chapterTitle': chapterTitle.trim(),
       'order': ?order,
       if (practiceQuestions != null)

@@ -45,6 +45,29 @@ class DailyPlannerService {
   GroupCRevisionCourseRepository get _groupCRevisionCourse =>
       _groupCRevisionCourseOverride ?? GroupCRevisionCourseRepository();
 
+  Future<void> refreshAfterDemo(String uid) async {
+    final profile = await _profiles.getProfile(uid);
+    if (profile == null || profile.targetExam.trim().isEmpty) {
+      throw StateError('Set your target exam in your profile first.');
+    }
+    final plan = await generate(
+      uid: uid,
+      prefs: PlannerPrefs(
+        targetExam: profile.targetExam,
+        examDate: profile.examDate,
+        dailyHours: profile.dailyStudyHours,
+        assignedSubjectIds: profile.assignedSubjectIds,
+        preparationDurationDays: profile.preparationDurationDays,
+        preparationStage: profile.preparationStage,
+        preferredLanguage: profile.preferredLanguage,
+      ),
+      save: true,
+    );
+    if (plan.tasks.isEmpty) {
+      throw StateError('Not enough information to generate a study plan.');
+    }
+  }
+
   Future<DailyStudyPlan> generate({
     required String uid,
     required PlannerPrefs prefs,

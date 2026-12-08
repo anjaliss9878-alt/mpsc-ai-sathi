@@ -18,6 +18,7 @@ class SubjectItem {
     this.stageId = '',
     this.paperId = '',
     this.published = true,
+    this.isFreeDemo = false,
     this.updatedAt,
   });
 
@@ -50,6 +51,7 @@ class SubjectItem {
 
   /// When false, students do not see this subject. Missing field ⇒ published.
   final bool published;
+  final bool isFreeDemo;
 
   final DateTime? updatedAt;
 
@@ -80,6 +82,7 @@ class SubjectItem {
       stageId: (map['stageId'] as String?)?.trim() ?? '',
       paperId: (map['paperId'] as String?)?.trim() ?? '',
       published: asBool(map['published'], defaultValue: true),
+      isFreeDemo: map['isFreeDemo'] == true,
       updatedAt: _parseUpdatedAt(map['updatedAt']),
     );
   }
@@ -99,6 +102,7 @@ class SubjectItem {
       if (stageId.isNotEmpty) 'stageId': stageId,
       if (paperId.isNotEmpty) 'paperId': paperId,
       'published': published,
+      'isFreeDemo': isFreeDemo,
       'updatedAt': now,
     };
   }
@@ -115,6 +119,7 @@ class SubjectItem {
     String? stageId,
     String? paperId,
     bool? published,
+    bool? isFreeDemo,
     DateTime? updatedAt,
   }) {
     return SubjectItem(
@@ -130,6 +135,7 @@ class SubjectItem {
       stageId: stageId ?? this.stageId,
       paperId: paperId ?? this.paperId,
       published: published ?? this.published,
+      isFreeDemo: isFreeDemo ?? this.isFreeDemo,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }

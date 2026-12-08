@@ -3,6 +3,7 @@ import 'package:mpsc_combine_ai/models/test_item.dart';
 import 'package:mpsc_combine_ai/models/test_result.dart';
 import 'package:mpsc_combine_ai/screens/answer_analysis_screen.dart';
 import 'package:mpsc_combine_ai/screens/cbt_test_screen.dart';
+import 'package:mpsc_combine_ai/screens/mistake_book_screen.dart';
 import 'package:mpsc_combine_ai/services/test_result_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 
@@ -116,6 +117,14 @@ class ResultScreen extends StatelessWidget {
                 icon: const Icon(Icons.fact_check_rounded),
                 label: const Text('View Answer Analysis'),
               ),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const MistakeBookScreen()),
+              ),
+              icon: const Icon(Icons.auto_stories_outlined),
+              label: const Text('Revise Mistakes'),
             ),
             const SizedBox(height: 12),
             SizedBox(

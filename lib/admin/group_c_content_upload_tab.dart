@@ -4,6 +4,7 @@ import 'package:mpsc_combine_ai/admin/group_c_course_upload_screen.dart'
     show extractYouTubeVideoId;
 import 'package:mpsc_combine_ai/admin/seed/group_c_word_importer.dart';
 import 'package:mpsc_combine_ai/admin/seed/group_c_word_parsers.dart';
+import 'package:mpsc_combine_ai/admin/seed/group_c_year_pyq_parser.dart';
 import 'package:mpsc_combine_ai/admin/widgets/confirm_delete_dialog.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_prelims.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
@@ -11,6 +12,7 @@ import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 enum GroupCUploadType {
   notes('Notes .docx'),
   pyq('PYQ Table .docx'),
+  yearPyq('Year-wise Bilingual PYQ (.docx)'),
   mcqBank('MCQ Bank .docx'),
   youtube('YouTube Unlisted Video URL');
 
@@ -32,6 +34,9 @@ class _BulkItem {
   GroupCNotesResult? notes;
   GroupCPyqResult? pyq;
   GroupCMcqBankResult? mcq;
+  YearPyqPaper? yearPyq;
+  int? year;
+  final Map<int, String> subjects = {};
 }
 
 /// "Group C Content Upload" hub: pick a subject and upload type, select one
@@ -42,10 +47,12 @@ class GroupCContentUploadTab extends StatefulWidget {
     super.key,
     required this.repository,
     this.importer,
+    this.initialType = GroupCUploadType.notes,
   });
 
   final CrashCourseRepository repository;
   final GroupCWordImporter? importer;
+  final GroupCUploadType initialType;
 
   @override
   State<GroupCContentUploadTab> createState() => _GroupCContentUploadTabState();
@@ -55,7 +62,7 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
   final _videoTitle = TextEditingController();
   final _videoUrl = TextEditingController();
   String _subjectId = groupCCrashCourseSubjects.first.id;
-  GroupCUploadType _type = GroupCUploadType.notes;
+  late GroupCUploadType _type;
   int _testSize = 50;
   int _year = DateTime.now().year;
   bool _videoFreePreview = false;
@@ -78,6 +85,12 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
 
   GroupCWordImporter get _importer =>
       widget.importer ?? GroupCWordImporter(repo: widget.repository);
+
+  @override
+  void initState() {
+    super.initState();
+    _type = widget.initialType;
+  }
 
   @override
   void dispose() {
@@ -111,7 +124,7 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
   Future<void> _pickFiles() async {
     final picked = await FilePicker.platform.pickFiles(
       withData: true,
-      allowMultiple: true,
+      allowMultiple: _type != GroupCUploadType.yearPyq,
       type: FileType.custom,
       allowedExtensions: const ['docx'],
     );
@@ -141,6 +154,18 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
             _applyChapterNumber(item, number);
           case GroupCUploadType.pyq:
             item.pyq = parseGroupCPyqTableDocx(bytes);
+          case GroupCUploadType.yearPyq:
+            final paper = parseYearPyqDocx(bytes, fileName: file.name);
+            item.yearPyq = paper;
+            if (paper.detectedYear != null &&
+                paper.detectedYear! >= 1900 &&
+                paper.detectedYear! <= DateTime.now().year + 1) {
+              item.year = paper.detectedYear;
+            }
+            for (final question in paper.questions) {
+              final subject = classifyYearPyq(question);
+              if (subject != null) item.subjects[question.number] = subject.id;
+            }
           case GroupCUploadType.mcqBank:
             item.mcq = parseGroupCMcqBankDocx(bytes);
             item.number = detectMcqSetNumber(file.name, subjectId: _subjectId);
@@ -176,6 +201,11 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
           _videoTitle.text.trim().isNotEmpty;
     }
     return _valid.isNotEmpty &&
+        !(_type == GroupCUploadType.yearPyq &&
+            _valid.any((item) =>
+                item.year == null ||
+                item.yearPyq == null ||
+                item.subjects.length != item.yearPyq!.questions.length)) &&
         !((_isPolity || _isGeography || _isEconomy || _isScience || _isCurrentAffairs || _isAptitude) &&
             _type == GroupCUploadType.notes &&
             _valid.any((item) => item.number == null));
@@ -197,6 +227,19 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
         final count = await _importer.importPyq(
           item.pyq!,
           fallbackSubject: subject,
+          isFreePreview: item.isFree,
+        );
+        return '$count PYQ questions';
+      case GroupCUploadType.yearPyq:
+        final count = await _importer.importYearPyq(
+          item.yearPyq!,
+          year: item.year!,
+          subjects: {
+            for (final entry in item.subjects.entries)
+              entry.key: groupCCrashCourseSubjects.firstWhere(
+                (s) => s.id == entry.value,
+              ),
+          },
           isFreePreview: item.isFree,
         );
         return '$count PYQ questions';
@@ -283,6 +326,10 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
           '${notes.images.length} images, '
           '${notes.practice.length} practice questions';
     }
+    if (item.yearPyq != null) {
+      return '${item.yearPyq!.questions.length} questions · '
+          '${item.subjects.length} subjects detected';
+    }
     final pyq = item.pyq;
     if (pyq != null) {
       final cancelled = pyq.rows.where((r) => r.isCancelled).length;
@@ -321,6 +368,7 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
     final warnings = item.notes?.warnings ??
         item.pyq?.warnings ??
         item.mcq?.warnings ??
+        item.yearPyq?.warnings ??
         const <String>[];
     return Card(
       child: Padding(
@@ -378,6 +426,68 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
             ],
             for (final w in warnings.take(3))
               Text(w, style: TextStyle(color: theme.colorScheme.error)),
+            if (item.yearPyq != null) ...[
+              const SizedBox(height: 8),
+              DropdownButtonFormField<int>(
+                key: ValueKey('year-pyq-${item.fileName}'),
+                initialValue: item.year,
+                decoration: const InputDecoration(labelText: 'Exam year'),
+                items: [
+                  for (var y = DateTime.now().year + 1; y >= 1900; y--)
+                    DropdownMenuItem(value: y, child: Text('$y')),
+                ],
+                onChanged: _busy ? null : (value) => setState(() => item.year = value),
+              ),
+              if (item.year == null)
+                Text('Select the exam year.', style: TextStyle(color: theme.colorScheme.error)),
+              const SizedBox(height: 8),
+              const Text('Review every question and subject. Re-importing the same year and question number updates the existing entry.'),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  dataRowMinHeight: 140,
+                  dataRowMaxHeight: 200,
+                  columns: const [
+                    DataColumn(label: Text('No.')),
+                    DataColumn(label: Text('Question, options and explanation')),
+                    DataColumn(label: Text('Subject')),
+                  ],
+                  rows: [
+                    for (final q in item.yearPyq!.questions)
+                      DataRow(cells: [
+                        DataCell(Text('${q.number}')),
+                        DataCell(SizedBox(
+                          width: 400,
+                          child: SingleChildScrollView(
+                            child: Text(
+                              '${q.question}\n'
+                              '${[for (var i = 0; i < q.options.length; i++) '${String.fromCharCode(65 + i)}) ${q.options[i]}'].join('\n')}\n'
+                              'Answer: ${String.fromCharCode(65 + q.correctIndex)}'
+                              '${q.explanation.isEmpty ? '' : '\n${q.explanation}'}',
+                            ),
+                          ),
+                        )),
+                        DataCell(SizedBox(
+                          width: 200,
+                          child: DropdownButton<String>(
+                            key: ValueKey('year-pyq-subject-${q.number}'),
+                            isExpanded: true,
+                            value: item.subjects[q.number],
+                            hint: const Text('Select subject'),
+                            items: [
+                              for (final subject in groupCCrashCourseSubjects)
+                                DropdownMenuItem(value: subject.id, child: Text(subject.title)),
+                            ],
+                            onChanged: _busy ? null : (value) => setState(() {
+                              if (value != null) item.subjects[q.number] = value;
+                            }),
+                          ),
+                        )),
+                      ]),
+                  ],
+                ),
+              ),
+            ],
             if (item.error == null)
               CheckboxListTile(
                 dense: true,
@@ -409,7 +519,7 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
           style: Theme.of(context).textTheme.titleLarge,
         ),
         const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
+        if (_type != GroupCUploadType.yearPyq) DropdownButtonFormField<String>(
           key: const ValueKey('hub-subject'),
           initialValue: _subjectId,
           decoration: const InputDecoration(labelText: 'Subject'),
@@ -487,7 +597,9 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
             icon: const Icon(Icons.upload_file),
             label: Text(
               _items.isEmpty
-                  ? 'Choose .docx files (multiple allowed)'
+                  ? _type == GroupCUploadType.yearPyq
+                      ? 'Choose one year-wise .docx file'
+                      : 'Choose .docx files (multiple allowed)'
                   : '${_items.length} files selected · choose again',
             ),
           ),
@@ -557,7 +669,9 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
         const SizedBox(height: 12),
         FilledButton(
           onPressed: _canUpload ? _upload : null,
-          child: Text(_busy ? 'Uploading…' : 'Upload to Firestore'),
+          child: Text(_busy ? 'Uploading…' : _type == GroupCUploadType.yearPyq
+              ? 'Confirm & Import'
+              : 'Upload to Firestore'),
         ),
       ],
     );

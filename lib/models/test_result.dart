@@ -9,6 +9,7 @@ class QuestionResult {
     this.subjectId = '',
     this.subjectTitle = '',
     this.chapterId = '',
+    this.examYear,
   });
 
   final String question;
@@ -19,6 +20,7 @@ class QuestionResult {
   final String subjectId;
   final String subjectTitle;
   final String chapterId;
+  final int? examYear;
 
   bool get isAttempted => selectedIndex != null;
   bool get isCorrect => selectedIndex != null && selectedIndex == correctIndex;

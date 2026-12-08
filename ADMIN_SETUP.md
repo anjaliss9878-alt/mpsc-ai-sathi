@@ -143,6 +143,44 @@ loading errors are displayed separately.
 
 ### Group C crash course
 
+In **Group C Course Upload → Revision Notes**, select **Seed Free Demo
+Module** to create the demo module, note and mini test. The action creates
+only missing documents and never overwrites admin edits. The mini test contains
+original bilingual PYQ-style practice questions, not official past-paper
+questions. Admin note and test forms also offer an **isFreeDemo** checkbox;
+the existing `isFreePreview` flag remains supported. Signed-in students can
+open demo items without starting or purchasing the course.
+
+Demo results are saved to student test attempts and feed the Weakness Tracker.
+The Daily Planner is refreshed after submission using the student's profile;
+if a target exam is missing or the refresh fails, the saved result remains
+available and the student is prompted to update or reopen the planner.
+The current Firestore course rules allow signed-in reads: paid-content locks are
+client-side and do not provide server-side subscription enforcement.
+
+For a complete mixed-subject paper, open **Content → PYQs → Import year-wise
+bilingual PYQ DOCX** (also available in Group C Content Upload). Choose one
+DOCX, check or select the exam year, review the Marathi/English text and answer,
+and choose a subject for every question before **Confirm & Import**. Subject
+suggestions use offline keywords and may be wrong; unrecognized or tied
+questions require a manual selection.
+
+Use numbered question blocks (for example `प्र. १.` or `1.`), four options
+labelled `(1)`–`(4)` or `A)`–`D)`, and an `उत्तर:` / `Answer:` for each
+question or a numbered `Answer Key` at the end. Consecutive numbered Marathi
+and English versions of the same question can be combined. Recognized
+incomplete questions and conflicting answers are rejected rather than
+partially imported. Other layouts may need editing before import.
+Images are not supported in this mode; Word equations may lose formatting and
+must be checked in the preview. The importer accepts at most 400 questions.
+
+The identity is Group C year plus question number, independent of the selected
+subject or filename. Re-importing the same paper updates its questions while
+retaining their publication status. A different or edited question at an
+already-used year and number is rejected instead of overwriting it; review the
+existing PYQ before importing another paper for that year. New questions are
+published immediately, as in the existing Group C Word importer.
+
 In **Group C Course Upload → Content Upload**, select Polity and choose
 multiple chapter notes named `P 1.docx`, `P1.docx`, or `Polity 1.docx`
 through `P 10.docx`. Review the detected chapter in the preview; select it

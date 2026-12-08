@@ -12,6 +12,7 @@ class TestQuestion {
     this.subjectId = '',
     this.subjectTitle = '',
     this.chapterId = '',
+    this.examYear,
   });
 
   final String question;
@@ -21,6 +22,7 @@ class TestQuestion {
   final String subjectId;
   final String subjectTitle;
   final String chapterId;
+  final int? examYear;
 
   factory TestQuestion.fromMap(Map<String, dynamic> map) {
     return TestQuestion(
@@ -31,6 +33,7 @@ class TestQuestion {
       subjectId: map['subjectId'] as String? ?? '',
       subjectTitle: map['subjectTitle'] as String? ?? '',
       chapterId: map['chapterId'] as String? ?? '',
+      examYear: (map['examYear'] as num?)?.toInt() ?? (map['year'] as num?)?.toInt(),
     );
   }
 
@@ -43,6 +46,7 @@ class TestQuestion {
       'subjectId': subjectId,
       'subjectTitle': subjectTitle,
       'chapterId': chapterId,
+      'examYear': examYear,
     };
   }
 }
@@ -76,6 +80,7 @@ class TestItem {
     this.instructions = '',
     this.published = true,
     this.status = NoteWorkflowStatus.published,
+    this.isFreeDemo = false,
   });
 
   final String id;
@@ -99,6 +104,7 @@ class TestItem {
   final String instructions;
   final bool published;
   final NoteWorkflowStatus status;
+  final bool isFreeDemo;
 
   String get groupId => targetGroup;
 
@@ -143,6 +149,7 @@ class TestItem {
       instructions: map['instructions'] as String? ?? '',
       published: published && contentWorkflowPublishedFlag(status),
       status: status,
+      isFreeDemo: map['isFreeDemo'] == true,
     );
   }
 
@@ -172,6 +179,7 @@ class TestItem {
       'instructions': instructions,
       'published': published && contentWorkflowPublishedFlag(status),
       'status': contentWorkflowStatusToString(status),
+      'isFreeDemo': isFreeDemo,
       'updatedAt': DateTime.now().toIso8601String(),
     };
   }
@@ -197,6 +205,7 @@ class TestItem {
     String? instructions,
     bool? published,
     NoteWorkflowStatus? status,
+    bool? isFreeDemo,
   }) {
     final nextStatus = status ?? this.status;
     return TestItem(
@@ -220,6 +229,7 @@ class TestItem {
       instructions: instructions ?? this.instructions,
       published: published ?? contentWorkflowPublishedFlag(nextStatus),
       status: nextStatus,
+      isFreeDemo: isFreeDemo ?? this.isFreeDemo,
     );
   }
 }

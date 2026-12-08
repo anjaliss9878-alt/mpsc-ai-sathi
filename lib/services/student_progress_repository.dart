@@ -6,6 +6,7 @@ import 'package:mpsc_combine_ai/models/study_goal.dart';
 import 'package:mpsc_combine_ai/models/study_plan.dart';
 import 'package:mpsc_combine_ai/models/syllabus_topic_record.dart';
 import 'package:mpsc_combine_ai/models/test_result.dart';
+import 'package:mpsc_combine_ai/services/mistake_book_repository.dart';
 import 'package:mpsc_combine_ai/utils/json_list.dart';
 
 /// Shared Firebase helpers for student goals, bookmarks, resume sessions,
@@ -280,7 +281,7 @@ class StudentProgressRepository {
       for (final e in topicStats.entries)
         if (e.value[0] / e.value[1] < 0.6) e.key,
     ];
-    await _col(uid, 'testAttempts').doc(id).set({
+    final attemptData = <String, dynamic>{
       'testId': testId ?? '',
       'testTitle': result.testTitle,
       'dateTime': result.dateTime.toIso8601String(),
@@ -311,10 +312,18 @@ class StudentProgressRepository {
               'subjectId': q.subjectId,
               'subjectTitle': q.subjectTitle,
               'chapterId': q.chapterId,
+              'examYear': q.examYear,
             },
           )
           .toList(),
-    });
+    };
+    await MistakeBookRepository(firestore: _db).recordAttempt(
+      uid,
+      id,
+      questions,
+      attemptData: attemptData,
+      subjectId: subjectId,
+    );
   }
 
   Future<void> saveDiagnosticAttempt(
@@ -859,6 +868,7 @@ class PersistedTestAttempt {
           subjectId: m['subjectId'] as String? ?? '',
           subjectTitle: m['subjectTitle'] as String? ?? '',
           chapterId: m['chapterId'] as String? ?? '',
+          examYear: (m['examYear'] as num?)?.toInt(),
         );
       }).toList(),
     );

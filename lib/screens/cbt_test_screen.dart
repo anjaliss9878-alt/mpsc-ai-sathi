@@ -4,6 +4,8 @@ import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/test_item.dart';
 import 'package:mpsc_combine_ai/models/test_result.dart';
 import 'package:mpsc_combine_ai/screens/result_screen.dart';
+import 'package:mpsc_combine_ai/services/auth_service.dart';
+import 'package:mpsc_combine_ai/services/daily_planner_service.dart';
 import 'package:mpsc_combine_ai/services/test_attempt_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/test_result_repository.dart';
 import 'package:mpsc_combine_ai/utils/mcq_option_shuffle.dart';
@@ -20,12 +22,14 @@ class CbtTestScreen extends StatefulWidget {
     this.attemptProgressRepository,
     this.testResultRepository,
     this.shuffleOptions = false,
+    this.refreshDemoPlanner,
   });
 
   final TestItem test;
   final TestAttemptProgressRepository? attemptProgressRepository;
   final TestResultRepository? testResultRepository;
   final bool shuffleOptions;
+  final Future<void> Function()? refreshDemoPlanner;
 
   @override
   State<CbtTestScreen> createState() => _CbtTestScreenState();
@@ -39,8 +43,10 @@ class _CbtTestScreenState extends State<CbtTestScreen>
   late final TestAttemptProgressRepository _attemptProgressRepository =
       widget.attemptProgressRepository ?? TestAttemptProgressRepository();
   bool _attemptReady = false;
+  bool _submitting = false;
   String? _attemptError;
   int _secondsSinceSave = 0;
+  TestResult? _pendingResult;
 
   late final List<int?> selectedAnswers = List.filled(
     widget.test.questions.length,
@@ -164,6 +170,8 @@ class _CbtTestScreenState extends State<CbtTestScreen>
   }
 
   Future<void> submitTest() async {
+    if (_submitting) return;
+    setState(() => _submitting = true);
     timer?.cancel();
 
     final timeTakenSeconds = widget.test.durationSeconds - remainingSeconds;
@@ -181,6 +189,7 @@ class _CbtTestScreenState extends State<CbtTestScreen>
         subjectId: q.subjectId,
         subjectTitle: q.subjectTitle,
         chapterId: q.chapterId,
+        examYear: q.examYear,
       );
     });
 
@@ -193,7 +202,7 @@ class _CbtTestScreenState extends State<CbtTestScreen>
     final score = (correct * correctMarks) - (wrong * negativeMarks);
     final percentage = maxScore == 0 ? 0.0 : (score / maxScore) * 100;
 
-    final result = TestResult(
+    final result = _pendingResult ??= TestResult(
       testTitle: widget.test.title,
       dateTime: DateTime.now(),
       totalQuestions: questions.length,
@@ -218,8 +227,10 @@ class _CbtTestScreenState extends State<CbtTestScreen>
     } catch (error) {
       if (mounted) {
         setState(
-          () => _attemptError =
-              'Could not save your result. Please submit again: $error',
+          () {
+            _submitting = false;
+            _attemptError = 'Could not save your result. Please submit again: $error';
+          },
         );
       }
       return;
@@ -230,6 +241,16 @@ class _CbtTestScreenState extends State<CbtTestScreen>
       _attemptError =
           'Test completed, but saved attempt cleanup failed: $error';
     }
+    if (widget.test.isFreeDemo) {
+      try {
+        await (widget.refreshDemoPlanner ?? _refreshDemoPlanner)();
+      } catch (error) {
+        _attemptError = [
+          ?_attemptError,
+          'Result saved, but the Daily Planner could not be updated: $error. Open the planner to retry.',
+        ].join('\n');
+      }
+    }
 
     if (!mounted) return;
     if (_attemptError != null) {
@@ -237,6 +258,7 @@ class _CbtTestScreenState extends State<CbtTestScreen>
         context,
       ).showSnackBar(SnackBar(content: Text(_attemptError!)));
     }
+
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => ResultScreen(
@@ -246,6 +268,12 @@ class _CbtTestScreenState extends State<CbtTestScreen>
         ),
       ),
     );
+  }
+
+  Future<void> _refreshDemoPlanner() async {
+    final uid = authService.currentUser?.uid;
+    if (uid == null) throw StateError('Sign in to update your planner.');
+    await dailyPlannerService.refreshAfterDemo(uid);
   }
 
   @override
@@ -368,7 +396,7 @@ class _CbtTestScreenState extends State<CbtTestScreen>
                   ),
                   currentQuestion == questions.length - 1
                       ? ElevatedButton(
-                          onPressed: submitTest,
+                          onPressed: _submitting ? null : submitTest,
                           child: const Text("Submit"),
                         )
                       : ElevatedButton(

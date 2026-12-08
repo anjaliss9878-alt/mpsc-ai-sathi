@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:mpsc_combine_ai/models/chapter_item.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/mcq_item.dart';
@@ -25,6 +24,7 @@ import 'package:mpsc_combine_ai/utils/student_media.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 import 'package:mpsc_combine_ai/widgets/lesson_video_player.dart';
 import 'package:mpsc_combine_ai/widgets/notes_widgets.dart';
+import 'package:mpsc_combine_ai/widgets/notes_markdown.dart';
 import 'package:mpsc_combine_ai/widgets/storage_image.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:mpsc_combine_ai/widgets/teaching_slide_viewer.dart';
@@ -36,11 +36,13 @@ class NotesDetailScreen extends StatefulWidget {
     required this.subjectTitle,
     required this.chapter,
     required this.topicNumber,
+    this.inheritedFreeDemo = false,
   });
 
   final String subjectTitle;
   final ChapterItem chapter;
   final int topicNumber;
+  final bool inheritedFreeDemo;
 
   @override
   State<NotesDetailScreen> createState() => _NotesDetailScreenState();
@@ -49,6 +51,9 @@ class NotesDetailScreen extends StatefulWidget {
 class _NotesDetailScreenState extends State<NotesDetailScreen> {
   bool? _hasGroupCAccess;
   bool _groupCAccessCheckStarted = false;
+  bool? _inheritedDemo;
+  String? _inheritanceError;
+  bool _inheritanceStarted = false;
 
   @override
   void initState() {
@@ -56,6 +61,28 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
     _trackOpen();
     if (isGroupCPrelimsSubjectId(widget.chapter.subjectId)) {
       _loadGroupCAccess();
+      _loadInheritedDemo();
+    }
+  }
+
+  Future<void> _loadInheritedDemo() async {
+    if (_inheritanceStarted) return;
+    _inheritanceStarted = true;
+    try {
+      final subject = await notesRepository.getSubject(widget.chapter.subjectId);
+      var isDemo = subject?.isFreeDemo == true;
+      var parentId = widget.chapter.parentChapterId;
+      final visited = <String>{widget.chapter.id};
+      while (!isDemo && parentId.isNotEmpty) {
+        if (!visited.add(parentId)) throw StateError('Chapter ancestry contains a cycle.');
+        final parent = await notesRepository.getChapter(parentId);
+        if (parent == null) throw StateError('Parent chapter $parentId was not found.');
+        isDemo = parent.isFreeDemo;
+        parentId = parent.parentChapterId;
+      }
+      if (mounted) setState(() => _inheritedDemo = isDemo);
+    } catch (error) {
+      if (mounted) setState(() => _inheritanceError = '$error');
     }
   }
 
@@ -253,12 +280,23 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
           final isGroupCContent =
               notes?.examId == kGroupCPrelimsExamId ||
               isGroupCPrelimsSubjectId(chapter.subjectId);
-          if (isGroupCContent && notes?.isFreePreview != true) {
+          final isDemo = widget.inheritedFreeDemo || _inheritedDemo == true || chapter.isFreeDemo ||
+              notes?.isFreeDemo == true || notes?.isFreePreview == true;
+          if (isGroupCContent && !(isDemo && authService.currentUser != null)) {
             if (_hasGroupCAccess == null) {
               _loadGroupCAccess();
               return const LoadingState();
             }
-            if (!_hasGroupCAccess!) return _groupCLockedView();
+            if (!_hasGroupCAccess!) {
+              _loadInheritedDemo();
+              if (_inheritanceError != null) {
+                return ErrorState(message: 'Could not verify demo access: $_inheritanceError');
+              }
+              if (_inheritedDemo == null) {
+                return const LoadingState();
+              }
+              return _groupCLockedView();
+            }
           }
           final pdfs = <NoteAttachment>[
             ...?notes?.attachments.where(
@@ -338,7 +376,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                 subtitle: widget.subjectTitle,
                 updatedAt: updatedAt,
               ),
-              if (notes?.isFreePreview == true) ...[
+              if (isDemo) ...[
                 const SizedBox(height: 10),
                 Align(
                   alignment: Alignment.centerLeft,
@@ -405,7 +443,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                               ),
                         ),
                         const SizedBox(height: 10),
-                        MarkdownBody(data: aiSummary, selectable: true),
+                        NotesMarkdown(data: aiSummary),
                       ],
                     ),
                   ),
@@ -608,7 +646,7 @@ class _MarkdownSection extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            MarkdownBody(data: markdown, selectable: true),
+            NotesMarkdown(data: markdown),
           ],
         ),
       ),
@@ -709,28 +747,26 @@ class _ChapterHero extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AspectRatio(
-            aspectRatio: 16 / 9,
-            child: Stack(
-              fit: StackFit.expand,
+          Stack(
               children: [
-                if (thumb.isNotEmpty)
-                  StorageImage(storedUrl: thumb, fit: BoxFit.cover)
-                else
-                  const ColoredBox(color: AppColors.navy),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0x33071530), Color(0xE60A1F44)],
+                Positioned.fill(
+                  child: thumb.isNotEmpty
+                      ? StorageImage(storedUrl: thumb, fit: BoxFit.cover)
+                      : const ColoredBox(color: AppColors.navy),
+                ),
+                const Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0x33071530), Color(0xE60A1F44)],
+                      ),
                     ),
                   ),
                 ),
-                Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: 16,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 48, 16, 16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -775,7 +811,6 @@ class _ChapterHero extends StatelessWidget {
                 ),
               ],
             ),
-          ),
           if (updatedAt != null)
             ColoredBox(
               color: Colors.white,

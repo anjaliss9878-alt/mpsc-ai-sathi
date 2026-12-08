@@ -31,6 +31,15 @@ the planner refreshes these tasks while retaining completed tasks. A streak
 counts consecutive calendar days with at least one completed planner task,
 ending today or yesterday.
 
+## Mistake Book
+
+Submitted wrong and skipped questions are saved under
+`students/{uid}/mistakeBook` for the student to review. Repeated misses update
+the same question even if its options were shuffled. Correct answers in the
+revision quiz mark a question mastered; another miss makes it active again.
+Only the student can read or write their Mistake Book. Deploy the updated
+Firestore rules alongside the app.
+
 AI Classroom uses Gemini `/ai/tts` for generated narration. If synthesis fails
 or times out, or the generated audio cannot play, the interactive lecture falls
 back to the browser or device speech engine. Press Play to start; browsers may
@@ -126,6 +135,52 @@ have Windows 8.3 short names enabled for that existing directory. The wrapper
 does not start the optional AI classroom worker; see
 [run_classroom_video_backend.ps1](tool/run_classroom_video_backend.ps1) for
 its prerequisites and usage.
+
+## Android releases
+
+The Android application ID is `com.mpscaisaarthi.app`, registered in Firebase
+project `mpsc-3f4ef`. Keep `android/app/google-services.json` and the Android
+entry in `lib/firebase_options.dart` synchronized with that Firebase app.
+Configure Firebase Authentication with the appropriate signing certificate
+fingerprints, including the Play app signing certificate for Play installs.
+Changing an existing app's application ID creates a separate app, not an update.
+
+Create an upload key once, from the repository root in PowerShell, using the
+JDK's `keytool` (add its `bin` directory to PATH if necessary):
+
+```powershell
+keytool -genkeypair -v -keystore .\android\app\upload-keystore.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
+Copy-Item .\android\key.properties.example .\android\key.properties
+notepad .\android\key.properties
+```
+
+Enter the passwords chosen in `keytool` in `android/key.properties`. The
+`storeFile` path is relative to `android/app`; use forward slashes or escaped
+backslashes for other paths in Java properties files. Keep the keystore and
+passwords private and backed up securely; use the existing upload key for
+updates, not a newly generated one. Never commit either file. If
+`android/key.properties` is absent, release builds use the debug key for local
+testing only; they are not suitable for Play upload or production distribution.
+An incomplete signing file fails the build instead of falling back.
+
+On Windows, Flutter's bundle verification requires Android SDK Command-line
+Tools. If the SDK path contains spaces, set its space-free short path in the
+PowerShell session before building (adjust the SDK location if necessary):
+
+```powershell
+$sdk = Join-Path $env:LOCALAPPDATA 'Android\sdk'
+$env:ANDROID_HOME = (& $env:ComSpec /d /c ('for %I in ("' + $sdk + '") do @echo %~sI') | Select-Object -Last 1).Trim()
+```
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\flutter_safe.ps1 analyze
+.\tool\flutter_safe.ps1 build apk --release
+.\tool\flutter_safe.ps1 build appbundle --release
+```
+
+Outputs are `build/app/outputs/flutter-apk/app-release.apk` and
+`build/app/outputs/bundle/release/app-release.aab`. Verify signing and test
+the APK before distribution. The release targets at least Android API 36.
 
 ## Getting Started
 

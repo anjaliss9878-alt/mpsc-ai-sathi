@@ -154,6 +154,8 @@ class PyqItem {
       'fileUrl': fileUrl,
       'order': order,
       'year': year,
+      'examYear': year,
+      'isPyq': true,
       'examName': examName,
       'question': question,
       'answer': answer,

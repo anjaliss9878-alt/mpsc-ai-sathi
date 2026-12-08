@@ -40,6 +40,7 @@ class _QuestionForm {
       subjectId: original?.subjectId ?? '',
       subjectTitle: original?.subjectTitle ?? '',
       chapterId: original?.chapterId ?? '',
+      examYear: original?.examYear,
     );
   }
 
@@ -91,6 +92,7 @@ class _AdminTestFormScreenState extends State<AdminTestFormScreen> {
     topicId: widget.existing?.topicId ?? '',
   );
   bool _isSaving = false;
+  late bool _isFreeDemo = widget.existing?.isFreeDemo ?? false;
 
   @override
   void dispose() {
@@ -145,6 +147,7 @@ class _AdminTestFormScreenState extends State<AdminTestFormScreen> {
         correctMarks: double.tryParse(_correctMarksController.text.trim()) ?? 2.0,
         negativeMarks: double.tryParse(_negativeMarksController.text.trim()) ?? 0.5,
         questions: questions,
+        isFreeDemo: _isFreeDemo,
         order: widget.existing?.order ?? DateTime.now().millisecondsSinceEpoch,
         examId: _index.examId,
         targetGroup: targetGroupToString(_index.targetGroup),
@@ -204,6 +207,12 @@ class _AdminTestFormScreenState extends State<AdminTestFormScreen> {
           decoration: const InputDecoration(labelText: 'Test title (e.g. Full Mock Test #1)'),
         ),
         const SizedBox(height: 14),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Free Demo / मोफत डेमो'),
+          value: _isFreeDemo,
+          onChanged: (value) => setState(() => _isFreeDemo = value ?? false),
+        ),
         TextField(
           controller: _subtitleController,
           decoration: const InputDecoration(
@@ -285,6 +294,7 @@ class _AdminTestFormScreenState extends State<AdminTestFormScreen> {
               negativeMarks:
                   double.tryParse(_negativeMarksController.text.trim()) ?? 0.5,
               questions: _questions.map((q) => q.toQuestion()).toList(),
+              isFreeDemo: _isFreeDemo,
               order: 0,
               examId: _index.examId,
               targetGroup: targetGroupToString(_index.targetGroup),

@@ -65,16 +65,16 @@ class TestResultRepository {
     String kind = 'mcq',
     String subjectId = '',
     String chapterId = '',
+    DateTime? completedAt,
   }) async {
     if (questionResults.isEmpty) return;
     final attempted = questionResults.where((q) => q.isAttempted).length;
-    if (attempted <= 0) return;
     final correct = questionResults.where((q) => q.isCorrect).length;
     final wrong = attempted - correct;
     await saveResult(
       TestResult(
         testTitle: title,
-        dateTime: DateTime.now(),
+        dateTime: completedAt ?? DateTime.now(),
         totalQuestions: questionResults.length,
         attempted: attempted,
         correct: correct,

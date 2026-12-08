@@ -93,6 +93,7 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
   DateTime? _updatedAt;
   NoteWorkflowStatus _status = NoteWorkflowStatus.draft;
   bool _isFreePreview = false;
+  bool _isFreeDemo = false;
   NoteRagStatus _ragStatus = NoteRagStatus.notIndexed;
   String _ragError = '';
   String _ragSourceId = '';
@@ -251,6 +252,7 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
     _noteId = note.id;
     _status = note.status;
     _isFreePreview = note.isFreePreview;
+    _isFreeDemo = note.isFreeDemo;
     _ragStatus = note.ragStatus;
     _ragError = note.ragError;
     _ragSourceId = note.ragSourceId;
@@ -604,6 +606,7 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
         mcqs: _initial?.mcqs,
         status: status,
         isFreePreview: _isFreePreview,
+        isFreeDemo: _isFreeDemo,
         ragStatus: _ragStatus,
         ragSourceId: _ragSourceId,
         ragError: _ragError,
@@ -937,6 +940,13 @@ class _AdminNoteFormScreenState extends State<AdminNoteFormScreen> {
                 value: _isFreePreview,
                 onChanged: (value) =>
                     setState(() => _isFreePreview = value),
+              ),
+            if (_examId == kGroupCPrelimsExamId)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Free Demo / मोफत डेमो'),
+                value: _isFreeDemo,
+                onChanged: (value) => setState(() => _isFreeDemo = value ?? false),
               ),
             const SizedBox(height: 12),
             AdminSelectField(

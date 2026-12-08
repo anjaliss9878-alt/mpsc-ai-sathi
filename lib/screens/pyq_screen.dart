@@ -334,6 +334,9 @@ class _StructuredPyqAttemptSheetState
     extends State<_StructuredPyqAttemptSheet> {
   int? _selected;
   bool _saved = false;
+  bool _skipped = false;
+  bool _saveFailed = false;
+  DateTime? _completedAt;
 
   PyqItem get item => widget.item;
 
@@ -346,6 +349,7 @@ class _StructuredPyqAttemptSheetState
       kind: 'pyq',
       subjectId: item.subjectId,
       chapterId: item.chapterId,
+      completedAt: _completedAt ??= DateTime.now(),
       questionResults: [
         QuestionResult(
           question: item.question,
@@ -356,12 +360,14 @@ class _StructuredPyqAttemptSheetState
           subjectId: item.subjectId,
           subjectTitle: item.subject,
           chapterId: item.chapterId,
+          examYear: item.year,
         ),
       ],
       );
     } catch (error) {
       _saved = false;
       if (mounted) {
+        setState(() => _saveFailed = true);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Could not save PYQ score: $error')),
         );
@@ -372,7 +378,7 @@ class _StructuredPyqAttemptSheetState
   @override
   Widget build(BuildContext context) {
     final revealed =
-        item.isCancelled || item.options.isEmpty || _selected != null;
+        item.isCancelled || item.options.isEmpty || _selected != null || _skipped;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -411,7 +417,7 @@ class _StructuredPyqAttemptSheetState
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: OutlinedButton(
-                      onPressed: _selected == null && !item.isCancelled
+                      onPressed: _selected == null && !_skipped && !item.isCancelled
                           ? () {
                               setState(() => _selected = i);
                               _persist();
@@ -430,6 +436,23 @@ class _StructuredPyqAttemptSheetState
                   );
                 }),
               ],
+              if (!item.isCancelled && item.options.isNotEmpty &&
+                  _selected == null && !_skipped)
+                TextButton(
+                  onPressed: () {
+                    setState(() => _skipped = true);
+                    _persist();
+                  },
+                  child: const Text('Skip and save for revision'),
+                ),
+              if (_saveFailed)
+                TextButton(
+                  onPressed: () {
+                    setState(() => _saveFailed = false);
+                    _persist();
+                  },
+                  child: const Text('Retry saving'),
+                ),
               if (revealed && item.answer.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 const Text(

@@ -67,7 +67,15 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
   }
 
   Future<void> _openTest(TestItem test, {bool? isFreePreview}) async {
-    if (isFreePreview == false) {
+    if ((isFreePreview != null || test.isFreeDemo) &&
+        (widget.uid ?? authService.currentUser?.uid) == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sign in to open this test.')),
+      );
+      return;
+    }
+    if (isFreePreview == false && !test.isFreeDemo) {
       final uid = widget.uid ?? authService.currentUser?.uid;
       var hasAccess = false;
       if (uid != null) {
@@ -138,10 +146,34 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
       builder: (context, snapshot) {
         final subjectId = widget.crashCourseSubjectId;
         if (subjectId == null) return _buildList(snapshot);
-        return StreamBuilder<List<GroupCMcqTest>>(
-          stream: (widget.crashCourseRepository ?? CrashCourseRepository())
-              .watchPublishedMcqTests(subjectId),
-          builder: (context, bankSnapshot) => _buildList(snapshot, bankSnapshot),
+        final repository = widget.crashCourseRepository ?? CrashCourseRepository();
+        return StreamBuilder<List<CrashCourseItem>>(
+          stream: repository.subjects(),
+          builder: (context, subjectSnapshot) {
+            if (subjectSnapshot.hasError) {
+              return Center(child: Text('Could not load course subjects: ${subjectSnapshot.error}'));
+            }
+            if (!subjectSnapshot.hasData) return const Center(child: CircularProgressIndicator());
+            final isFreeDemo = subjectSnapshot.data!
+                .where((subject) => subject.id == subjectId)
+                .firstOrNull?.isFreeDemo == true;
+            return StreamBuilder<List<CrashCourseItem>>(
+              stream: repository.chapters(subjectId),
+              builder: (context, chapterSnapshot) {
+                if (chapterSnapshot.hasError) {
+                  return Center(child: Text('Could not load course chapters: ${chapterSnapshot.error}'));
+                }
+                if (!chapterSnapshot.hasData) return const Center(child: CircularProgressIndicator());
+                final freeChapters = chapterSnapshot.data!
+                    .where((chapter) => chapter.isFreeDemo)
+                    .map((chapter) => chapter.id).toSet();
+                return StreamBuilder<List<GroupCMcqTest>>(
+                  stream: repository.watchPublishedMcqTests(subjectId),
+                  builder: (context, bankSnapshot) => _buildList(snapshot, bankSnapshot, isFreeDemo, freeChapters),
+                );
+              },
+            );
+          },
         );
       },
     );
@@ -150,9 +182,17 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
   Widget _buildList(
     AsyncSnapshot<List<TestItem>> snapshot, [
     AsyncSnapshot<List<GroupCMcqTest>>? bankSnapshot,
+    bool subjectIsFreeDemo = false,
+    Set<String> freeChapters = const {},
   ]) {
         final bankItems = bankSnapshot?.data ?? const <GroupCMcqTest>[];
-        final slotItems = snapshot.data ?? const <TestItem>[];
+        final slotItems = [
+          for (final test in snapshot.data ?? const <TestItem>[])
+            if (subjectIsFreeDemo || freeChapters.contains(test.chapterId))
+              test.copyWith(isFreeDemo: true)
+            else
+              test,
+        ];
         final items = [...slotItems, ...bankItems.map((item) => item.test)];
         final hasError = snapshot.hasError || (bankSnapshot?.hasError ?? false);
         final loading = (!snapshot.hasData && !snapshot.hasError) ||
@@ -227,6 +267,7 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
                             subtitle:
                                 '${test.questions.length} questions · '
                                 '${test.durationSeconds ~/ 60} min · '
+                                '${test.isFreeDemo ? 'FREE DEMO · ' : ''}'
                                 '${statuses[test.id]?.label ?? 'Loading attempt status…'}',
                             icon: Icons.assignment_turned_in_rounded,
                             onTap: test.questions.isEmpty
@@ -240,13 +281,14 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
                           subtitle:
                               '${item.test.questions.length} questions · '
                               '${item.test.durationSeconds ~/ 60} min · '
-                              '${item.isFreePreview ? 'FREE DEMO · ' : ''}'
+                              '${item.isFreePreview || item.test.isFreeDemo || subjectIsFreeDemo || freeChapters.contains(item.test.chapterId) ? 'FREE DEMO · ' : ''}'
                               '${statuses[item.test.id]?.label ?? 'Loading attempt status…'}',
                           icon: Icons.assignment_turned_in_rounded,
                           onTap: item.test.questions.isEmpty
                               ? null
                               : () => _openTest(
-                                  item.test,
+                                  subjectIsFreeDemo || freeChapters.contains(item.test.chapterId)
+                                      ? item.test.copyWith(isFreeDemo: true) : item.test,
                                   isFreePreview: item.isFreePreview,
                                 ),
                         ),

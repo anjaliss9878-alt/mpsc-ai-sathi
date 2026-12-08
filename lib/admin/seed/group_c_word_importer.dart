@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
 import 'package:mpsc_combine_ai/admin/seed/group_c_word_parsers.dart';
+import 'package:mpsc_combine_ai/admin/seed/group_c_year_pyq_parser.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/pyq_item.dart';
 import 'package:mpsc_combine_ai/models/test_item.dart';
@@ -32,12 +33,102 @@ class GroupCWordImporter {
       'grpc_pyq_${row.year}_${pyqSubjectId}_'
       '${stableDigest(row.examLabel, length: 8)}_${row.number}';
 
+  static String yearPyqDocId(int year, int number) =>
+      'grpc_year_pyq_${year}_$number';
+
   static String noteDocId(String subjectId, String chapterKey) =>
       'grpc_note_${subjectId}_${stableDigest(chapterKey.trim().toLowerCase())}';
 
   static String mcqTestDocId(String subjectId, String bankName, int part) =>
       'grpc_mcq_${subjectId}_'
       '${stableDigest(bankName.trim().toLowerCase(), length: 12)}_p$part';
+
+  Future<int> importYearPyq(
+    YearPyqPaper paper, {
+    required int year,
+    required Map<int, GroupCCrashCourseSubject> subjects,
+    required bool isFreePreview,
+  }) async {
+    if (year < 1900 || year > DateTime.now().year + 1 ||
+        paper.questions.isEmpty ||
+        paper.questions.length > 400 ||
+        paper.questions.map((q) => q.number).toSet().length != paper.questions.length ||
+        paper.questions.any((q) =>
+            q.number <= 0 ||
+            q.question.trim().isEmpty ||
+            q.options.length != 4 ||
+            q.options.any((option) => option.trim().isEmpty) ||
+            q.correctIndex < 0 ||
+            q.correctIndex >= q.options.length ||
+            !subjects.containsKey(q.number))) {
+      throw ArgumentError(
+        'Select a valid year and subject for every question; a paper may '
+        'contain at most 400 valid questions.',
+      );
+    }
+    final seen = <String>{};
+    for (final q in paper.questions) {
+      final subject = subjects[q.number]!;
+      if (!groupCCrashCourseSubjects.any((s) => s.id == subject.id)) {
+        throw ArgumentError('Unknown Group C subject: ${subject.id}');
+      }
+      if (seen.add(subject.id)) {
+        await _repo.ensureSubject(
+          subjectId: subject.id,
+          title: subject.title,
+          order: subject.order,
+        );
+      }
+    }
+    await _firestore.runTransaction((transaction) async {
+      final existing = <int, DocumentSnapshot<Map<String, dynamic>>>{};
+      for (final q in paper.questions) {
+        final ref = _firestore.collection('pyqs').doc(yearPyqDocId(year, q.number));
+        final snapshot = await transaction.get(ref);
+        final data = snapshot.data();
+        if (data != null && data['question'] != q.question) {
+          throw StateError(
+            'Year $year question ${q.number} already belongs to a different '
+            'paper or has been edited. Review the existing PYQ before importing.',
+          );
+        }
+        existing[q.number] = snapshot;
+      }
+      for (final q in paper.questions) {
+        final subject = subjects[q.number]!;
+        final id = yearPyqDocId(year, q.number);
+        final item = PyqItem(
+          id: id,
+          title: '$year • ${subject.title} • Q${q.number}',
+          subtitle: 'Group C $year',
+          fileUrl: '',
+          order: year * 1000 + q.number,
+          year: year,
+          examName: 'Group C $year',
+          question: q.question,
+          answer: q.options[q.correctIndex],
+          explanation: q.explanation,
+          subjectId: pyqSubjectIdFor(subject, q.question),
+          subject: subject.title,
+          options: q.options,
+          correctIndex: q.correctIndex,
+          examId: kGroupCPrelimsExamId,
+          targetGroup: 'groupC',
+          source: 'Group C $year',
+          isFreePreview: isFreePreview,
+        );
+        final data = item.toMap();
+        if (existing[q.number]!.exists) {
+          data.remove('published');
+          data.remove('status');
+          transaction.update(existing[q.number]!.reference, data);
+        } else {
+          transaction.set(existing[q.number]!.reference, data);
+        }
+      }
+    });
+    return paper.questions.length;
+  }
 
   /// Returns the number of questions written.
   Future<int> importPyq(

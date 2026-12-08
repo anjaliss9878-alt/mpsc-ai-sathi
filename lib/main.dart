@@ -17,6 +17,7 @@ import 'package:mpsc_combine_ai/screens/home/home_main_features.dart';
 import 'package:mpsc_combine_ai/screens/home/home_upgrade_sections.dart';
 import 'package:mpsc_combine_ai/screens/live_classes/live_classes_home_screen.dart';
 import 'package:mpsc_combine_ai/screens/mcq_practice_screen.dart';
+import 'package:mpsc_combine_ai/screens/mistake_book_screen.dart';
 import 'package:mpsc_combine_ai/screens/mock_tests_screen.dart';
 import 'package:mpsc_combine_ai/screens/my_performance_screen.dart';
 import 'package:mpsc_combine_ai/screens/notifications/notifications_inbox_screen.dart';
@@ -572,6 +573,15 @@ class _HomeScreenState extends State<HomeScreen> {
                     0,
                   ),
                   child: const GroupCCrashCourseCard(),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(horizontalPadding, 16, horizontalPadding, 0),
+                  child: Builder(builder: (context) {
+                    final uid = authService.currentUser?.uid;
+                    return uid == null ? const SizedBox.shrink() : MistakeBookEntry(uid: uid);
+                  }),
                 ),
               ),
               SliverToBoxAdapter(

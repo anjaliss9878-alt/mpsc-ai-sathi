@@ -217,7 +217,30 @@ class _GroupCRevisionCourseScreenState
     }
     return Scaffold(
       appBar: AppBar(title: const Text('40-Day Group C Revision')),
-      body: StreamBuilder<GroupCRevisionEnrollment?>(
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Card(
+            child: ListTile(
+              leading: const Icon(Icons.lock_open_rounded),
+              title: const Text('Free Demo / मोफत डेमो चाचणी'),
+              subtitle: const Text('FREE DEMO · Practice note and mini test'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => GroupCFreeDemoScreen(
+                    repository: _crashCourseRepository,
+                    uid: uid,
+                    canAccessPaidContent: GroupCContentAccess(
+                      enrollmentRepository: _repository,
+                    ).canAccessPaidContent,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Expanded(child: StreamBuilder<GroupCRevisionEnrollment?>(
         stream: _enrollment,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
@@ -340,7 +363,8 @@ class _GroupCRevisionCourseScreenState
             ],
           );
         },
-      ),
+      )),
+      ]),
     );
   }
 }

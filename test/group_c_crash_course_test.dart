@@ -4,6 +4,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mpsc_combine_ai/admin/seed/group_c_crash_course_seeder.dart';
+import 'package:mpsc_combine_ai/admin/seed/group_c_free_demo_seeder.dart';
 import 'package:mpsc_combine_ai/admin/seed/mpsc_curriculum_seeder.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_prelims.dart';
 import 'package:mpsc_combine_ai/screens/crash_course/group_c_crash_course_screen.dart';
@@ -13,6 +14,96 @@ import 'package:mpsc_combine_ai/theme/app_theme.dart';
 import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 
 void main() {
+  test('free demo seeding is idempotent and preserves edits', () async {
+    final firestore = FakeFirebaseFirestore();
+    final repository = CrashCourseRepository(firestore: firestore);
+    expect(await seedGroupCFreeDemo(firestore: firestore), 4);
+    final module = repository.course.collection('subjects').doc(groupCFreeDemoId);
+    final note = module.collection('revisionNotes').doc('revision_note');
+    final test = module.collection('mcqTests').doc('mini_practice');
+    expect((await module.get()).data()?['isFreeDemo'], isTrue);
+    expect((await repository.watchPublishedMcqTests(groupCFreeDemoId).first).single.test.questions, hasLength(10));
+    await note.update({'title': 'Admin edit'});
+    await test.update({'subtitle': 'Admin edit'});
+    expect(await seedGroupCFreeDemo(firestore: firestore), 0);
+    expect((await note.get()).data()?['title'], 'Admin edit');
+    expect((await test.get()).data()?['subtitle'], 'Admin edit');
+  });
+
+  testWidgets('demo items and inherited module access bypass a locked course', (tester) async {
+    final firestore = FakeFirebaseFirestore();
+    final repository = CrashCourseRepository(firestore: firestore);
+    await seedGroupCFreeDemo(firestore: firestore);
+    final module = repository.course.collection('subjects').doc(groupCFreeDemoId);
+    await module.collection('revisionNotes').doc('inherited').set({
+      'subjectId': groupCFreeDemoId,
+      'title': 'Inherited demo note',
+      'markdown': 'Inherited content',
+      'order': 2,
+    });
+    await tester.pumpWidget(MaterialApp(
+      home: GroupCCrashCourseScreen(
+        repository: repository,
+        uid: 'student',
+        canAccessPaidContent: (_) async => false,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text(groupCFreeDemoTitle)).dy,
+        lessThan(tester.getTopLeft(find.text('Polity')).dy));
+    await tester.tap(find.text(groupCFreeDemoTitle));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Revision Notes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Inherited demo note'));
+    await tester.pumpAndSettle();
+    expect(find.text('Inherited content'), findsOneWidget);
+  });
+
+  testWidgets('individual free demo note opens but paid note stays locked', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1000, 3000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final firestore = FakeFirebaseFirestore();
+    final repository = CrashCourseRepository(firestore: firestore);
+    for (final (id, isDemo) in [('free', true), ('paid', false), ('chapter', false)]) {
+      await repository.saveNote(
+        id: id, subjectId: 'polity', subjectTitle: 'Polity', subjectOrder: 0,
+        title: '$id note', markdown: '$id content', pdfUrl: '', pdfFileName: '',
+        isFreePreview: false, isFreeDemo: isDemo,
+      );
+    }
+    await repository.course.collection('subjects').doc('polity').collection('chapters').doc('demo').set({
+      'title': 'Demo chapter', 'order': 1, 'isFreeDemo': true,
+    });
+    await repository.revisionNotes('polity').doc('chapter').update({'chapterId': 'demo'});
+    await tester.pumpWidget(MaterialApp(
+      home: GroupCCrashCourseScreen(
+        repository: repository,
+        uid: 'student',
+        canAccessPaidContent: (_) async => false,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Polity'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Revision Notes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('free note'));
+    await tester.pumpAndSettle();
+    expect(find.text('free content'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('chapter note'));
+    await tester.pumpAndSettle();
+    expect(find.text('chapter content'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('paid note'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('This item is available to enrolled students'), findsOneWidget);
+    expect(find.text('paid content'), findsNothing);
+  });
+
   test(
     'isolated seed is repeatable and preserves existing documents',
     () async {
