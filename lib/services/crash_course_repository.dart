@@ -1,6 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:mpsc_combine_ai/models/pyq_video_item.dart';
 import 'package:mpsc_combine_ai/models/test_item.dart';
+import 'package:mpsc_combine_ai/utils/pyq_subjects.dart';
 import 'package:mpsc_combine_ai/utils/stream_combine.dart';
+import 'package:mpsc_combine_ai/utils/student_media.dart' show youtubeVideoId;
 
 const groupCCrashCourseId = 'group_c';
 
@@ -113,6 +116,12 @@ class CrashCourseItem {
     this.isStudentVisible = true,
     this.order = 0,
     this.section,
+    this.nameMr = '',
+    this.nameEn = '',
+    this.subtitle = '',
+    this.iconName = 'menu_book',
+    this.imageUrl = '',
+    this.slug = '',
   });
 
   final String id;
@@ -121,25 +130,48 @@ class CrashCourseItem {
   final bool isStudentVisible;
   final int order;
   final String? section;
+  final String nameMr;
+  final String nameEn;
+  final String subtitle;
+  final String iconName;
+  final String imageUrl;
+  final String slug;
 
   factory CrashCourseItem.fromDocument(
     QueryDocumentSnapshot<Map<String, dynamic>> document,
   ) {
-    final title = document.data()['title'];
-    if (title is! String || title.trim().isEmpty) {
+    final data = document.data();
+    String firstText(Iterable<Object?> values) => values
+        .whereType<String>()
+        .map((value) => value.trim())
+        .firstWhere((value) => value.isNotEmpty, orElse: () => '');
+    final title = firstText([
+      data['title'],
+      data['nameMr'],
+      data['titleMr'],
+      data['nameEn'],
+      data['titleEn'],
+      data['name'],
+    ]);
+    if (title.isEmpty) {
       throw FormatException(
         'Course item ${document.reference.path} has no title',
       );
     }
     return CrashCourseItem(
       id: document.id,
-      title: title.trim(),
-      isFreeDemo: document.data()['isFreeDemo'] == true,
+      title: title,
+      isFreeDemo: data['isFreeDemo'] == true,
       isStudentVisible:
-          document.data()['published'] != false &&
-          document.data()['isPublished'] != false,
-      order: (document.data()['order'] as num?)?.toInt() ?? 0,
-      section: document.data()['section'] as String?,
+          data['published'] != false && data['isPublished'] != false,
+      order: (data['order'] as num?)?.toInt() ?? 0,
+      section: data['section'] as String?,
+      nameMr: firstText([data['nameMr'], data['titleMr']]),
+      nameEn: firstText([data['nameEn'], data['titleEn']]),
+      subtitle: data['subtitle'] as String? ?? '',
+      iconName: data['iconName'] as String? ?? 'menu_book',
+      imageUrl: data['imageUrl'] as String? ?? '',
+      slug: data['slug'] as String? ?? '',
     );
   }
 }
@@ -376,16 +408,66 @@ class CrashCourseRepository {
   Stream<List<CrashCourseItem>> subjects() =>
       _watch(course.collection('subjects'));
 
-  Stream<List<GroupCCrashCourseVideo>> videos(String subjectId) =>
-      pyqVideos(subjectId).snapshots().map((snapshot) {
-        final items =
-            snapshot.docs.map(GroupCCrashCourseVideo.fromDocument).toList()
-              ..sort((a, b) {
-                final yearOrder = b.year.compareTo(a.year);
-                return yearOrder != 0 ? yearOrder : a.title.compareTo(b.title);
-              });
+  /// Videos for one course subject: the legacy per-subject uploads plus any
+  /// shared `pyq_videos` that resolve to the same subject, so videos added
+  /// from the PYQ video manager also appear inside the course.
+  Stream<List<GroupCCrashCourseVideo>> videos(String subjectId) {
+    final legacy = pyqVideos(subjectId).snapshots().map((snapshot) {
+      return snapshot.docs.map(GroupCCrashCourseVideo.fromDocument).toList();
+    });
+    final shared = _firestore
+        .collection('pyq_videos')
+        .where('published', isEqualTo: true)
+        .snapshots()
+        .map((snapshot) {
+          final items = <GroupCCrashCourseVideo>[];
+          for (final doc in snapshot.docs) {
+            final item = PyqVideoItem.fromMap(doc.data(), doc.id);
+            final videoId = youtubeVideoId(item.videoUrl);
+            if (!item.isStudentVisible ||
+                item.year == null ||
+                item.title.trim().isEmpty ||
+                videoId == null ||
+                pyqSubjectFor(
+                      subjectId: item.subjectId,
+                      subject: item.subject,
+                    )?.id !=
+                    subjectId) {
+              continue;
+            }
+            items.add(
+              GroupCCrashCourseVideo(
+                id: doc.id,
+                subjectId: subjectId,
+                title: item.title.trim(),
+                year: item.year!,
+                videoUrl: item.videoUrl.trim(),
+                videoId: videoId,
+                summary: item.description,
+                isFreePreview: item.isFreePreview,
+              ),
+            );
+          }
+          return items;
+        })
+        .handleError((Object _) {});
+    return combineLatest2<
+      List<GroupCCrashCourseVideo>,
+      List<GroupCCrashCourseVideo>,
+      List<GroupCCrashCourseVideo>
+    >(
+      legacy,
+      withInitialValue<List<GroupCCrashCourseVideo>>(shared, const []),
+      (legacyVideos, sharedVideos) {
+        final items = [...legacyVideos, ...sharedVideos]
+          ..sort((a, b) {
+            final yearOrder = b.year.compareTo(a.year);
+            return yearOrder != 0 ? yearOrder : a.title.compareTo(b.title);
+          });
         return items;
-      });
+      },
+    );
+  }
 
   Stream<List<GroupCCrashCourseNote>> notes(String subjectId) =>
       revisionNotes(subjectId).snapshots().map((snapshot) {
@@ -505,13 +587,11 @@ class CrashCourseRepository {
     final uploaded = _watch(
       course.collection('subjects').doc(subjectId).collection('chapters'),
     );
-    final uploadedNotes = notes(subjectId).map(
-      (items) => items.where((item) => item.isStudentVisible).toList(),
-    );
+    final uploadedNotes = notes(
+      subjectId,
+    ).map((items) => items.where((item) => item.isStudentVisible).toList());
     return combineLatest2(uploaded, uploadedNotes, (chapters, notes) {
-      final result = [
-        ...chapters.where((chapter) => chapter.isStudentVisible),
-      ];
+      final result = [...chapters.where((chapter) => chapter.isStudentVisible)];
       for (final note in notes) {
         final title = note.chapterTitle.trim().isNotEmpty
             ? note.chapterTitle.trim()
@@ -567,9 +647,7 @@ class CrashCourseRepository {
   Stream<List<CrashCourseItem>> _watch(
     CollectionReference<Map<String, dynamic>> collection,
   ) => collection.snapshots().map((snapshot) {
-    final items = snapshot.docs
-        .map(CrashCourseItem.fromDocument)
-        .toList()
+    final items = snapshot.docs.map(CrashCourseItem.fromDocument).toList()
       ..sort((a, b) {
         final byOrder = a.order.compareTo(b.order);
         return byOrder != 0 ? byOrder : a.title.compareTo(b.title);

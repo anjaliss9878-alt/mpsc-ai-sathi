@@ -13,6 +13,8 @@ class PyqVideoItem {
     this.order = 0,
     this.published = true,
     this.status = NoteWorkflowStatus.published,
+    this.isFreePreview = false,
+    this.legacySubjectId = '',
   });
 
   final String id;
@@ -26,9 +28,44 @@ class PyqVideoItem {
   final int order;
   final bool published;
   final NoteWorkflowStatus status;
+  final bool isFreePreview;
+
+  /// Set for videos uploaded earlier under
+  /// `crashCourses/group_c/subjects/{legacySubjectId}/pyqVideos/{id}`.
+  final String legacySubjectId;
+
+  bool get isLegacy => legacySubjectId.isNotEmpty;
+
+  /// Unique across the shared collection and the legacy sub-collections.
+  String get key => isLegacy ? '$legacySubjectId/$id' : id;
 
   bool get isStudentVisible =>
       published && contentWorkflowIsStudentVisible(status);
+
+  PyqVideoItem copyWith({
+    String? title,
+    String? subject,
+    String? subjectId,
+    int? year,
+    String? topic,
+    String? description,
+    String? videoUrl,
+    bool? isFreePreview,
+  }) => PyqVideoItem(
+    id: id,
+    title: title ?? this.title,
+    subject: subject ?? this.subject,
+    subjectId: subjectId ?? this.subjectId,
+    year: year ?? this.year,
+    topic: topic ?? this.topic,
+    description: description ?? this.description,
+    videoUrl: videoUrl ?? this.videoUrl,
+    order: order,
+    published: published,
+    status: status,
+    isFreePreview: isFreePreview ?? this.isFreePreview,
+    legacySubjectId: legacySubjectId,
+  );
 
   factory PyqVideoItem.fromMap(Map<String, dynamic> map, String id) {
     final published = map['published'] != false;
@@ -48,6 +85,7 @@ class PyqVideoItem {
       order: (map['order'] as num?)?.toInt() ?? 0,
       published: published && contentWorkflowPublishedFlag(status),
       status: status,
+      isFreePreview: map['isFreePreview'] == true,
     );
   }
 
@@ -62,6 +100,7 @@ class PyqVideoItem {
     'order': order,
     'published': published && contentWorkflowPublishedFlag(status),
     'status': contentWorkflowStatusToString(status),
+    'isFreePreview': isFreePreview,
     'updatedAt': DateTime.now().toIso8601String(),
   };
 }

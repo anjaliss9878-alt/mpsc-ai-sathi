@@ -8,6 +8,20 @@ import 'package:mpsc_combine_ai/models/test_item.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/storage_service.dart';
 
+class _MergedYearQuestion {
+  const _MergedYearQuestion({
+    required this.question,
+    required this.options,
+    required this.explanation,
+    required this.videoUrl,
+  });
+
+  final String question;
+  final List<String> options;
+  final String explanation;
+  final String videoUrl;
+}
+
 /// Idempotent Firestore writers for the Group C Word importer. Every document
 /// id is derived from the content identity (subject / year / number / file
 /// name), so re-uploading the same file overwrites instead of duplicating.
@@ -85,23 +99,23 @@ class GroupCWordImporter {
     }
     await _firestore.runTransaction((transaction) async {
       final existing = <int, DocumentSnapshot<Map<String, dynamic>>>{};
+      final merged = <int, _MergedYearQuestion>{};
       for (final q in paper.questions) {
         final ref = _firestore
             .collection('pyqs')
             .doc(yearPyqDocId(year, q.number));
         final snapshot = await transaction.get(ref);
-        final data = snapshot.data();
-        if (data != null && data['question'] != q.question) {
-          throw StateError(
-            'Year $year question ${q.number} already belongs to a different '
-            'paper or has been edited. Review the existing PYQ before importing.',
-          );
-        }
         existing[q.number] = snapshot;
+        merged[q.number] = _mergeYearQuestion(
+          year: year,
+          incoming: q,
+          existing: snapshot.data(),
+        );
       }
       for (final q in paper.questions) {
         final subject = subjects[q.number]!;
         final id = yearPyqDocId(year, q.number);
+        final text = merged[q.number]!;
         final item = PyqItem(
           id: id,
           title: '$year • ${subject.title} • Q${q.number}',
@@ -110,18 +124,20 @@ class GroupCWordImporter {
           order: year * 1000 + q.number,
           year: year,
           examName: 'Group C $year',
-          question: q.question,
-          answer: q.options[q.correctIndex],
-          explanation: q.explanation,
-          videoUrl: q.videoUrl,
+          question: text.question,
+          answer: text.options[q.correctIndex],
+          explanation: text.explanation,
+          videoUrl: text.videoUrl,
           subjectId: pyqSubjectIdFor(subject, q.question),
           subject: subject.title,
-          options: q.options,
+          options: text.options,
           correctIndex: q.correctIndex,
           examId: kGroupCPrelimsExamId,
           targetGroup: 'groupC',
           source: 'Group C $year',
           isFreePreview: isFreePreview,
+          isCancelled: q.isCancelled,
+          marks: q.marks,
         );
         final data = item.toMap();
         if (existing[q.number]!.exists) {
@@ -134,6 +150,60 @@ class GroupCWordImporter {
       }
     });
     return paper.questions.length;
+  }
+
+  _MergedYearQuestion _mergeYearQuestion({
+    required int year,
+    required YearPyqQuestion incoming,
+    required Map<String, dynamic>? existing,
+  }) {
+    if (existing == null) {
+      return _MergedYearQuestion(
+        question: incoming.question,
+        options: incoming.options,
+        explanation: incoming.explanation,
+        videoUrl: incoming.videoUrl,
+      );
+    }
+    final oldQuestion = existing['question'] as String? ?? '';
+    final question = mergeBilingualText(oldQuestion, incoming.question);
+    if (question == null) {
+      throw StateError(
+        'Year $year question ${incoming.number} already belongs to a different '
+        'paper or has been edited. Review the existing PYQ before importing.',
+      );
+    }
+    final oldOptions = [
+      for (final option in (existing['options'] as List? ?? const []))
+        '$option',
+    ];
+    final translated = oldQuestion.trim() != incoming.question.trim();
+    if (translated &&
+        (existing['correctIndex'] as num?)?.toInt() != incoming.correctIndex) {
+      throw StateError(
+        'Year $year question ${incoming.number} has a different correct '
+        'answer in the other language version. Review both files.',
+      );
+    }
+    return _MergedYearQuestion(
+      question: question,
+      options: [
+        for (var i = 0; i < incoming.options.length; i++)
+          (i < oldOptions.length
+                  ? mergeBilingualText(oldOptions[i], incoming.options[i])
+                  : null) ??
+              incoming.options[i],
+      ],
+      explanation:
+          mergeBilingualText(
+            existing['explanation'] as String? ?? '',
+            incoming.explanation,
+          ) ??
+          incoming.explanation,
+      videoUrl: incoming.videoUrl.isNotEmpty
+          ? incoming.videoUrl
+          : existing['videoUrl'] as String? ?? '',
+    );
   }
 
   /// Returns the number of questions written.

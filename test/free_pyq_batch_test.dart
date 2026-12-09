@@ -1,14 +1,17 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mpsc_combine_ai/admin/group_c_course_upload_screen.dart';
 import 'package:mpsc_combine_ai/models/pyq_item.dart';
 import 'package:mpsc_combine_ai/models/pyq_video_item.dart';
 import 'package:mpsc_combine_ai/models/test_result.dart';
 import 'package:mpsc_combine_ai/screens/free_pyq_batch_screen.dart';
 import 'package:mpsc_combine_ai/screens/pyq_video_player_screen.dart';
+import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/pyq_repository.dart';
 import 'package:mpsc_combine_ai/services/pyq_video_repository.dart';
 import 'package:mpsc_combine_ai/services/test_result_repository.dart';
+import 'package:mpsc_combine_ai/utils/pyq_subjects.dart';
 import 'package:mpsc_combine_ai/widgets/free_pyq_batch_home_card.dart';
 import 'package:mpsc_combine_ai/widgets/home_featured_cards.dart';
 
@@ -134,7 +137,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(FreePyqBatchScreen), findsOneWidget);
-    expect(find.text('History · 2023 · MPSC Combine'), findsOneWidget);
+    expect(find.text('2023 Paper'), findsOneWidget);
     expect(repository.watchCount, 1);
   });
 
@@ -178,6 +181,76 @@ void main() {
     expect(find.text('Regular MCQ Set'), findsNothing);
     expect(find.text('Chapter notes'), findsNothing);
     expect(find.text('Chapter Test'), findsNothing);
+  });
+
+  testWidgets('admin PYQs and videos load without exam-id filtering', (
+    tester,
+  ) async {
+    final firestore = FakeFirebaseFirestore();
+    await firestore.collection('pyqs').doc('group-c-pyq').set({
+      'title': 'Group C History 2024',
+      'subtitle': '',
+      'fileUrl': '',
+      'order': 0,
+      'year': 2024,
+      'examName': 'MPSC Combine Group C Prelims',
+      'question': 'Admin-uploaded Group C question?',
+      'answer': 'A',
+      'explanation': 'Group C answer explanation',
+      'videoUrl': 'https://youtu.be/abc123XYZ00',
+      'subjectId': 'group_c_starter_history',
+      'subject': 'History',
+      'options': ['Correct', 'Incorrect'],
+      'correctIndex': 0,
+      'published': true,
+      'status': 'published',
+      'examId': 'mpsc_group_c_prelims',
+    });
+    await firestore.collection('pyqs').doc('legacy-pyq').set({
+      'title': 'Legacy History 2023',
+      'subtitle': '',
+      'fileUrl': '',
+      'order': 1,
+      'year': 2023,
+      'examName': 'MPSC Combine',
+      'question': 'Admin-uploaded legacy question?',
+      'answer': 'B',
+      'explanation': 'Legacy answer explanation',
+      'subjectId': 'group_c_starter_history',
+      'subject': 'History',
+      'options': ['Incorrect', 'Correct'],
+      'correctIndex': 1,
+      'published': true,
+      'status': 'published',
+    });
+    await firestore.collection('pyq_videos').doc('history-video').set({
+      'title': 'Admin History Video',
+      'subject': 'History',
+      'year': 2024,
+      'topic': 'Modern India',
+      'description': 'Video explanation',
+      'videoUrl': 'https://youtube.com/shorts/abc123XYZ00',
+      'published': true,
+      'status': 'published',
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FreePyqBatchScreen(
+          repository: PyqRepository(firestore: firestore),
+          videoRepository: PyqVideoRepository(firestore: firestore),
+          uid: 'student',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('2024 Paper'), findsOneWidget);
+    expect(find.text('2023 Paper'), findsOneWidget);
+    await tester.tap(find.text('PYQ व्हिडिओ'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Admin History Video'));
+    expect(find.text('Admin History Video'), findsOneWidget);
   });
 
   testWidgets(
@@ -394,5 +467,332 @@ void main() {
     expect(find.byKey(const ValueKey('free-pyq-upgrade-cta')), findsNothing);
     expect(results.savedQuestions, hasLength(1));
     expect(results.recordMistakes, isTrue);
+  });
+
+  group('Year-wise PYQ papers', () {
+    const subjects = [
+      'History',
+      'Polity',
+      'Geography',
+      'Economics',
+      'Science',
+      'Maths / Reasoning',
+      'Current Affairs',
+    ];
+
+    test('every playable PYQ lands in exactly one paper, latest year first', () {
+      var order = 0;
+      final uploaded = [
+        for (final year in [2018, 2019, 2021, 2022, 2023])
+          for (final subject in subjects)
+            for (var q = 0; q < 3; q++)
+              _pyq(
+                id: '$year-$subject-$q',
+                subject: subject,
+                year: year,
+                order: order++,
+              ),
+        const PyqItem(
+          id: 'undated',
+          title: 'undated',
+          subtitle: '',
+          fileUrl: '',
+          order: 0,
+          question: 'Undated question?',
+          options: ['a', 'b'],
+          subject: 'History',
+          subjectId: 'history',
+        ),
+      ];
+
+      final papers = groupFreePyqYearPapers(uploaded);
+
+      expect(papers.map((paper) => paper.title), [
+        '2023 Paper',
+        '2022 Paper',
+        '2021 Paper',
+        '2019 Paper',
+        '2018 Paper',
+        'Year not specified',
+      ]);
+      expect(
+        papers.fold<int>(0, (total, paper) => total + paper.questions.length),
+        uploaded.length,
+      );
+      expect(papers.first.questions, hasLength(21));
+      expect(papers.first.subjectCount, 7);
+
+      final polity = groupFreePyqYearPapers(uploaded, subjectId: 'polity');
+      expect(polity.map((paper) => paper.title).take(2), [
+        '2023 Paper · Polity',
+        '2022 Paper · Polity',
+      ]);
+      expect(polity.every((paper) => paper.questions.length == 3), isTrue);
+      expect(
+        groupFreePyqYearPapers(uploaded, subjectId: 'aptitude').first.questions,
+        hasLength(3),
+      );
+      expect(kPyqSubjects, hasLength(7));
+    });
+
+    testWidgets('lists papers newest first, filters by subject and solves a paper', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repository = _MemoryPyqRepository([
+        _pyq(id: 'p1', subject: 'Polity', year: 2023, order: 1),
+        _pyq(id: 'p2', subject: 'Polity', year: 2023, order: 2),
+        _pyq(id: 'h1', subject: 'History', year: 2023, order: 3),
+        _pyq(id: 'g1', subject: 'Geography', year: 2022, order: 4),
+        _pyq(id: 'p0', subject: 'Polity', year: 2018, order: 5),
+      ]);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FreePyqBatchScreen(
+            repository: repository,
+            videoRepository: _MemoryPyqVideoRepository(const []),
+            uid: 'student',
+            canAccessPaidContent: (_) async => false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ChoiceChip), findsNWidgets(8));
+      expect(find.text('सर्व विषय'), findsOneWidget);
+      for (final subject in kPyqSubjects) {
+        expect(find.text(subject.label), findsOneWidget);
+      }
+      double top(String title) => tester.getTopLeft(find.text(title)).dy;
+      expect(top('2023 Paper'), lessThan(top('2022 Paper')));
+      expect(top('2022 Paper'), lessThan(top('2018 Paper')));
+      expect(find.text('3 questions · 2 subjects · FREE'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('pyq-subject-chip-polity')));
+      await tester.pumpAndSettle();
+      expect(find.text('2023 Paper · Polity'), findsOneWidget);
+      expect(find.text('2018 Paper · Polity'), findsOneWidget);
+      expect(find.text('2022 Paper · Polity'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('pyq-subject-chip-all')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('pyq-year-paper-2023')));
+      await tester.pumpAndSettle();
+      expect(find.text('Free PYQ Practice'), findsOneWidget);
+
+      await tester.tap(find.text('A. Correct').first);
+      await tester.tap(find.text('B. Incorrect').at(1));
+      await tester.tap(find.text('Submit PYQ Set'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Score: 1 / 3'), findsOneWidget);
+      expect(find.text('Accuracy: 50.0%'), findsOneWidget);
+      expect(find.text('स्पष्टीकरण: Answer for p1'), findsOneWidget);
+      expect(find.text('Not attempted'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('free-pyq-upgrade-cta')),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('Year-wise per-subject PYQ videos', () {
+    Future<FakeFirebaseFirestore> seeded() async {
+      final firestore = FakeFirebaseFirestore();
+      // Uploaded earlier through the Group C course uploader.
+      await CrashCourseRepository(firestore: firestore).saveVideo(
+        subjectId: 'polity',
+        subjectTitle: 'Polity',
+        subjectOrder: 0,
+        title: 'MPSC COMBINE POLITY PYQ 2018',
+        year: 2018,
+        videoUrl: 'https://youtu.be/abc123XYZ00',
+        videoId: 'abc123XYZ00',
+        summary: '',
+        isFreePreview: false,
+      );
+      Future<void> shared(
+        String title,
+        String subject,
+        String subjectId,
+        int year, {
+        bool published = true,
+      }) => firestore.collection('pyq_videos').add({
+        'title': title,
+        'subject': subject,
+        'subjectId': subjectId,
+        'year': year,
+        'videoUrl': 'https://www.youtube.com/watch?v=abc123XYZ01',
+        'published': published,
+        'status': published ? 'published' : 'draft',
+      });
+      await shared('Geography 2023 PYQ', 'Geography', 'geography', 2023);
+      await shared('History 2023 PYQ', 'History', 'history', 2023);
+      await shared('Polity 2023 PYQ', 'Polity', 'polity', 2023);
+      await shared('Hidden draft', 'Polity', 'polity', 2023, published: false);
+      return firestore;
+    }
+
+    testWidgets('groups videos by year, then by subject, including legacy uploads', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final firestore = await seeded();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FreePyqBatchScreen(
+            repository: _MemoryPyqRepository(const []),
+            videoRepository: PyqVideoRepository(firestore: firestore),
+            uid: 'student',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('PYQ व्हिडिओ'));
+      await tester.pumpAndSettle();
+
+      double top(Key key) => tester.getTopLeft(find.byKey(key)).dy;
+      expect(
+        top(const ValueKey('pyq-video-year-2023')),
+        lessThan(top(const ValueKey('pyq-video-year-2018'))),
+      );
+      // Subjects follow the standard order inside a year.
+      expect(
+        top(const ValueKey('pyq-video-2023-polity')),
+        lessThan(top(const ValueKey('pyq-video-2023-geography'))),
+      );
+      expect(
+        top(const ValueKey('pyq-video-2023-geography')),
+        lessThan(top(const ValueKey('pyq-video-2023-history'))),
+      );
+      expect(find.byKey(const ValueKey('pyq-video-2018-polity')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pyq-video-2018-geography')), findsNothing);
+      expect(find.text('MPSC COMBINE POLITY PYQ 2018'), findsOneWidget);
+      expect(find.text('Geography 2023 PYQ'), findsOneWidget);
+      expect(find.text('Hidden draft'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('pyq-subject-chip-polity')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pyq-video-2023-polity')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pyq-video-2018-polity')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pyq-video-2023-geography')), findsNothing);
+
+      await tester.tap(find.text('MPSC COMBINE POLITY PYQ 2018'));
+      await tester.pumpAndSettle();
+      expect(find.text('Watch on YouTube'), findsOneWidget);
+    });
+
+    test('shared videos also reach the course subject and legacy ones can be deleted', () async {
+      final firestore = await seeded();
+      final repository = PyqVideoRepository(firestore: firestore);
+      final course = CrashCourseRepository(firestore: firestore);
+
+      final polity = await course
+          .videos('polity')
+          .firstWhere((videos) => videos.length == 2);
+      expect(polity.map((video) => video.title), [
+        'Polity 2023 PYQ',
+        'MPSC COMBINE POLITY PYQ 2018',
+      ]);
+      expect(
+        (await course.videos('geography').first).map((video) => video.title),
+        ['Geography 2023 PYQ'],
+      );
+
+      final all = await repository.watchAll().firstWhere(
+        (videos) => videos.length == 5,
+      );
+      expect(all.where((video) => video.isLegacy), hasLength(1));
+      await repository.deleteItem(all.firstWhere((video) => video.isLegacy));
+      final remaining = await repository.watchAll().firstWhere(
+        (videos) => videos.length == 4,
+      );
+      expect(remaining.any((video) => video.isLegacy), isFalse);
+      expect(
+        (await firestore.collection('pyq_videos').get()).docs,
+        hasLength(4),
+      );
+    });
+
+    testWidgets('admin tab writes to pyq_videos and lists legacy videos by year and subject', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1000, 3500);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final firestore = FakeFirebaseFirestore();
+      final course = CrashCourseRepository(firestore: firestore);
+      await course.saveVideo(
+        subjectId: 'polity',
+        subjectTitle: 'Polity',
+        subjectOrder: 0,
+        title: 'MPSC COMBINE POLITY PYQ 2018',
+        year: 2018,
+        videoUrl: 'https://youtu.be/abc123XYZ00',
+        videoId: 'abc123XYZ00',
+        summary: '',
+        isFreePreview: false,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdminGroupCCourseUploadScreen(
+            repository: course,
+            pyqs: PyqRepository(firestore: firestore),
+            videoRepository: PyqVideoRepository(firestore: firestore),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('MPSC COMBINE POLITY PYQ 2018'), findsOneWidget);
+      expect(find.byKey(const ValueKey('admin-pyq-video-year-2018')), findsOneWidget);
+      expect(find.text('Polity (1)'), findsOneWidget);
+
+      await tester.tap(find.byType(DropdownButtonFormField<int>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('2024').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Geography').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('pyq-video-title')),
+        'Geography PYQ 2024',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('pyq-video-url')),
+        'https://www.youtube.com/shorts/abc123XYZ00',
+      );
+      await tester.tap(find.byType(SwitchListTile));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('pyq-video-save')));
+      await tester.pumpAndSettle();
+
+      final saved = (await firestore.collection('pyq_videos').get()).docs;
+      expect(saved, hasLength(1));
+      final data = saved.single.data();
+      expect(data['title'], 'Geography PYQ 2024');
+      expect(data['subject'], 'Geography');
+      expect(data['subjectId'], 'geography');
+      expect(data['year'], 2024);
+      expect(data['videoUrl'], 'https://www.youtube.com/shorts/abc123XYZ00');
+      expect(data['published'], isTrue);
+      expect(data['isFreePreview'], isTrue);
+      // The earlier course upload is read in place, never copied or removed.
+      expect(
+        (await course.pyqVideos('polity').get()).docs,
+        hasLength(1),
+      );
+      expect(find.byKey(const ValueKey('admin-pyq-video-year-2024')), findsOneWidget);
+      expect(find.text('Geography PYQ 2024'), findsOneWidget);
+    });
   });
 }

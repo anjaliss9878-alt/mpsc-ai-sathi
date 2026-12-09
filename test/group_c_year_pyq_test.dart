@@ -331,4 +331,322 @@ void main() {
       );
     },
   );
+
+  group('WordTable papers', () {
+    const devanagari = '०१२३४५६७८९';
+    String dev(int n) => [
+      for (final digit in '$n'.split('')) devanagari[int.parse(digit)],
+    ].join();
+    String esc(String s) =>
+        s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+    // A paragraph (String) or a table (List<List<String>>); newlines in a
+    // cell become separate paragraphs like Word does.
+    Uint8List wordDocx(List<Object> blocks) {
+      final body = StringBuffer();
+      for (final block in blocks) {
+        if (block is String) {
+          body.write('<w:p><w:r><w:t>${esc(block)}</w:t></w:r></w:p>');
+          continue;
+        }
+        body.write('<w:tbl>');
+        for (final row in block as List<List<String>>) {
+          body.write('<w:tr>');
+          for (final cell in row) {
+            body.write('<w:tc>');
+            for (final line in cell.split('\n')) {
+              body.write('<w:p><w:r><w:t>${esc(line)}</w:t></w:r></w:p>');
+            }
+            body.write('</w:tc>');
+          }
+          body.write('</w:tr>');
+        }
+        body.write('</w:tbl>');
+      }
+      final xml = utf8.encode(
+        '<w:document xmlns:w="urn:test"><w:body>$body</w:body></w:document>',
+      );
+      return Uint8List.fromList(
+        ZipEncoder().encode(
+          Archive()..addFile(ArchiveFile('word/document.xml', xml.length, xml)),
+        ),
+      );
+    }
+
+    List<List<String>> verticalQuestion(
+      String label,
+      String stem,
+      List<String> options,
+      String answer, {
+      String explanation = '',
+    }) => [
+      [label, stem],
+      for (var i = 0; i < 4; i++) ['Option ${i + 1}', options[i]],
+      ['Correct Answer', answer],
+      ['Marks', '1'],
+      ['Explanation', explanation],
+    ];
+
+    const marathiHeader =
+        'Subject: राज्यशास्त्र (Polity) | MPSC Combine Group C Prelims 2023 (Exam: 30 April 2024)';
+    const geographyHeader =
+        'Subject: भूगोल (Geography) | MPSC Combine Group C Prelims 2023 (Exam: 30 April 2024)';
+
+    test('reads Marathi digits, prefixes, headers and section dividers', () {
+      const options = ['अ', 'ब', 'क', 'ड'];
+      final paper = parseYearPyqDocx(
+        wordDocx([
+          marathiHeader,
+          verticalQuestion('Question (${dev(1)})', 'पहिला प्रश्न', options,
+              'Option 2',
+              explanation: 'पहिले कारण'),
+          verticalQuestion('प्र. ${dev(2)}', 'दुसरा प्रश्न', options,
+              'Option ${dev(3)}'),
+          verticalQuestion('Q.3', 'तिसरा प्रश्न', options, 'Cancelled (3)'),
+          geographyHeader,
+          [
+            ['भूगोल विभाग (प्र. २६–५०)'],
+          ],
+          [
+            [
+              'क्र.',
+              'प्रश्न',
+              'Option 1',
+              'Option 2',
+              'Option 3',
+              'Option 4',
+              'Correct Answer',
+              'Marks',
+              'Explanation',
+            ],
+            ['भूगोल'],
+            [dev(4), 'चौथा प्रश्न', 'अ', 'ब', 'क', 'ड', 'Option 4', '1', 'कारण ४'],
+            [
+              'क्र.',
+              'प्रश्न',
+              'Option 1',
+              'Option 2',
+              'Option 3',
+              'Option 4',
+              'Correct Answer',
+              'Marks',
+              'Explanation',
+            ],
+            ['5)', 'पाचवा प्रश्न', 'अ', 'ब', 'क', 'ड', '(अ)', '1', ''],
+            ['Q.${dev(6)}', 'सहावा प्रश्न', 'अ', 'ब', 'क', 'ड', 'C', '2', ''],
+          ],
+        ]),
+        fileName: 'MPSC_Combine_GroupC_2023_Marathi_WordTable.docx',
+      );
+
+      expect(paper.isWordTable, isTrue);
+      expect(paper.questions.map((q) => q.number), [1, 2, 3, 4, 5, 6]);
+      expect(paper.questions.map((q) => q.correctIndex), [1, 2, 0, 3, 0, 2]);
+      expect(paper.questions.map((q) => q.isCancelled), [
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+      ]);
+      expect(paper.questions.first.explanation, 'पहिले कारण');
+      expect(paper.questions.last.marks, 2);
+      expect(paper.questions.map((q) => q.subjectName), [
+        'राज्यशास्त्र (Polity)',
+        'राज्यशास्त्र (Polity)',
+        'राज्यशास्त्र (Polity)',
+        'भूगोल',
+        'भूगोल',
+        'भूगोल',
+      ]);
+      // The exam date (2024) must not override the paper year in the name.
+      expect(paper.detectedYear, 2023);
+    });
+
+    test('a 100-question paper with divider rows at Q25, Q50 and Q75 parses', () {
+      const options = ['one', 'two', 'three', 'four'];
+      const sections = {
+        1: 'History',
+        26: 'Geography',
+        51: 'Economics',
+        76: 'Polity',
+      };
+      final blocks = <Object>[];
+      for (var n = 1; n <= 100; n++) {
+        final section = sections[n];
+        if (section != null) {
+          blocks.add(
+            'Subject: $section | MPSC Combine Group C Prelims 2018',
+          );
+        }
+        blocks.add(
+          verticalQuestion('Question (${dev(n)})', 'Question text $n', options,
+              'Option ${n % 4 + 1}'),
+        );
+      }
+      final paper = parseYearPyqDocx(
+        wordDocx(blocks),
+        fileName: 'MPSC_Combine_GroupC_2018_English_WordTable.docx',
+      );
+
+      expect(paper.questions, hasLength(100));
+      expect(paper.questions.map((q) => q.number), [
+        for (var n = 1; n <= 100; n++) n,
+      ]);
+      expect(paper.questions[24].subjectName, 'History');
+      expect(paper.questions[25].subjectName, 'Geography');
+      expect(paper.questions[49].subjectName, 'Geography');
+      expect(paper.questions[50].subjectName, 'Economics');
+      expect(paper.questions[75].subjectName, 'Polity');
+      expect(paper.questions[3].correctIndex, 0);
+      expect(paper.detectedYear, 2018);
+    });
+
+    test('supports bilingual cells and still rejects incomplete questions', () {
+      final paper = parseYearPyqDocx(
+        wordDocx([
+          marathiHeader,
+          verticalQuestion(
+            'Question (1)',
+            'मराठी प्रश्न\nEnglish question',
+            ['अ\nA', 'ब\nB', 'क\nC', 'ड\nD'],
+            'Option 1',
+            explanation: 'कारण\nReason',
+          ),
+        ]),
+        fileName: 'paper-2023.docx',
+      );
+      expect(paper.questions.single.question, 'मराठी प्रश्न\nEnglish question');
+      expect(paper.questions.single.options[3], 'ड\nD');
+
+      expect(
+        () => parseYearPyqDocx(
+          wordDocx([
+            marathiHeader,
+            [
+              ['Question (1)', 'No options here'],
+              ['Correct Answer', 'Option 1'],
+            ],
+          ]),
+          fileName: '2023.docx',
+        ),
+        throwsA(isA<GroupCWordFormatException>()),
+      );
+    });
+
+    test('decimals inside a stem are not mistaken for question numbers', () {
+      final paper = parseYearPyqDocx(
+        docx([
+          '1. उत्पादन',
+          '2.5 क्विंटल प्रति हेक्टर आहे का?',
+          '(A) एक',
+          '(B) दोन',
+          '(C) तीन',
+          '(D) चार',
+          'Answer: B',
+        ]),
+        fileName: '2022.docx',
+      );
+      expect(paper.questions, hasLength(1));
+      expect(
+        paper.questions.single.question,
+        'उत्पादन\n2.5 क्विंटल प्रति हेक्टर आहे का?',
+      );
+    });
+
+    test('Marathi and English files of one year merge into one published bilingual PYQ', () async {
+      final db = FakeFirebaseFirestore();
+      final importer = GroupCWordImporter(
+        firestore: db,
+        repo: CrashCourseRepository(firestore: db),
+      );
+      Uint8List paperBytes({required bool marathi}) => wordDocx([
+        marathi
+            ? 'Subject: राज्यशास्त्र (Polity) | MPSC Combine Group C Prelims 2023'
+            : 'Subject: Polity | MPSC Combine Group C Prelims 2023',
+        verticalQuestion(
+          'Question (1)',
+          marathi ? 'मराठी प्रश्न' : 'English question',
+          marathi ? ['अ', 'ब', 'क', 'ड'] : ['A', 'B', 'C', 'D'],
+          'Option 2',
+          explanation: marathi ? 'मराठी कारण' : 'English reason',
+        ),
+        verticalQuestion(
+          'Question (2)',
+          marathi ? 'रद्द प्रश्न' : 'Cancelled question',
+          marathi ? ['अ', 'ब', 'क', 'ड'] : ['A', 'B', 'C', 'D'],
+          'Cancelled (2)',
+        ),
+      ]);
+      Future<int> import(Uint8List bytes, String name) async {
+        final paper = parseYearPyqDocx(bytes, fileName: name);
+        return importer.importYearPyq(
+          paper,
+          year: paper.detectedYear!,
+          subjects: {
+            for (final q in paper.questions)
+              q.number: matchGroupCSubject(q.subjectName)!,
+          },
+          isFreePreview: false,
+        );
+      }
+
+      expect(
+        await import(
+          paperBytes(marathi: true),
+          'MPSC_Combine_GroupC_2023_Marathi_WordTable.docx',
+        ),
+        2,
+      );
+      expect(
+        await import(
+          paperBytes(marathi: false),
+          'MPSC_Combine_GroupC_2023_English_WordTable.docx',
+        ),
+        2,
+      );
+      // Re-importing either language changes nothing.
+      await import(
+        paperBytes(marathi: true),
+        'MPSC_Combine_GroupC_2023_Marathi_WordTable.docx',
+      );
+
+      final docs = await db.collection('pyqs').get();
+      expect(docs.docs, hasLength(2));
+      final first = (await db.doc('pyqs/grpc_year_pyq_2023_1').get()).data()!;
+      expect(first['question'], 'मराठी प्रश्न\nEnglish question');
+      expect(first['options'], ['अ\nA', 'ब\nB', 'क\nC', 'ड\nD']);
+      expect(first['explanation'], 'मराठी कारण\nEnglish reason');
+      expect(first['answer'], 'ब\nB');
+      expect(first['year'], 2023);
+      expect(first['subject'], 'Polity');
+      expect(first['published'], isTrue);
+      expect(first['isCancelled'], isFalse);
+      final second = (await db.doc('pyqs/grpc_year_pyq_2023_2').get()).data()!;
+      expect(second['isCancelled'], isTrue);
+      expect(second['published'], isTrue);
+
+      // A language version whose correct answer disagrees must not be merged.
+      await expectLater(
+        import(
+          wordDocx([
+            'Subject: Polity | MPSC Combine Group C Prelims 2023',
+            verticalQuestion(
+              'Question (1)',
+              'English question',
+              ['A', 'B', 'C', 'D'],
+              'Option 3',
+            ),
+          ]),
+          'MPSC_Combine_GroupC_2023_English_WordTable.docx',
+        ),
+        throwsA(isA<StateError>()),
+      );
+      expect(
+        (await db.doc('pyqs/grpc_year_pyq_2023_1').get()).data()!['answer'],
+        'ब\nB',
+      );
+    });
+  });
 }

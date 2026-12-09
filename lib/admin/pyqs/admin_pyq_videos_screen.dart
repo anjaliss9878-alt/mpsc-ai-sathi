@@ -77,7 +77,7 @@ class AdminPyqVideosScreen extends StatelessWidget {
                 onDelete: () async {
                   if (!await confirmDelete(context, item.title)) return;
                   try {
-                    await source.delete(item.id);
+                    await source.deleteItem(item);
                     await (auditRepository ?? auditLogRepository).log(
                       action: 'delete',
                       module: 'PYQ Videos',

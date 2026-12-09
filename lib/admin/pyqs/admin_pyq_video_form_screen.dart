@@ -70,16 +70,26 @@ class _AdminPyqVideoFormScreenState extends State<AdminPyqVideoFormScreen> {
 
     setState(() => _saving = true);
     try {
-      final item = PyqVideoItem(
-        id: widget.existing?.id ?? '',
-        title: title,
-        subject: subject,
-        year: year,
-        topic: _topic.text.trim(),
-        description: _description.text.trim(),
-        videoUrl: url,
-        order: widget.existing?.order ?? DateTime.now().millisecondsSinceEpoch,
-      );
+      final existing = widget.existing;
+      final item =
+          existing?.copyWith(
+            title: title,
+            subject: subject,
+            year: year,
+            topic: _topic.text.trim(),
+            description: _description.text.trim(),
+            videoUrl: url,
+          ) ??
+          PyqVideoItem(
+            id: '',
+            title: title,
+            subject: subject,
+            year: year,
+            topic: _topic.text.trim(),
+            description: _description.text.trim(),
+            videoUrl: url,
+            order: DateTime.now().millisecondsSinceEpoch,
+          );
       final repository = widget.repository ?? pyqVideoRepository;
       late final String id;
       if (widget.existing == null) {

@@ -12,7 +12,7 @@ import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 enum GroupCUploadType {
   notes('Notes .docx'),
   pyq('PYQ Table .docx'),
-  yearPyq('Year-wise Bilingual PYQ (.docx)'),
+  yearPyq('Year-wise PYQ WordTable / Bilingual (.docx)'),
   mcqBank('MCQ Bank .docx'),
   youtube('YouTube Unlisted Video URL');
 
@@ -168,7 +168,9 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
               item.year = paper.detectedYear;
             }
             for (final question in paper.questions) {
-              final subject = classifyYearPyq(question);
+              final subject =
+                  matchGroupCSubject(question.subjectName) ??
+                  classifyYearPyq(question);
               if (subject != null) item.subjects[question.number] = subject.id;
             }
           case GroupCUploadType.mcqBank:
@@ -332,8 +334,13 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
           '${notes.practice.length} practice questions';
     }
     if (item.yearPyq != null) {
-      return '${item.yearPyq!.questions.length} questions · '
-          '${item.subjects.length} subjects detected';
+      final paper = item.yearPyq!;
+      final cancelled = paper.questions.where((q) => q.isCancelled).length;
+      return '${paper.questions.length} questions · '
+          '${item.subjects.length} subjects detected'
+          '${paper.isWordTable ? ' · WordTable' : ''}'
+          '${cancelled == 0 ? '' : ' · $cancelled cancelled (not scored)'}'
+          '${item.year == null ? '' : ' · ${item.year}'}';
     }
     final pyq = item.pyq;
     if (pyq != null) {
@@ -446,7 +453,7 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
               if (item.year == null)
                 Text('Select the exam year.', style: TextStyle(color: theme.colorScheme.error)),
               const SizedBox(height: 8),
-              const Text('Review every question and subject. Re-importing the same year and question number updates the existing entry.'),
+              const Text('Review every question and subject. Re-importing the same year and question number updates the existing entry; a Marathi and an English file of the same year are merged into one bilingual question.'),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: DataTable(

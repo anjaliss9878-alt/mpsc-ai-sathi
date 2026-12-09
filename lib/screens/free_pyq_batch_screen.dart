@@ -11,6 +11,7 @@ import 'package:mpsc_combine_ai/services/pyq_repository.dart';
 import 'package:mpsc_combine_ai/services/pyq_video_repository.dart';
 import 'package:mpsc_combine_ai/services/test_result_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/pyq_subjects.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 import 'package:mpsc_combine_ai/models/video_item.dart'
     show youtubeThumbnailFor;
@@ -38,9 +39,7 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
   late final Stream<List<PyqItem>> _publishedPyqs;
   late final Stream<List<PyqVideoItem>> _publishedVideos;
   String _pyqSubject = '';
-  String _pyqYear = '';
   String _videoSubject = '';
-  String _videoYear = '';
 
   String? get _uid => widget.uid ?? authService.currentUser?.uid;
 
@@ -90,38 +89,31 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
     BuildContext context,
     AsyncSnapshot<List<PyqItem>> pyqSnapshot,
   ) {
-    final published = pyqSnapshot.data ?? const <PyqItem>[];
-    final visible = published.where((item) => item.isStudentVisible).toList();
     if (pyqSnapshot.hasError) {
       return ErrorState(message: 'Could not load PYQs: ${pyqSnapshot.error}');
     }
     if (!pyqSnapshot.hasData) return const LoadingState();
+    final visible = pyqSnapshot.data!
+        .where((item) => item.isStudentVisible)
+        .toList();
     if (visible.isEmpty) {
       return const EmptyState(
         icon: Icons.history_edu_outlined,
         message: 'PYQ संच लवकरच अपलोड केले जातील',
       );
     }
-    final subjects =
-        visible.map((item) => _pyqSubjectName(item)).toSet().toList()
-          ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    final years =
-        visible.map((item) => item.year).whereType<int>().toSet().toList()
-          ..sort((a, b) => b.compareTo(a));
-    final selectedSubject = subjects.contains(_pyqSubject) ? _pyqSubject : '';
-    final selectedYear = years.any((year) => '$year' == _pyqYear)
-        ? _pyqYear
-        : '';
-    final filtered = visible.where((item) {
-      return (selectedSubject.isEmpty ||
-              _pyqSubjectName(item) == selectedSubject) &&
-          (selectedYear.isEmpty || item.year?.toString() == selectedYear);
-    }).toList();
-    final sets = groupFreePyqSets(filtered);
-    final papers = filtered
+    final papers = groupFreePyqYearPapers(visible, subjectId: _pyqSubject);
+    final linkedPapers = visible
         .where(
           (item) =>
-              !item.isStructuredQuestion && item.fileUrl.trim().isNotEmpty,
+              !item.isStructuredQuestion &&
+              item.fileUrl.trim().isNotEmpty &&
+              (_pyqSubject.isEmpty ||
+                  pyqSubjectFor(
+                        subjectId: item.subjectId,
+                        subject: item.subject,
+                      )?.id ==
+                      _pyqSubject),
         )
         .toList();
     return ListView(
@@ -143,7 +135,7 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'Solve official previous-year questions, review detailed '
+                  'Solve full year-wise PYQ papers, review detailed '
                   'explanations and see your score for free.',
                   style: TextStyle(color: Colors.white),
                 ),
@@ -152,35 +144,36 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        _filterControls(
-          subjects: subjects,
-          years: years,
-          subject: selectedSubject,
-          year: selectedYear,
-          onSubjectChanged: (value) => setState(() => _pyqSubject = value),
-          onYearChanged: (value) => setState(() => _pyqYear = value),
+        _subjectChips(
+          selected: _pyqSubject,
+          onSelected: (value) => setState(() => _pyqSubject = value),
         ),
-        if (sets.isNotEmpty) ...[
+        if (papers.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text(
-            'PYQ संच',
+            'वर्षनिहाय PYQ पेपर',
             style: Theme.of(
               context,
             ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
-          for (final set in sets)
+          for (final paper in papers)
             Card(
               child: ListTile(
+                key: ValueKey('pyq-year-paper-${paper.year ?? 'none'}'),
                 leading: const Icon(Icons.quiz_outlined, color: AppColors.navy),
-                title: Text(set.title),
-                subtitle: Text('${set.questions.length} questions · FREE'),
+                title: Text(paper.title),
+                subtitle: Text(
+                  '${paper.questions.length} questions'
+                  '${paper.subjectCount > 1 ? ' · ${paper.subjectCount} subjects' : ''}'
+                  ' · FREE',
+                ),
                 trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => _openSet(set),
+                onTap: () => _openSet(paper),
               ),
             ),
         ],
-        if (papers.isNotEmpty) ...[
+        if (linkedPapers.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text(
             'Uploaded PYQ Papers',
@@ -189,7 +182,7 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
             ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
-          for (final paper in papers)
+          for (final paper in linkedPapers)
             Card(
               child: ListTile(
                 leading: const Icon(Icons.picture_as_pdf_outlined),
@@ -206,11 +199,11 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
               ),
             ),
         ],
-        if (sets.isEmpty && papers.isEmpty)
+        if (papers.isEmpty && linkedPapers.isEmpty)
           const Padding(
             padding: EdgeInsets.all(20),
             child: Text(
-              'निवडलेल्या विषयासाठी किंवा वर्षासाठी PYQ उपलब्ध नाहीत.',
+              'निवडलेल्या विषयासाठी PYQ उपलब्ध नाहीत.',
               textAlign: TextAlign.center,
             ),
           ),
@@ -237,135 +230,129 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
         message: 'PYQ स्पष्टीकरण व्हिडिओ लवकरच अपलोड केले जातील',
       );
     }
-    final subjects = videos.map((item) => item.subject).toSet().toList()
-      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    final years =
-        videos.map((item) => item.year).whereType<int>().toSet().toList()
-          ..sort((a, b) => b.compareTo(a));
-    final selectedSubject = subjects.contains(_videoSubject)
-        ? _videoSubject
-        : '';
-    final selectedYear = years.any((year) => '$year' == _videoYear)
-        ? _videoYear
-        : '';
-    final filtered = videos.where((item) {
-      return (selectedSubject.isEmpty || item.subject == selectedSubject) &&
-          (selectedYear.isEmpty || item.year?.toString() == selectedYear);
-    }).toList();
+    final sections = groupPyqVideosByYearAndSubject(
+      videos,
+      subjectId: _videoSubject,
+    );
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        _filterControls(
-          subjects: subjects,
-          years: years,
-          subject: selectedSubject,
-          year: selectedYear,
-          onSubjectChanged: (value) => setState(() => _videoSubject = value),
-          onYearChanged: (value) => setState(() => _videoYear = value),
+        _subjectChips(
+          selected: _videoSubject,
+          onSelected: (value) => setState(() => _videoSubject = value),
         ),
         const SizedBox(height: 12),
-        if (filtered.isEmpty)
+        if (sections.isEmpty)
           const Padding(
             padding: EdgeInsets.all(20),
             child: Text(
-              'निवडलेल्या विषयासाठी किंवा वर्षासाठी व्हिडिओ उपलब्ध नाहीत.',
+              'निवडलेल्या विषयासाठी व्हिडिओ उपलब्ध नाहीत.',
               textAlign: TextAlign.center,
             ),
           ),
-        for (final video in filtered)
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AspectRatio(
-                  aspectRatio: 16 / 9,
-                  child: Image.network(
-                    youtubeThumbnailFor(video.videoUrl) ?? '',
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const ColoredBox(
-                      color: AppColors.navy,
-                      child: Center(
-                        child: Icon(
-                          Icons.play_circle_fill_rounded,
-                          color: AppColors.gold,
-                          size: 56,
-                        ),
+        for (final year in sections) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 8, bottom: 4),
+            child: Text(
+              year.year == null ? 'Year not specified' : '${year.year}',
+              key: ValueKey('pyq-video-year-${year.year ?? 'none'}'),
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+            ),
+          ),
+          for (final group in year.subjects)
+            Card(
+              key: ValueKey(
+                'pyq-video-${year.year ?? 'none'}-${group.subject.id}',
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    color: AppColors.navy,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    child: Text(
+                      '${group.subject.label} · ${group.videos.length} '
+                      '${group.videos.length == 1 ? 'video' : 'videos'}',
+                      style: const TextStyle(
+                        color: AppColors.gold,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                ),
-                ListTile(
-                  title: Text(video.title),
-                  subtitle: Text(
-                    [
-                      video.subject,
-                      if (video.year != null) '${video.year}',
-                      if (video.topic.isNotEmpty) video.topic,
-                      if (video.description.isNotEmpty) video.description,
-                    ].join(' · '),
-                  ),
-                  trailing: const Icon(
-                    Icons.play_circle_outline_rounded,
-                    color: AppColors.navy,
-                  ),
-                  onTap: () => _openVideo(video),
-                ),
-              ],
+                  for (final video in group.videos)
+                    ListTile(
+                      key: ValueKey('pyq-video-${video.key}'),
+                      leading: SizedBox(
+                        width: 96,
+                        child: AspectRatio(
+                          aspectRatio: 16 / 9,
+                          child: Image.network(
+                            youtubeThumbnailFor(video.videoUrl) ?? '',
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const ColoredBox(
+                              color: AppColors.navy,
+                              child: Center(
+                                child: Icon(
+                                  Icons.play_circle_fill_rounded,
+                                  color: AppColors.gold,
+                                  size: 28,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      title: Text(video.title),
+                      subtitle: Text(
+                        [
+                          if (video.topic.isNotEmpty) video.topic,
+                          if (video.description.isNotEmpty) video.description,
+                        ].join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: const Icon(
+                        Icons.play_circle_outline_rounded,
+                        color: AppColors.navy,
+                      ),
+                      onTap: () => _openVideo(video),
+                    ),
+                ],
+              ),
             ),
-          ),
+        ],
       ],
     );
   }
 
-  Widget _filterControls({
-    required List<String> subjects,
-    required List<int> years,
-    required String subject,
-    required String year,
-    required ValueChanged<String> onSubjectChanged,
-    required ValueChanged<String> onYearChanged,
+  Widget _subjectChips({
+    required String selected,
+    required ValueChanged<String> onSelected,
   }) => Wrap(
-    spacing: 12,
-    runSpacing: 8,
+    spacing: 8,
+    runSpacing: 4,
     children: [
-      SizedBox(
-        width: 190,
-        child: DropdownButtonFormField<String>(
-          isExpanded: true,
-          initialValue: subject,
-          decoration: const InputDecoration(labelText: 'विषय (Subject)'),
-          items: [
-            const DropdownMenuItem(value: '', child: Text('सर्व विषय')),
-            for (final value in subjects)
-              DropdownMenuItem(value: value, child: Text(value)),
-          ],
-          onChanged: (value) => onSubjectChanged(value ?? ''),
-        ),
+      ChoiceChip(
+        key: const ValueKey('pyq-subject-chip-all'),
+        label: const Text('सर्व विषय'),
+        selected: selected.isEmpty,
+        onSelected: (_) => onSelected(''),
       ),
-      SizedBox(
-        width: 160,
-        child: DropdownButtonFormField<String>(
-          isExpanded: true,
-          initialValue: year,
-          decoration: const InputDecoration(labelText: 'वर्ष (Year)'),
-          items: [
-            const DropdownMenuItem(value: '', child: Text('सर्व वर्ष')),
-            for (final value in years)
-              DropdownMenuItem(value: '$value', child: Text('$value')),
-          ],
-          onChanged: (value) => onYearChanged(value ?? ''),
+      for (final subject in kPyqSubjects)
+        ChoiceChip(
+          key: ValueKey('pyq-subject-chip-${subject.id}'),
+          label: Text(subject.label),
+          selected: selected == subject.id,
+          onSelected: (_) => onSelected(subject.id),
         ),
-      ),
     ],
   );
-
-  String _pyqSubjectName(PyqItem item) => item.subject.trim().isNotEmpty
-      ? item.subject.trim()
-      : item.subjectId.trim().isNotEmpty
-      ? item.subjectId.trim()
-      : 'Other subjects';
-
   Future<void> _openVideo(PyqVideoItem video) => Navigator.of(context).push(
     MaterialPageRoute<void>(builder: (_) => PyqVideoPlayerScreen(video: video)),
   );
@@ -396,6 +383,7 @@ class FreePyqSet {
     required this.year,
     required this.examName,
     required this.questions,
+    this.label,
   });
 
   final String subject;
@@ -403,11 +391,72 @@ class FreePyqSet {
   final String examName;
   final List<PyqItem> questions;
 
-  String get title => [
-    subject,
-    year == null ? 'Year not specified' : '$year',
-    if (examName.isNotEmpty) examName,
-  ].join(' · ');
+  /// Overrides [title], e.g. "2023 Paper" for a year-wise paper.
+  final String? label;
+
+  String get title =>
+      label ??
+      [
+        subject,
+        year == null ? 'Year not specified' : '$year',
+        if (examName.isNotEmpty) examName,
+      ].join(' · ');
+
+  /// Number of distinct Group C subjects covered by this set's questions.
+  int get subjectCount => {
+    for (final question in questions)
+      pyqSubjectFor(
+            subjectId: question.subjectId,
+            subject: question.subject,
+          )?.id ??
+          'other',
+  }.length;
+}
+
+bool _isPlayablePyq(PyqItem item) =>
+    item.isStudentVisible &&
+    item.isStructuredQuestion &&
+    item.options.length >= 2 &&
+    item.correctIndex >= 0 &&
+    item.correctIndex < item.options.length;
+
+/// Groups uploaded PYQs into year-wise papers ("2023 Paper"), latest year
+/// first and undated questions last. With a [subjectId] each paper holds only
+/// that subject's questions. Every playable question lands in exactly one paper.
+List<FreePyqSet> groupFreePyqYearPapers(
+  Iterable<PyqItem> published, {
+  String subjectId = '',
+}) {
+  final byYear = <int?, List<PyqItem>>{};
+  for (final item in published) {
+    if (!_isPlayablePyq(item)) continue;
+    if (subjectId.isNotEmpty &&
+        pyqSubjectFor(subjectId: item.subjectId, subject: item.subject)?.id !=
+            subjectId) {
+      continue;
+    }
+    byYear.putIfAbsent(item.year, () => []).add(item);
+  }
+  final subject = kPyqSubjects.where((s) => s.id == subjectId).firstOrNull;
+  final papers = [
+    for (final entry in byYear.entries)
+      FreePyqSet(
+        subject: subject?.label ?? 'सर्व विषय',
+        year: entry.key,
+        examName: '',
+        label:
+            '${entry.key == null ? 'Year not specified' : '${entry.key} Paper'}'
+            '${subject == null ? '' : ' · ${subject.label}'}',
+        questions: List.unmodifiable(
+          entry.value..sort((a, b) {
+            final order = a.order.compareTo(b.order);
+            return order != 0 ? order : a.id.compareTo(b.id);
+          }),
+        ),
+      ),
+  ];
+  papers.sort((a, b) => (b.year ?? -1).compareTo(a.year ?? -1));
+  return List.unmodifiable(papers);
 }
 
 List<FreePyqSet> groupFreePyqSets(Iterable<PyqItem> published) {

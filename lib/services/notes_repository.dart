@@ -413,36 +413,75 @@ class NotesRepository {
           continue;
         }
         final parsed = SubjectItem.fromMap(data, document.id);
+        final titleMr = (data['nameMr'] as String?)?.trim().isNotEmpty == true
+            ? (data['nameMr'] as String).trim()
+            : (data['titleMr'] as String?)?.trim().isNotEmpty == true
+            ? (data['titleMr'] as String).trim()
+            : parsed.title;
+        final titleEn = (data['nameEn'] as String?)?.trim().isNotEmpty == true
+            ? (data['nameEn'] as String).trim()
+            : (data['titleEn'] as String?)?.trim().isNotEmpty == true
+            ? (data['titleEn'] as String).trim()
+            : parsed.nameEn;
         final courseSubject = _groupCCourseSubjectFor(
           document.id,
-          data['title'] as String? ?? data['nameMr'] as String? ?? '',
+          [
+            data['title'],
+            data['nameMr'],
+            data['titleMr'],
+            data['nameEn'],
+            data['titleEn'],
+          ].whereType<String>().join(' '),
         );
         final id = courseSubject?.pyqSubjectIds.first ?? document.id;
         subjects[id] = _groupCSubject(
           id: id,
-          title: parsed.title,
+          title: titleMr,
           subtitle: parsed.subtitle,
           iconName: parsed.iconName,
           order: parsed.order,
           imageUrl: parsed.imageUrl,
           slug: parsed.slug,
-          nameEn: parsed.nameEn,
+          nameEn: titleEn,
           isFreeDemo: parsed.isFreeDemo,
           stageId: parsed.stageId,
           paperId: parsed.paperId,
         );
       }
       for (final uploaded in courseSubjects) {
-        final source = _groupCCourseSubjectFor(uploaded.id, uploaded.title);
+        if (!uploaded.isStudentVisible) continue;
+        final source = _groupCCourseSubjectFor(
+          uploaded.id,
+          '${uploaded.title} ${uploaded.nameMr} ${uploaded.nameEn}',
+        );
         if (source == null) continue;
         final id = source.pyqSubjectIds.first;
+        final curriculumData = _groupCCurriculumDataFor(source);
+        final curriculum = curriculumData?.subject;
+        final isAptitude = source.id == 'aptitude';
         subjects.putIfAbsent(
           id,
           () => _groupCSubject(
             id: id,
-            title: uploaded.title,
-            iconName: 'menu_book',
+            title: uploaded.nameMr.isNotEmpty
+                ? uploaded.nameMr
+                : isAptitude
+                ? 'अंकगणित / बुद्धिमत्ता'
+                : curriculum?.title ?? uploaded.title,
+            subtitle: uploaded.subtitle.isNotEmpty
+                ? uploaded.subtitle
+                : curriculum?.subtitle ?? '',
+            iconName: uploaded.iconName == 'menu_book' && curriculumData != null
+                ? curriculumData.iconName
+                : uploaded.iconName,
             order: uploaded.order,
+            imageUrl: uploaded.imageUrl,
+            slug: uploaded.slug,
+            nameEn: uploaded.nameEn.isNotEmpty
+                ? uploaded.nameEn
+                : isAptitude
+                ? 'Maths / Reasoning'
+                : curriculum?.titleEn ?? uploaded.title,
           ),
         );
       }
@@ -1365,6 +1404,15 @@ SubjectItem _groupCSubject({
   isFreeDemo: isFreeDemo,
 );
 
+GroupCPrelimsSubjectData? _groupCCurriculumDataFor(
+  GroupCCrashCourseSubject courseSubject,
+) {
+  for (final subject in mpscGroupCPrelimsSubjects) {
+    if (courseSubject.pyqSubjectIds.contains(subject.id)) return subject;
+  }
+  return null;
+}
+
 bool _isGroupCSubjectData(String id, Map<String, dynamic> data) {
   final examId = (data['examId'] as String? ?? '').trim().toLowerCase();
   const groupCExamIds = {
@@ -1386,11 +1434,14 @@ bool _isGroupCSubjectData(String id, Map<String, dynamic> data) {
   if (target == 'groupc' || target == 'both' || target == 'groupbandc') {
     return true;
   }
-  final title =
-      data['title'] as String? ??
-      data['nameMr'] as String? ??
-      data['name'] as String? ??
-      '';
+  final title = [
+    data['title'],
+    data['nameMr'],
+    data['titleMr'],
+    data['nameEn'],
+    data['titleEn'],
+    data['name'],
+  ].whereType<String>().join(' ');
   return _groupCCourseSubjectFor(id, title) != null;
 }
 

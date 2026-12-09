@@ -338,9 +338,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Geography'), findsOneWidget);
+    expect(find.text('भूगोल'), findsOneWidget);
     expect(find.textContaining('No published subjects yet'), findsNothing);
-    await tester.tap(find.text('Geography'));
+    await tester.tap(find.text('भूगोल'));
     await tester.pumpAndSettle();
     expect(find.text('Course-only Geography Chapter'), findsOneWidget);
 

@@ -384,6 +384,9 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
       // Firestore exam doc cannot skip to the legacy flat subject list.
       return ExamItem.groupBCombined();
     }
+    if (id == kGroupCPrelimsExamId) {
+      return ExamItem.groupCPrelims();
+    }
     for (final exam in exams) {
       if (exam.id == id) return exam;
     }

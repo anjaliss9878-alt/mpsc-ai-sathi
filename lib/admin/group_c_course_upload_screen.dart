@@ -11,12 +11,15 @@ import 'package:mpsc_combine_ai/admin/widgets/content_preview.dart';
 import 'package:mpsc_combine_ai/models/content_index.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/pyq_item.dart';
+import 'package:mpsc_combine_ai/models/pyq_video_item.dart';
 import 'package:mpsc_combine_ai/services/audit_log_repository.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/link_launcher.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/pyq_repository.dart';
+import 'package:mpsc_combine_ai/services/pyq_video_repository.dart';
 import 'package:mpsc_combine_ai/services/storage_service.dart';
+import 'package:mpsc_combine_ai/utils/pyq_subjects.dart';
 import 'package:mpsc_combine_ai/widgets/notes_markdown.dart';
 
 class AdminGroupCCourseUploadScreen extends StatelessWidget {
@@ -25,15 +28,20 @@ class AdminGroupCCourseUploadScreen extends StatelessWidget {
     this.repository,
     this.pyqs,
     this.contentIndexRepository,
+    this.videoRepository,
   });
 
   final CrashCourseRepository? repository;
   final PyqRepository? pyqs;
   final NotesRepository? contentIndexRepository;
+  final PyqVideoRepository? videoRepository;
 
   @override
   Widget build(BuildContext context) {
     final courseRepository = repository ?? CrashCourseRepository();
+    final pyqVideos =
+        videoRepository ??
+        PyqVideoRepository(firestore: courseRepository.firestore);
     return AdminScaffold(
       title: 'Group C Course Upload',
       body: DefaultTabController(
@@ -57,7 +65,7 @@ class AdminGroupCCourseUploadScreen extends StatelessWidget {
             Expanded(
               child: TabBarView(
                 children: [
-                  _PyqVideoUploadTab(repository: courseRepository),
+                  _PyqVideoUploadTab(videoRepository: pyqVideos),
                   _RevisionNoteUploadTab(repository: courseRepository),
                   _PyqQuestionUploadTab(
                     repository: pyqs ?? pyqRepository,
@@ -285,29 +293,36 @@ class _PricingTabState extends State<_PricingTab> {
 }
 
 class _PyqVideoUploadTab extends StatefulWidget {
-  const _PyqVideoUploadTab({required this.repository});
+  const _PyqVideoUploadTab({required this.videoRepository});
 
-  final CrashCourseRepository repository;
+  final PyqVideoRepository videoRepository;
 
   @override
   State<_PyqVideoUploadTab> createState() => _PyqVideoUploadTabState();
 }
 
 class _PyqVideoUploadTabState extends State<_PyqVideoUploadTab> {
+  static const _firstYear = 2018;
+
   final _title = TextEditingController();
   final _url = TextEditingController();
   final _summary = TextEditingController();
+  late final Stream<List<PyqVideoItem>> _videos = widget.videoRepository
+      .watchAll();
   late String _subjectId = groupCCrashCourseSubjects.first.id;
-  late int _year = DateTime.now().year;
+  late int _year = _years.first;
   bool _isFreePreview = false;
   bool _isSaving = false;
-  String? _editingId;
+  PyqVideoItem? _editing;
+
+  /// 2018 up to 2026 (or the current year), latest first.
+  List<int> get _years {
+    final last = DateTime.now().year > 2026 ? DateTime.now().year : 2026;
+    return [for (var year = last; year >= _firstYear; year--) year];
+  }
 
   GroupCCrashCourseSubject get _subject =>
       groupCCrashCourseSubjects.firstWhere((item) => item.id == _subjectId);
-
-  Stream<List<GroupCCrashCourseVideo>> get _videos =>
-      widget.repository.videos(_subjectId);
 
   @override
   void dispose() {
@@ -317,32 +332,36 @@ class _PyqVideoUploadTabState extends State<_PyqVideoUploadTab> {
     super.dispose();
   }
 
-  void _edit(GroupCCrashCourseVideo video) {
+  void _edit(PyqVideoItem video) {
     setState(() {
-      _editingId = video.id;
-      _subjectId = video.subjectId;
-      _year = video.year;
+      _editing = video;
+      _subjectId =
+          pyqSubjectFor(
+            subjectId: video.subjectId,
+            subject: video.subject,
+          )?.id ??
+          groupCCrashCourseSubjects.first.id;
+      _year = video.year ?? _years.first;
       _title.text = video.title;
       _url.text = video.videoUrl;
-      _summary.text = video.summary;
+      _summary.text = video.description;
       _isFreePreview = video.isFreePreview;
     });
   }
 
   void _resetForm() {
-    _editingId = null;
+    _editing = null;
     _title.clear();
     _url.clear();
     _summary.clear();
     _isFreePreview = false;
-    _year = DateTime.now().year;
+    _year = _years.first;
   }
 
   Future<void> _save() async {
     final title = _title.text.trim();
     final url = _url.text.trim();
-    final videoId = extractYouTubeVideoId(url);
-    if (title.isEmpty || videoId == null) {
+    if (title.isEmpty || extractYouTubeVideoId(url) == null) {
       showAdminMessage(
         context,
         title.isEmpty
@@ -353,18 +372,35 @@ class _PyqVideoUploadTabState extends State<_PyqVideoUploadTab> {
     }
     setState(() => _isSaving = true);
     try {
-      await widget.repository.saveVideo(
-        id: _editingId,
-        subjectId: _subject.id,
-        subjectTitle: _subject.title,
-        subjectOrder: _subject.order,
-        title: title,
-        year: _year,
-        videoUrl: url,
-        videoId: videoId,
-        summary: _summary.text,
-        isFreePreview: _isFreePreview,
-      );
+      final subject = _subject;
+      final editing = _editing;
+      if (editing == null) {
+        await widget.videoRepository.add(
+          PyqVideoItem(
+            id: '',
+            title: title,
+            subject: subject.title,
+            subjectId: subject.id,
+            year: _year,
+            description: _summary.text.trim(),
+            videoUrl: url,
+            isFreePreview: _isFreePreview,
+            order: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+      } else {
+        await widget.videoRepository.update(
+          editing.copyWith(
+            title: title,
+            subject: editing.isLegacy ? null : subject.title,
+            subjectId: editing.isLegacy ? null : subject.id,
+            year: _year,
+            description: _summary.text.trim(),
+            videoUrl: url,
+            isFreePreview: _isFreePreview,
+          ),
+        );
+      }
       if (!mounted) return;
       setState(_resetForm);
       showAdminMessage(context, 'PYQ video saved.');
@@ -375,10 +411,10 @@ class _PyqVideoUploadTabState extends State<_PyqVideoUploadTab> {
     }
   }
 
-  Future<void> _delete(GroupCCrashCourseVideo video) async {
+  Future<void> _delete(PyqVideoItem video) async {
     if (!await confirmDelete(context, video.title)) return;
     try {
-      await widget.repository.deleteVideo(video.subjectId, video.id);
+      await widget.videoRepository.deleteItem(video);
       if (!mounted) return;
       showAdminMessage(context, 'PYQ video deleted.');
     } catch (error) {
@@ -388,37 +424,17 @@ class _PyqVideoUploadTabState extends State<_PyqVideoUploadTab> {
 
   @override
   Widget build(BuildContext context) {
-    final years = List.generate(
-      DateTime.now().year - 1989,
-      (index) => DateTime.now().year - index,
-    );
+    final years = _years;
     if (!years.contains(_year)) years.insert(0, _year);
+    final editing = _editing;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         _UploadSection(
-          title: _editingId == null ? 'Add PYQ Video' : 'Edit PYQ Video',
+          title: editing == null ? 'Add PYQ Video' : 'Edit PYQ Video',
           children: [
-            DropdownButtonFormField<String>(
-              initialValue: _subjectId,
-              decoration: const InputDecoration(labelText: 'Subject'),
-              items: [
-                for (final subject in groupCCrashCourseSubjects)
-                  DropdownMenuItem(
-                    value: subject.id,
-                    child: Text(subject.title),
-                  ),
-              ],
-              onChanged: _isSaving || _editingId != null
-                  ? null
-                  : (value) {
-                      if (value != null) {
-                        setState(() => _subjectId = value);
-                      }
-                    },
-            ),
-            const SizedBox(height: 12),
             DropdownButtonFormField<int>(
+              key: ValueKey('pyq-video-year-$_year'),
               initialValue: _year,
               decoration: const InputDecoration(labelText: 'Year'),
               items: [
@@ -430,17 +446,39 @@ class _PyqVideoUploadTabState extends State<_PyqVideoUploadTab> {
               },
             ),
             const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              key: ValueKey('pyq-video-subject-$_subjectId'),
+              initialValue: _subjectId,
+              decoration: const InputDecoration(labelText: 'Subject'),
+              items: [
+                for (final subject in groupCCrashCourseSubjects)
+                  DropdownMenuItem(
+                    value: subject.id,
+                    child: Text(subject.title),
+                  ),
+              ],
+              onChanged: _isSaving || (editing?.isLegacy ?? false)
+                  ? null
+                  : (value) {
+                      if (value != null) {
+                        setState(() => _subjectId = value);
+                      }
+                    },
+            ),
+            const SizedBox(height: 12),
             TextField(
+              key: const ValueKey('pyq-video-title'),
               controller: _title,
               decoration: const InputDecoration(labelText: 'Title'),
             ),
             const SizedBox(height: 12),
             TextField(
+              key: const ValueKey('pyq-video-url'),
               controller: _url,
               keyboardType: TextInputType.url,
               decoration: const InputDecoration(
                 labelText: 'YouTube Unlisted Video URL',
-                hintText: 'https://youtu.be/...',
+                hintText: 'youtube.com/watch?v=… · youtu.be/… · /shorts/…',
               ),
               onChanged: (_) => setState(() {}),
             ),
@@ -476,13 +514,12 @@ class _PyqVideoUploadTabState extends State<_PyqVideoUploadTab> {
             Row(
               children: [
                 FilledButton.icon(
+                  key: const ValueKey('pyq-video-save'),
                   onPressed: _isSaving ? null : _save,
                   icon: const Icon(Icons.save_outlined),
-                  label: Text(
-                    _editingId == null ? 'Save Video' : 'Update Video',
-                  ),
+                  label: Text(editing == null ? 'Save Video' : 'Update Video'),
                 ),
-                if (_editingId != null) ...[
+                if (editing != null) ...[
                   const SizedBox(width: 8),
                   TextButton(
                     onPressed: () => setState(_resetForm),
@@ -495,11 +532,11 @@ class _PyqVideoUploadTabState extends State<_PyqVideoUploadTab> {
         ),
         const SizedBox(height: 20),
         Text(
-          'Uploaded ${_subject.title} Videos',
+          'Uploaded PYQ Videos',
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 8),
-        StreamBuilder<List<GroupCCrashCourseVideo>>(
+        StreamBuilder<List<PyqVideoItem>>(
           stream: _videos,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
@@ -510,36 +547,67 @@ class _PyqVideoUploadTabState extends State<_PyqVideoUploadTab> {
             if (!snapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
             }
-            if (snapshot.data!.isEmpty) {
-              return const Text('No videos uploaded for this subject yet.');
+            final sections = groupPyqVideosByYearAndSubject(
+              snapshot.data!,
+              includeHidden: true,
+            );
+            if (sections.isEmpty) {
+              return const Text('No PYQ videos uploaded yet.');
             }
             return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final video in snapshot.data!)
-                  AdminListTile(
-                    title: video.title,
-                    subtitle:
-                        '${video.year} · ${video.isFreePreview ? 'FREE DEMO' : 'Locked'}',
-                    icon: Icons.ondemand_video_outlined,
-                    onEdit: () => _edit(video),
-                    onDelete: () => _delete(video),
-                    onPreview: () => openExternalLink(context, video.videoUrl),
-                    onToggleActive: () async {
-                      try {
-                        await widget.repository.setVideoFreePreview(
-                          subjectId: video.subjectId,
-                          id: video.id,
-                          value: !video.isFreePreview,
-                        );
-                      } catch (error) {
-                        if (context.mounted) showAdminError(context, error);
-                      }
-                    },
-                    isActive: video.isFreePreview,
-                    toggleTooltip: video.isFreePreview
-                        ? 'Disable Free Preview'
-                        : 'Enable Free Preview',
+                for (final section in sections) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12, bottom: 4),
+                    child: Text(
+                      section.year == null
+                          ? 'Year not specified'
+                          : '${section.year}',
+                      key: ValueKey('admin-pyq-video-year-${section.year}'),
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
+                  for (final group in section.subjects) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6, bottom: 2),
+                      child: Text(
+                        '${group.subject.label} (${group.videos.length})',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                    ),
+                    for (final video in group.videos)
+                      AdminListTile(
+                        title: video.title,
+                        subtitle:
+                            '${video.isFreePreview ? 'FREE DEMO' : 'Locked'}'
+                            '${video.isLegacy ? ' · course upload' : ''}',
+                        icon: Icons.ondemand_video_outlined,
+                        onEdit: () => _edit(video),
+                        onDelete: () => _delete(video),
+                        onPreview: () =>
+                            openExternalLink(context, video.videoUrl),
+                        onToggleActive: () async {
+                          try {
+                            await widget.videoRepository.setFreePreview(
+                              video,
+                              !video.isFreePreview,
+                            );
+                          } catch (error) {
+                            if (context.mounted) {
+                              showAdminError(context, error);
+                            }
+                          }
+                        },
+                        isActive: video.isFreePreview,
+                        toggleTooltip: video.isFreePreview
+                            ? 'Disable Free Preview'
+                            : 'Enable Free Preview',
+                      ),
+                  ],
+                ],
               ],
             );
           },
