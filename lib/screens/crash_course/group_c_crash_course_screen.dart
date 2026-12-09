@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_prelims.dart'
     show groupCCourseChapterTitles;
@@ -38,26 +39,8 @@ class GroupCCrashCourseCard extends StatelessWidget {
   Widget build(BuildContext context) => Card(
     child: ListTile(
       leading: const Icon(Icons.school_outlined),
-      title: const Text('MPSC Combine Group C Crash Course'),
-      subtitle: StreamBuilder<GroupCCoursePricing?>(
-        stream: (repository ?? CrashCourseRepository()).watchPricing(),
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return const Text('कोर्सची किंमत लोड करता आली नाही.');
-          }
-          final pricing = snapshot.data;
-          if (pricing == null) {
-            return const Text('कोर्सची किंमत लवकरच उपलब्ध होईल.');
-          }
-          return Text(
-            [
-              '₹${pricing.sellingPrice}',
-              'MRP ₹${pricing.mrp}',
-              if (pricing.offerLabel.isNotEmpty) pricing.offerLabel,
-            ].join(' · '),
-          );
-        },
-      ),
+      title: const Text(kGroupCRevisionCourseTitle),
+      subtitle: const Text('30 days · ₹99 · Smart Revision Plan'),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -182,21 +165,30 @@ class GroupCCrashCourseNoteScreen extends StatelessWidget {
     super.key,
     required this.subjectId,
     required this.noteId,
+    this.repository,
+    this.uid,
+    this.canAccessPaidContent,
+    this.forceFreePreview = false,
   });
 
   final String subjectId;
   final String noteId;
+  final CrashCourseRepository? repository;
+  final String? uid;
+  final Future<bool> Function(String uid)? canAccessPaidContent;
+  final bool forceFreePreview;
 
   @override
   Widget build(BuildContext context) {
-    final uid = authService.currentUser?.uid;
-    if (uid == null) {
+    final currentUid = uid ?? authService.currentUser?.uid;
+    if (currentUid == null) {
       return const Scaffold(
         body: ErrorState(message: 'Sign in to open this note.'),
       );
     }
+    final crashCourse = repository ?? CrashCourseRepository();
     return StreamBuilder<List<GroupCCrashCourseNote>>(
-      stream: CrashCourseRepository().notes(subjectId),
+      stream: crashCourse.notes(subjectId),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Scaffold(
@@ -213,11 +205,11 @@ class GroupCCrashCourseNoteScreen extends StatelessWidget {
           );
         }
         final note = matches.first;
-        if (note.isFreePreview || note.isFreeDemo) {
-          return _GroupCNoteDetailScreen(note: note, uid: uid);
+        if (forceFreePreview || note.isFreePreview || note.isFreeDemo) {
+          return _GroupCNoteDetailScreen(note: note, uid: currentUid);
         }
         return FutureBuilder(
-          future: CrashCourseRepository().course
+          future: crashCourse.course
               .collection('subjects')
               .doc(subjectId)
               .get(),
@@ -233,11 +225,11 @@ class GroupCCrashCourseNoteScreen extends StatelessWidget {
               return const Scaffold(body: LoadingState());
             }
             if (subjectSnapshot.data!.data()?['isFreeDemo'] == true) {
-              return _GroupCNoteDetailScreen(note: note, uid: uid);
+              return _GroupCNoteDetailScreen(note: note, uid: currentUid);
             }
             if (note.chapterId.isNotEmpty) {
               return FutureBuilder(
-                future: CrashCourseRepository().course
+                future: crashCourse.course
                     .collection('subjects')
                     .doc(subjectId)
                     .collection('chapters')
@@ -256,13 +248,13 @@ class GroupCCrashCourseNoteScreen extends StatelessWidget {
                     return const Scaffold(body: LoadingState());
                   }
                   if (chapterSnapshot.data!.data()?['isFreeDemo'] == true) {
-                    return _GroupCNoteDetailScreen(note: note, uid: uid);
+                    return _GroupCNoteDetailScreen(note: note, uid: currentUid);
                   }
-                  return _paidNote(note, uid);
+                  return _paidNote(note, currentUid);
                 },
               );
             }
-            return _paidNote(note, uid);
+            return _paidNote(note, currentUid);
           },
         );
       },
@@ -271,7 +263,10 @@ class GroupCCrashCourseNoteScreen extends StatelessWidget {
 
   Widget _paidNote(GroupCCrashCourseNote note, String uid) {
     return FutureBuilder<bool>(
-      future: groupCContentAccess.canAccessPaidContent(uid),
+      future:
+          (canAccessPaidContent ?? groupCContentAccess.canAccessPaidContent)(
+            uid,
+          ),
       builder: (context, access) {
         if (access.hasError) {
           return Scaffold(
@@ -302,7 +297,7 @@ class _GroupCCrashCourseScreenState extends State<GroupCCrashCourseScreen> {
 
   @override
   Widget build(BuildContext context) => _CourseListPage(
-    title: 'Group C Crash Course',
+    title: kGroupCRevisionCourseTitle,
     emptyMessage: 'अभ्यासक्रम अद्याप उपलब्ध नाही.',
     load: () => _repository.subjects().map(
       (stored) => [

@@ -15,12 +15,14 @@ class TopicListScreen extends StatefulWidget {
     this.syllabusAreaId = '',
     this.parentChapter,
     this.inheritedFreeDemo = false,
+    this.repository,
   });
 
   final SubjectItem subject;
   final String syllabusAreaId;
   final ChapterItem? parentChapter;
   final bool inheritedFreeDemo;
+  final NotesRepository? repository;
 
   @override
   State<TopicListScreen> createState() => _TopicListScreenState();
@@ -28,6 +30,8 @@ class TopicListScreen extends StatefulWidget {
 
 class _TopicListScreenState extends State<TopicListScreen> {
   String _query = '';
+
+  NotesRepository get _repository => widget.repository ?? notesRepository;
 
   List<ChapterItem> _filter(List<ChapterItem> chapters) {
     final q = _query.trim().toLowerCase();
@@ -41,7 +45,7 @@ class _TopicListScreenState extends State<TopicListScreen> {
   }
 
   Future<void> _openChapter(ChapterItem chapter, int topicNumber) async {
-    final children = (await notesRepository.getChildChaptersOnce(chapter.id))
+    final children = (await _repository.getChildChaptersOnce(chapter.id))
         .where((c) => c.published)
         .toList();
     if (!mounted) return;
@@ -53,6 +57,7 @@ class _TopicListScreenState extends State<TopicListScreen> {
             syllabusAreaId: widget.syllabusAreaId,
             parentChapter: chapter,
             inheritedFreeDemo: widget.inheritedFreeDemo || widget.subject.isFreeDemo || chapter.isFreeDemo,
+            repository: _repository,
           ),
         ),
       );
@@ -67,6 +72,7 @@ class _TopicListScreenState extends State<TopicListScreen> {
           chapter: chapter,
           topicNumber: topicNumber,
           inheritedFreeDemo: widget.inheritedFreeDemo || widget.subject.isFreeDemo,
+          repository: _repository,
         ),
       ),
     );
@@ -90,8 +96,8 @@ class _TopicListScreenState extends State<TopicListScreen> {
       appBar: NotesAppBar(title: title),
       body: StreamBuilder<List<ChapterItem>>(
         stream: parent != null
-            ? notesRepository.watchChildChapters(parent.id)
-            : notesRepository.watchPublishedChapters(subject.id),
+            ? _repository.watchChildChapters(parent.id)
+            : _repository.watchPublishedChapters(subject.id),
         builder: (context, snapshot) {
           final raw = snapshot.data ?? const <ChapterItem>[];
           if (showAreas) {

@@ -1,10 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
+import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/mistake_book_repository.dart';
 
 const _subjects = [
-  'All', 'History', 'Geography', 'Polity', 'Economy', 'Science',
-  'Math & Reasoning', 'Current Affairs',
+  'All',
+  'History',
+  'Geography',
+  'Polity',
+  'Economy',
+  'Science',
+  'Math & Reasoning',
+  'Current Affairs',
 ];
 
 String mistakeSubject(MistakeBookItem item) {
@@ -12,29 +20,89 @@ String mistakeSubject(MistakeBookItem item) {
 }
 
 class MistakeBookEntry extends StatelessWidget {
-  const MistakeBookEntry({super.key, required this.uid, this.repository});
+  const MistakeBookEntry({
+    super.key,
+    required this.uid,
+    this.repository,
+    this.canAccessPaidContent,
+  });
   final String uid;
   final MistakeBookRepository? repository;
+  final Future<bool> Function(String uid)? canAccessPaidContent;
 
   @override
   Widget build(BuildContext context) {
     final repo = repository ?? MistakeBookRepository();
-    return StreamBuilder<List<MistakeBookItem>>(
-      stream: repo.watch(uid),
-      builder: (context, snapshot) {
-        final count = snapshot.data?.where((item) => !item.isMastered).length;
-        return Card(
-          child: ListTile(
-            leading: const Icon(Icons.auto_stories_outlined),
-            title: Text(count == null ? 'Mistake Book / Smart Revision' : 'Mistake Book ($count Questions)'),
-            subtitle: Text(snapshot.hasError
-                ? 'Could not load mistake count: ${snapshot.error}'
-                : 'चुकलेले व वगळलेले प्रश्न पुन्हा सोडवा'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => MistakeBookScreen(uid: uid, repository: repo),
-            )),
+    return FutureBuilder<bool>(
+      future:
+          (canAccessPaidContent ?? groupCContentAccess.canAccessPaidContent)(
+            uid,
           ),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Card(
+            child: ListTile(
+              leading: const Icon(Icons.error_outline_rounded),
+              title: const Text('Auto Mistake Book'),
+              subtitle: Text('Could not verify access: ${snapshot.error}'),
+            ),
+          );
+        }
+        if (!snapshot.hasData) {
+          return const Card(
+            child: ListTile(
+              leading: Icon(Icons.lock_clock_outlined),
+              title: Text('Auto Mistake Book'),
+              subtitle: Text('Verifying course access…'),
+            ),
+          );
+        }
+        if (snapshot.data == false) {
+          return Card(
+            child: ListTile(
+              leading: const Icon(Icons.lock_outline_rounded),
+              title: const Text('Auto Mistake Book · ₹99'),
+              subtitle: const Text(
+                'Unlock wrong-question review with Mission 24 Jan',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const GroupCRevisionCourseScreen(),
+                ),
+              ),
+            ),
+          );
+        }
+        return StreamBuilder<List<MistakeBookItem>>(
+          stream: repo.watch(uid),
+          builder: (context, snapshot) {
+            final count = snapshot.data
+                ?.where((item) => !item.isMastered)
+                .length;
+            return Card(
+              child: ListTile(
+                leading: const Icon(Icons.auto_stories_outlined),
+                title: Text(
+                  count == null
+                      ? 'Mistake Book / Smart Revision'
+                      : 'Mistake Book ($count Questions)',
+                ),
+                subtitle: Text(
+                  snapshot.hasError
+                      ? 'Could not load mistake count: ${snapshot.error}'
+                      : 'चुकलेले व वगळलेले प्रश्न पुन्हा सोडवा',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        MistakeBookScreen(uid: uid, repository: repo),
+                  ),
+                ),
+              ),
+            );
+          },
         );
       },
     );
@@ -42,9 +110,15 @@ class MistakeBookEntry extends StatelessWidget {
 }
 
 class MistakeBookScreen extends StatefulWidget {
-  const MistakeBookScreen({super.key, this.uid, this.repository});
+  const MistakeBookScreen({
+    super.key,
+    this.uid,
+    this.repository,
+    this.canAccessPaidContent,
+  });
   final String? uid;
   final MistakeBookRepository? repository;
+  final Future<bool> Function(String uid)? canAccessPaidContent;
 
   @override
   State<MistakeBookScreen> createState() => _MistakeBookScreenState();
@@ -54,8 +128,13 @@ class _MistakeBookScreenState extends State<MistakeBookScreen> {
   String _subject = 'All';
   String _status = 'All';
   late final String? _uid = widget.uid ?? authService.currentUser?.uid;
-  late final MistakeBookRepository? _repository =
-      _uid == null ? null : widget.repository ?? MistakeBookRepository();
+  late final MistakeBookRepository? _repository = _uid == null
+      ? null
+      : widget.repository ?? MistakeBookRepository();
+  late final Future<bool>? _paidAccess = _uid == null
+      ? null
+      : (widget.canAccessPaidContent ??
+            groupCContentAccess.canAccessPaidContent)(_uid);
 
   @override
   Widget build(BuildContext context) {
@@ -69,75 +148,165 @@ class _MistakeBookScreenState extends State<MistakeBookScreen> {
     }
     return Scaffold(
       appBar: AppBar(title: const Text('Mistake Book / Smart Revision')),
-      body: StreamBuilder<List<MistakeBookItem>>(
-        stream: repo.watch(uid),
+      body: FutureBuilder<bool>(
+        future: _paidAccess,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return Center(child: Text('Could not load Mistake Book: ${snapshot.error}'));
+            return Center(
+              child: Text('Could not verify course access: ${snapshot.error}'),
+            );
           }
-          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-          final visible = snapshot.data!.where((item) {
-            final subjectMatches = _subject == 'All' || mistakeSubject(item) == _subject;
-            final statusMatches = switch (_status) {
-              'Wrong' => !item.isMastered && item.status == 'wrong',
-              'Skipped' => !item.isMastered && item.status == 'skipped',
-              'Mastered' => item.isMastered,
-              _ => true,
-            };
-            return subjectMatches && statusMatches;
-          }).toList();
-          final active = visible.where((item) => !item.isMastered).toList();
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Wrap(spacing: 8, children: [
-                for (final subject in _subjects)
-                  ChoiceChip(label: Text(subject), selected: _subject == subject,
-                    onSelected: (_) => setState(() => _subject = subject)),
-              ]),
-              const SizedBox(height: 8),
-              Wrap(spacing: 8, children: [
-                for (final status in ['All', 'Wrong', 'Skipped', 'Mastered'])
-                  ChoiceChip(label: Text(status), selected: _status == status,
-                    onSelected: (_) => setState(() => _status = status)),
-              ]),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: active.isEmpty ? null : () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => MistakePracticeScreen(
-                    uid: uid, repository: repo, questions: active,
-                  )),
-                ),
-                icon: const Icon(Icons.quiz_outlined),
-                label: Text('Practice Mistakes (Re-test) · ${active.length}'),
-              ),
-              if (visible.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(child: Text('No questions match these filters.')),
-                ),
-              for (final item in visible)
-                Card(
-                  child: ExpansionTile(
-                    title: Text(item.questionText),
-                    subtitle: Text([
-                      if (item.subjectName.isNotEmpty) item.subjectName,
-                      if (item.examYear != null) '${item.examYear}',
-                      item.isMastered ? 'Mastered' : item.status,
-                      'Missed ${item.mistakeCount} times',
-                    ].join(' · ')),
-                    children: [
-                      for (var i = 0; i < item.options.length; i++)
-                        ListTile(
-                          title: Text('${String.fromCharCode(65 + i)}. ${item.options[i]}'),
-                          trailing: i == item.correctIndex ? const Icon(Icons.check_circle, color: Colors.green) : null,
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (!snapshot.data!) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.lock_outline_rounded, size: 40),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Auto Mistake Book is part of Mission 24 Jan · ₹99.',
+                          textAlign: TextAlign.center,
                         ),
-                      if (item.explanation.isNotEmpty)
-                        Padding(padding: const EdgeInsets.all(16), child: Text(item.explanation)),
-                    ],
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  const GroupCRevisionCourseScreen(),
+                            ),
+                          ),
+                          child: const Text('View ₹99 Mission'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-            ],
+              ),
+            );
+          }
+          return StreamBuilder<List<MistakeBookItem>>(
+            stream: repo.watch(uid),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Text('Could not load Mistake Book: ${snapshot.error}'),
+                );
+              }
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final visible = snapshot.data!.where((item) {
+                final subjectMatches =
+                    _subject == 'All' || mistakeSubject(item) == _subject;
+                final statusMatches = switch (_status) {
+                  'Wrong' => !item.isMastered && item.status == 'wrong',
+                  'Skipped' => !item.isMastered && item.status == 'skipped',
+                  'Mastered' => item.isMastered,
+                  _ => true,
+                };
+                return subjectMatches && statusMatches;
+              }).toList();
+              final active = visible.where((item) => !item.isMastered).toList();
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final subject in _subjects)
+                        ChoiceChip(
+                          label: Text(subject),
+                          selected: _subject == subject,
+                          onSelected: (_) => setState(() => _subject = subject),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final status in [
+                        'All',
+                        'Wrong',
+                        'Skipped',
+                        'Mastered',
+                      ])
+                        ChoiceChip(
+                          label: Text(status),
+                          selected: _status == status,
+                          onSelected: (_) => setState(() => _status = status),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: active.isEmpty
+                        ? null
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => MistakePracticeScreen(
+                                uid: uid,
+                                repository: repo,
+                                questions: active,
+                              ),
+                            ),
+                          ),
+                    icon: const Icon(Icons.quiz_outlined),
+                    label: Text(
+                      'Practice Mistakes (Re-test) · ${active.length}',
+                    ),
+                  ),
+                  if (visible.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Center(
+                        child: Text('No questions match these filters.'),
+                      ),
+                    ),
+                  for (final item in visible)
+                    Card(
+                      child: ExpansionTile(
+                        title: Text(item.questionText),
+                        subtitle: Text(
+                          [
+                            if (item.subjectName.isNotEmpty) item.subjectName,
+                            if (item.examYear != null) '${item.examYear}',
+                            item.isMastered ? 'Mastered' : item.status,
+                            'Missed ${item.mistakeCount} times',
+                          ].join(' · '),
+                        ),
+                        children: [
+                          for (var i = 0; i < item.options.length; i++)
+                            ListTile(
+                              title: Text(
+                                '${String.fromCharCode(65 + i)}. ${item.options[i]}',
+                              ),
+                              trailing: i == item.correctIndex
+                                  ? const Icon(
+                                      Icons.check_circle,
+                                      color: Colors.green,
+                                    )
+                                  : null,
+                            ),
+                          if (item.explanation.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Text(item.explanation),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            },
           );
         },
       ),
@@ -147,7 +316,10 @@ class _MistakeBookScreenState extends State<MistakeBookScreen> {
 
 class MistakePracticeScreen extends StatefulWidget {
   const MistakePracticeScreen({
-    super.key, required this.uid, required this.repository, required this.questions,
+    super.key,
+    required this.uid,
+    required this.repository,
+    required this.questions,
   });
   final String uid;
   final MistakeBookRepository repository;
@@ -167,7 +339,11 @@ class _MistakePracticeScreenState extends State<MistakePracticeScreen> {
     if (_saving || _answered) return;
     setState(() => _saving = true);
     try {
-      await widget.repository.revise(widget.uid, widget.questions[_index], selected);
+      await widget.repository.revise(
+        widget.uid,
+        widget.questions[_index],
+        selected,
+      );
       if (mounted) {
         setState(() {
           _selected = selected;
@@ -189,24 +365,38 @@ class _MistakePracticeScreenState extends State<MistakePracticeScreen> {
   Widget build(BuildContext context) {
     final item = widget.questions[_index];
     return Scaffold(
-      appBar: AppBar(title: Text('Practice ${_index + 1}/${widget.questions.length}')),
+      appBar: AppBar(
+        title: Text('Practice ${_index + 1}/${widget.questions.length}'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text(item.questionText, style: Theme.of(context).textTheme.titleMedium),
+          Text(
+            item.questionText,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
           const SizedBox(height: 16),
           for (var i = 0; i < item.options.length; i++)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: OutlinedButton(
                 onPressed: _saving || _answered ? null : () => _answer(i),
-                child: Text('${String.fromCharCode(65 + i)}. ${item.options[i]}'),
+                child: Text(
+                  '${String.fromCharCode(65 + i)}. ${item.options[i]}',
+                ),
               ),
             ),
           if (!_answered)
-            TextButton(onPressed: _saving ? null : () => _answer(null), child: const Text('Skip')),
+            TextButton(
+              onPressed: _saving ? null : () => _answer(null),
+              child: const Text('Skip'),
+            ),
           if (_answered) ...[
-            Text(_selected == item.correctIndex ? 'Correct · Mastered' : 'Review the correct answer'),
+            Text(
+              _selected == item.correctIndex
+                  ? 'Correct · Mastered'
+                  : 'Review the correct answer',
+            ),
             Text('Answer: ${item.options[item.correctIndex]}'),
             if (item.explanation.isNotEmpty) Text(item.explanation),
             const SizedBox(height: 12),
@@ -222,7 +412,9 @@ class _MistakePracticeScreenState extends State<MistakePracticeScreen> {
                   });
                 }
               },
-              child: Text(_index == widget.questions.length - 1 ? 'Finish' : 'Next'),
+              child: Text(
+                _index == widget.questions.length - 1 ? 'Finish' : 'Next',
+              ),
             ),
           ],
         ],

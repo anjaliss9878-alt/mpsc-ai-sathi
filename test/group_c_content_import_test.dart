@@ -27,6 +27,7 @@ class _RecordingResults extends Fake implements TestResultRepository {
     String kind = 'test',
     String subjectId = '',
     String chapterId = '',
+    bool recordMistakes = true,
   }) async {
     this.result = result;
   }
@@ -57,6 +58,7 @@ void main() {
           test: test,
           attemptProgressRepository: progress,
           testResultRepository: results,
+          saveMistakes: false,
           refreshDemoPlanner: () async {
             expect(results.result, isNotNull);
             refreshes++;
@@ -123,6 +125,7 @@ void main() {
           test: test,
           attemptProgressRepository: progress,
           testResultRepository: results,
+          saveMistakes: false,
         ),
       );
       await tester.pumpWidget(screen());
@@ -196,6 +199,7 @@ void main() {
           attemptProgressRepository: progress,
           testResultRepository: results,
           shuffleOptions: true,
+          saveMistakes: false,
         ),
       ),
     );

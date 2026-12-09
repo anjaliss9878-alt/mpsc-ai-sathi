@@ -1,4 +1,5 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mpsc_combine_ai/data/student_onboarding.dart';
 import 'package:mpsc_combine_ai/models/chapter_item.dart';
@@ -13,6 +14,7 @@ import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
+import 'package:mpsc_combine_ai/screens/weakness/ai_weakness_tracker_screen.dart';
 
 import 'diagnostic_questions_fixture.dart';
 
@@ -21,6 +23,15 @@ class _FixedSyllabus extends SyllabusProgressTracker {
   final SyllabusProgressSnapshot snapshot;
   @override
   Future<SyllabusProgressSnapshot> load(String uid) async => snapshot;
+}
+
+class _EmptyWeaknessTracker extends AiWeaknessTracker {
+  @override
+  Future<WeaknessSnapshot> load(
+    String uid, {
+    SyllabusProgressSnapshot? syllabus,
+    DateTime? now,
+  }) async => const WeaknessSnapshot(signals: []);
 }
 
 SyllabusTopicProgress _topic({
@@ -110,6 +121,25 @@ PerformanceSample _sample({
 }
 
 void main() {
+  testWidgets('deep weakness insights require paid access', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AiWeaknessTrackerScreen(
+          uid: 'student',
+          tracker: _EmptyWeaknessTracker(),
+          canAccessPaidContent: (_) async => false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('deep topic insights are included in Mission 24 Jan'),
+      findsOneWidget,
+    );
+    expect(find.text('View ₹99 Mission'), findsOneWidget);
+  });
+
   final now = DateTime(2026, 8, 21, 12);
 
   test('accuracy is correct / attempted × 100', () {

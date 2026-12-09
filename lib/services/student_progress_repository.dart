@@ -245,6 +245,7 @@ class StudentProgressRepository {
     String subjectId = '',
     String chapterId = '',
     String areaId = '',
+    bool recordMistakes = true,
   }) async {
     final id = (attemptId != null && attemptId.trim().isNotEmpty)
         ? attemptId.trim()
@@ -317,13 +318,15 @@ class StudentProgressRepository {
           )
           .toList(),
     };
-    await MistakeBookRepository(firestore: _db).recordAttempt(
-      uid,
-      id,
-      questions,
-      attemptData: attemptData,
-      subjectId: subjectId,
-    );
+    if (recordMistakes) {
+      await MistakeBookRepository(firestore: _db).recordAttempt(
+        uid,
+        id,
+        questions,
+        attemptData: attemptData,
+        subjectId: subjectId,
+      );
+    }
   }
 
   Future<void> saveDiagnosticAttempt(

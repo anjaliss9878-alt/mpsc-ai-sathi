@@ -304,7 +304,7 @@ Future<GroupCRevisionTestSeedResult> seedGroupCRevisionTests({
     final revisionSubject = kGroupCRevisionSubjects.firstWhere(
       (item) => item.subjectKey == bundle.subjectKey,
       orElse: () => throw ArgumentError(
-        '${bundle.subjectKey} is not a 40-day revision subject.',
+        '${bundle.subjectKey} is not a Mission 24 Jan revision subject.',
       ),
     );
     if (bundle.testNumber < 1 || bundle.testNumber > 2) {
@@ -663,10 +663,12 @@ Future<int> clearUnchangedGroupCStarterQuestions({
       final data = snapshot.data();
       if (data == null) return false;
       final actual = Map<String, dynamic>.from(data)..remove('updatedAt');
-      final expected = Map<String, dynamic>.from(seed.data)..remove('updatedAt');
+      final expected = Map<String, dynamic>.from(seed.data)
+        ..remove('updatedAt');
       if (actual.length != expected.length ||
           expected.keys.any(
-            (key) => !actual.containsKey(key) ||
+            (key) =>
+                !actual.containsKey(key) ||
                 jsonEncode(actual[key]) != jsonEncode(expected[key]),
           )) {
         return false;

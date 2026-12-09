@@ -109,11 +109,15 @@ class CrashCourseItem {
     required this.id,
     required this.title,
     this.isFreeDemo = false,
+    this.order = 0,
+    this.section,
   });
 
   final String id;
   final String title;
   final bool isFreeDemo;
+  final int order;
+  final String? section;
 
   factory CrashCourseItem.fromDocument(
     QueryDocumentSnapshot<Map<String, dynamic>> document,
@@ -128,6 +132,8 @@ class CrashCourseItem {
       id: document.id,
       title: title.trim(),
       isFreeDemo: document.data()['isFreeDemo'] == true,
+      order: (document.data()['order'] as num?)?.toInt() ?? 0,
+      section: document.data()['section'] as String?,
     );
   }
 }
@@ -197,6 +203,7 @@ class GroupCCrashCourseNote {
     required this.isFreePreview,
     this.isFreeDemo = false,
     this.chapterId = '',
+    this.chapterTitle = '',
     this.practiceQuestions = const [],
     this.order = 0,
   });
@@ -210,6 +217,7 @@ class GroupCCrashCourseNote {
   final bool isFreePreview;
   final bool isFreeDemo;
   final String chapterId;
+  final String chapterTitle;
 
   /// Chapter number (1-based) for chapter-wise notes; 0 when unordered.
   final int order;
@@ -242,6 +250,7 @@ class GroupCCrashCourseNote {
       isFreePreview: data['isFreePreview'] == true,
       isFreeDemo: data['isFreeDemo'] == true,
       chapterId: data['chapterId'] as String? ?? '',
+      chapterTitle: data['chapterTitle'] as String? ?? '',
       order: (data['order'] as num?)?.toInt() ?? 0,
       practiceQuestions: [
         for (final q in (data['practiceQuestions'] as List? ?? const []))

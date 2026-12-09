@@ -11,6 +11,8 @@ class PyqRepository {
 
   final FirebaseFirestore _firestore;
 
+  FirebaseFirestore get firestore => _firestore;
+
   static const String collection = 'pyqs';
 
   CollectionReference<Map<String, dynamic>> get _ref =>

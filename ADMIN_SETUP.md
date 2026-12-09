@@ -241,15 +241,23 @@ and module titles without requiring a starter import. Notes, questions,
 tests, videos and pricing come from Firestore. Use the course upload tabs to
 manage them and to set free-preview access.
 
-In the 40-day revision course, subject-revision days open the corresponding
-Group C notes. Both subject-test days show all published MCQ banks uploaded
-for that subject alongside any tests assigned to that specific day. Imported
-banks retain their free-preview setting; other banks require course enrollment.
-Bank and chapter-practice options are shuffled deterministically for display,
-including previously uploaded content. Position-dependent choices such as
-“वरील सर्व” stay in place; explanations should avoid referring to option
-letters or numbers. Saved in-progress bank answers retain their original
-indices so they remain valid after this update.
+The Mission 24 Jan course uses a flexible 30-day schedule anchored to each
+student's enrollment date. Study-day checklists read all ordered chapters
+directly from the Group C course in Firestore, split them evenly across their
+assigned days, and link to existing printable notes and chapter MCQ/PYQ tests.
+The seven-subject notes and MCQ browser remains available independently of the
+planner. Subject-test days show published MCQ banks uploaded for that subject
+alongside tests assigned to that specific day. Imported banks retain their
+free-preview setting; other banks require course enrollment. Bank and
+chapter-practice options are shuffled deterministically for display, including
+previously uploaded content. Position-dependent choices such as “वरील सर्व”
+stay in place; explanations should avoid referring to option letters or
+numbers. Saved in-progress bank answers retain their original indices so they
+remain valid after this update.
+
+The student-facing ₹99 button currently reports that secure checkout setup is
+pending; do not collect payment outside the app or grant enrollment before
+trusted payment verification is configured. Enrollment writes are admin-only.
 
 The catalog lives at `crashCourses/group_c/subjects/{subjectId}/chapters/{chapterId}/topics/{topicId}`;
 it does not write to the existing `subjects`, `chapters`, MCQ, or RAG

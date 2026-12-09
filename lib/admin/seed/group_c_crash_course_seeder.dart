@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 
 class CrashCourseSeedResult {
@@ -19,7 +20,12 @@ Future<CrashCourseSeedResult> seedGroupCCrashCourse({
 }) async {
   final course = CrashCourseRepository(firestore: firestore).course;
   final docs = <_SeedDoc>[
-    _SeedDoc(course, {'title': 'MPSC Combine Group C Crash Course'}),
+    _SeedDoc(course, {
+      'title': kGroupCRevisionCourseTitle,
+      'sellingPrice': kGroupCRevisionCoursePrice,
+      'mrp': kGroupCRevisionCoursePrice,
+      'offerLabel': '30-Day Smart Revision Plan',
+    }),
   ];
   for (var i = 0; i < _starter.length; i++) {
     final subject = _starter[i];

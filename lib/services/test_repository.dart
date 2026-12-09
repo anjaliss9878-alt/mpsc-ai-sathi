@@ -32,6 +32,7 @@ class TestRepository {
   Stream<List<TestItem>> watchPublished({
     String? examId,
     String? subjectId,
+    String? chapterId,
     String? courseSlotId,
     String? courseTestType,
   }) {
@@ -40,6 +41,12 @@ class TestRepository {
         return false;
       }
       if (subjectId != null && test.subjectId != subjectId) return false;
+      if (chapterId != null &&
+          chapterId.isNotEmpty &&
+          test.chapterId != chapterId &&
+          !test.questions.any((question) => question.chapterId == chapterId)) {
+        return false;
+      }
       if (courseSlotId != null && test.courseSlotId != courseSlotId) {
         return false;
       }

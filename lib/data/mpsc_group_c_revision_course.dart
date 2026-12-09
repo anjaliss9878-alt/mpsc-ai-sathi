@@ -1,37 +1,50 @@
 import 'package:mpsc_combine_ai/data/mpsc_group_c_prelims.dart';
 import 'package:mpsc_combine_ai/models/daily_study_plan.dart';
+import 'package:mpsc_combine_ai/models/chapter_item.dart';
+import 'package:mpsc_combine_ai/models/test_item.dart';
 import 'package:mpsc_combine_ai/services/ai_weakness_tracker.dart';
+import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 
+// Keep this Firestore enrollment ID stable for existing students.
 const String kGroupCRevisionCourseId = 'mpsc_group_c_revision_40_day';
 const String kGroupCRevisionCourseTitle =
-    '40-Day MPSC Group C Revision + PYQ Course';
+    'Mission 24 Jan: 30-Days Smart Revision';
+const int kGroupCRevisionCourseLength = 30;
+const int kGroupCRevisionCoursePrice = 99;
 
 enum GroupCRevisionActivity {
-  subjectRevision,
-  subjectTest,
-  yearWisePyq,
-  weaknessDrill,
+  study,
+  weaknessRepair,
   fullLengthMock,
+  finalRevision,
+}
+
+enum GroupCChapterAllocation {
+  firstHalf,
+  remainingHalf,
+  all,
+  maths,
+  reasoning,
+  none,
 }
 
 class GroupCRevisionSubject {
   const GroupCRevisionSubject({
     required this.subjectKey,
+    required this.courseSubjectId,
     required this.title,
     required this.startDay,
     required this.endDay,
   });
 
   final String subjectKey;
+  final String courseSubjectId;
   final String title;
   final int startDay;
   final int endDay;
 
   GroupCPrelimsSubjectData get curriculumSubject => mpscGroupCPrelimsSubjects
       .firstWhere((subject) => subject.subjectKey == subjectKey);
-
-  List<int> get testDays =>
-      endDay - startDay == 1 ? [startDay, endDay] : [endDay - 1, endDay];
 }
 
 class GroupCRevisionDay {
@@ -40,6 +53,9 @@ class GroupCRevisionDay {
     required this.title,
     required this.activity,
     this.subject,
+    this.allocation = GroupCChapterAllocation.none,
+    this.allocationIndex = 0,
+    this.allocationDays = 1,
     this.testNumber,
   });
 
@@ -47,85 +63,441 @@ class GroupCRevisionDay {
   final String title;
   final GroupCRevisionActivity activity;
   final GroupCRevisionSubject? subject;
+  final GroupCChapterAllocation allocation;
+  final int allocationIndex;
+  final int allocationDays;
   final int? testNumber;
 }
 
 const List<GroupCRevisionSubject> kGroupCRevisionSubjects = [
   GroupCRevisionSubject(
     subjectKey: 'bhugol',
+    courseSubjectId: 'geography',
     title: 'Geography',
     startDay: 1,
     endDay: 4,
   ),
   GroupCRevisionSubject(
-    subjectKey: 'itihas',
-    title: 'History',
+    subjectKey: 'rajyashastra',
+    courseSubjectId: 'polity',
+    title: 'Polity',
     startDay: 5,
-    endDay: 8,
+    endDay: 7,
   ),
   GroupCRevisionSubject(
-    subjectKey: 'rajyashastra',
-    title: 'Indian Polity & Governance',
+    subjectKey: 'itihas',
+    courseSubjectId: 'history',
+    title: 'History',
     startDay: 9,
     endDay: 12,
   ),
   GroupCRevisionSubject(
     subjectKey: 'arthavyavastha',
+    courseSubjectId: 'economy',
     title: 'Economics',
     startDay: 13,
-    endDay: 16,
+    endDay: 15,
   ),
   GroupCRevisionSubject(
     subjectKey: 'samanya_vigyan',
+    courseSubjectId: 'science',
     title: 'General Science',
     startDay: 17,
     endDay: 20,
   ),
   GroupCRevisionSubject(
-    subjectKey: 'chalu_ghadamodi',
-    title: 'Current Affairs',
+    subjectKey: 'ankganit',
+    courseSubjectId: 'aptitude',
+    title: 'Mathematics / Reasoning',
     startDay: 21,
-    endDay: 22,
+    endDay: 23,
   ),
   GroupCRevisionSubject(
-    subjectKey: 'ankganit',
-    title: 'Arithmetic & Reasoning',
-    startDay: 23,
-    endDay: 26,
+    subjectKey: 'chalu_ghadamodi',
+    courseSubjectId: 'current_affairs',
+    title: 'Current Affairs',
+    startDay: 24,
+    endDay: 25,
   ),
 ];
 
-List<GroupCRevisionDay> get groupCRevisionCourseDays => [
-  for (final subject in kGroupCRevisionSubjects)
-    for (var day = subject.startDay; day <= subject.endDay; day++)
-      GroupCRevisionDay(
-        day: day,
-        title: subject.title,
-        activity: subject.testDays.contains(day)
-            ? GroupCRevisionActivity.subjectTest
-            : GroupCRevisionActivity.subjectRevision,
-        subject: subject,
-        testNumber: subject.testDays.indexOf(day) + 1,
-      ),
-  for (var day = 27; day <= 34; day++)
-    GroupCRevisionDay(
-      day: day,
-      title: 'Year-wise PYQs',
-      activity: GroupCRevisionActivity.yearWisePyq,
-    ),
-  for (var day = 35; day <= 37; day++)
-    GroupCRevisionDay(
-      day: day,
-      title: 'Weakness Drill & Re-attempt Queue',
-      activity: GroupCRevisionActivity.weaknessDrill,
-    ),
-  for (var day = 38; day <= 40; day++)
-    GroupCRevisionDay(
-      day: day,
-      title: 'Full-Length Mock Test',
-      activity: GroupCRevisionActivity.fullLengthMock,
-      testNumber: day - 37,
-    ),
+String groupCRevisionSubjectIdForDay(GroupCRevisionDay day) {
+  if (day.subject == null) return '';
+  if (day.allocation == GroupCChapterAllocation.reasoning) {
+    return mpscGroupCPrelimsSubjects
+        .firstWhere((subject) => subject.subjectKey == 'buddhibatta')
+        .id;
+  }
+  return day.subject!.curriculumSubject.id;
+}
+
+String groupCRevisionTestSubjectTitle(GroupCRevisionDay day) =>
+    switch (day.allocation) {
+      GroupCChapterAllocation.maths => 'Mathematics',
+      GroupCChapterAllocation.reasoning => 'Reasoning / Buddhimatta',
+      _ => day.subject!.title,
+    };
+
+String groupCRevisionChapterSubjectTitle(GroupCRevisionDay day) =>
+    switch (day.allocation) {
+      GroupCChapterAllocation.maths => 'Mathematics',
+      GroupCChapterAllocation.reasoning => 'Reasoning / Buddhimatta',
+      _ => day.subject?.title ?? 'MPSC Group C',
+    };
+
+List<List<T>> splitGroupCItemsEvenly<T>(List<T> items, int bucketCount) {
+  if (bucketCount < 1) {
+    throw ArgumentError.value(bucketCount, 'bucketCount', 'Must be positive.');
+  }
+  final buckets = <List<T>>[];
+  final baseSize = items.length ~/ bucketCount;
+  final extraItems = items.length % bucketCount;
+  var offset = 0;
+  for (var index = 0; index < bucketCount; index++) {
+    final size = baseSize + (index < extraItems ? 1 : 0);
+    buckets.add(items.sublist(offset, offset + size));
+    offset += size;
+  }
+  return buckets;
+}
+
+bool _isMathsChapter(CrashCourseItem chapter) {
+  final section = chapter.section?.trim().toLowerCase();
+  if (section == 'math' || section == 'maths' || section == 'mathematics') {
+    return true;
+  }
+  if (section == 'reasoning' || section == 'buddhimatta') return false;
+  final id = chapter.id.toLowerCase();
+  if (id.contains('arithmetic') || id.contains('math')) return true;
+  if (id.contains('reason') || id.contains('buddhi')) return false;
+  final title = chapter.title.trim().toLowerCase();
+  final knownMathTitles = kGroupCMathsReasoningModules
+      .take(5)
+      .map((item) => item.trim().toLowerCase());
+  return knownMathTitles.contains(title);
+}
+
+List<CrashCourseItem> groupCRevisionChaptersForDay({
+  required GroupCRevisionDay day,
+  required List<CrashCourseItem> orderedChapters,
+}) {
+  final subject = day.subject;
+  if (subject == null || day.activity != GroupCRevisionActivity.study) {
+    return const [];
+  }
+  var candidates = orderedChapters;
+  if (day.allocation == GroupCChapterAllocation.maths) {
+    candidates = orderedChapters.where(_isMathsChapter).toList();
+  } else if (day.allocation == GroupCChapterAllocation.reasoning) {
+    candidates = orderedChapters
+        .where((chapter) => !_isMathsChapter(chapter))
+        .toList();
+  }
+  final phaseItems = switch (day.allocation) {
+    GroupCChapterAllocation.firstHalf =>
+      candidates.take((candidates.length + 1) ~/ 2).toList(),
+    GroupCChapterAllocation.remainingHalf =>
+      candidates.skip((candidates.length + 1) ~/ 2).toList(),
+    GroupCChapterAllocation.all ||
+    GroupCChapterAllocation.maths ||
+    GroupCChapterAllocation.reasoning => candidates,
+    GroupCChapterAllocation.none => const <CrashCourseItem>[],
+  };
+  if (day.allocationDays == 1) return phaseItems;
+  return splitGroupCItemsEvenly(
+    phaseItems,
+    day.allocationDays,
+  )[day.allocationIndex];
+}
+
+List<ChapterItem> groupCRevisionLegacyChaptersForDay({
+  required GroupCRevisionDay day,
+  required List<ChapterItem> orderedChapters,
+}) {
+  if (day.subject == null || day.activity != GroupCRevisionActivity.study) {
+    return const [];
+  }
+  final candidates = orderedChapters
+      .where((chapter) => chapter.published && !chapter.isGroupingChapter)
+      .toList();
+  final phaseItems = switch (day.allocation) {
+    GroupCChapterAllocation.firstHalf =>
+      candidates.take((candidates.length + 1) ~/ 2).toList(),
+    GroupCChapterAllocation.remainingHalf =>
+      candidates.skip((candidates.length + 1) ~/ 2).toList(),
+    GroupCChapterAllocation.all ||
+    GroupCChapterAllocation.maths ||
+    GroupCChapterAllocation.reasoning => candidates,
+    GroupCChapterAllocation.none => const <ChapterItem>[],
+  };
+  if (day.allocationDays == 1) return phaseItems;
+  return splitGroupCItemsEvenly(
+    phaseItems,
+    day.allocationDays,
+  )[day.allocationIndex];
+}
+
+List<TestItem> groupCRevisionSubjectTestsForDay({
+  required GroupCRevisionDay day,
+  required List<TestItem> orderedTests,
+}) {
+  final testNumber = day.testNumber;
+  if (testNumber == null || day.subject == null) return const [];
+  final eligible = orderedTests
+      .where(
+        (test) =>
+            test.isStudentVisible && test.courseTestType != 'full_length',
+      )
+      .toList();
+  return splitGroupCItemsEvenly(eligible, 2)[testNumber - 1];
+}
+
+GroupCRevisionDay _studyDay({
+  required int day,
+  required String title,
+  required GroupCRevisionSubject subject,
+  required GroupCChapterAllocation allocation,
+  int allocationIndex = 0,
+  int allocationDays = 1,
+  int? testNumber,
+}) => GroupCRevisionDay(
+  day: day,
+  title: title,
+  activity: GroupCRevisionActivity.study,
+  subject: subject,
+  allocation: allocation,
+  allocationIndex: allocationIndex,
+  allocationDays: allocationDays,
+  testNumber: testNumber,
+);
+
+final List<GroupCRevisionDay> groupCRevisionCourseDays = [
+  _studyDay(
+    day: 1,
+    title: 'Geography Part 1',
+    subject: kGroupCRevisionSubjects[0],
+    allocation: GroupCChapterAllocation.firstHalf,
+    allocationIndex: 0,
+    allocationDays: 2,
+  ),
+  _studyDay(
+    day: 2,
+    title: 'Geography Part 1',
+    subject: kGroupCRevisionSubjects[0],
+    allocation: GroupCChapterAllocation.firstHalf,
+    allocationIndex: 1,
+    allocationDays: 2,
+    testNumber: 1,
+  ),
+  _studyDay(
+    day: 3,
+    title: 'Geography Part 2',
+    subject: kGroupCRevisionSubjects[0],
+    allocation: GroupCChapterAllocation.remainingHalf,
+    allocationIndex: 0,
+    allocationDays: 2,
+  ),
+  _studyDay(
+    day: 4,
+    title: 'Geography Part 2',
+    subject: kGroupCRevisionSubjects[0],
+    allocation: GroupCChapterAllocation.remainingHalf,
+    allocationIndex: 1,
+    allocationDays: 2,
+    testNumber: 2,
+  ),
+  _studyDay(
+    day: 5,
+    title: 'Polity Part 1',
+    subject: kGroupCRevisionSubjects[1],
+    allocation: GroupCChapterAllocation.firstHalf,
+    allocationIndex: 0,
+    allocationDays: 2,
+  ),
+  _studyDay(
+    day: 6,
+    title: 'Polity Part 1',
+    subject: kGroupCRevisionSubjects[1],
+    allocation: GroupCChapterAllocation.firstHalf,
+    allocationIndex: 1,
+    allocationDays: 2,
+    testNumber: 1,
+  ),
+  _studyDay(
+    day: 7,
+    title: 'Polity Part 2',
+    subject: kGroupCRevisionSubjects[1],
+    allocation: GroupCChapterAllocation.remainingHalf,
+    testNumber: 2,
+  ),
+  const GroupCRevisionDay(
+    day: 8,
+    title: 'Weakness Repair Day 1 · Geography + Polity',
+    activity: GroupCRevisionActivity.weaknessRepair,
+  ),
+  _studyDay(
+    day: 9,
+    title: 'History Part 1',
+    subject: kGroupCRevisionSubjects[2],
+    allocation: GroupCChapterAllocation.firstHalf,
+    allocationIndex: 0,
+    allocationDays: 2,
+  ),
+  _studyDay(
+    day: 10,
+    title: 'History Part 1',
+    subject: kGroupCRevisionSubjects[2],
+    allocation: GroupCChapterAllocation.firstHalf,
+    allocationIndex: 1,
+    allocationDays: 2,
+    testNumber: 1,
+  ),
+  _studyDay(
+    day: 11,
+    title: 'History Part 2',
+    subject: kGroupCRevisionSubjects[2],
+    allocation: GroupCChapterAllocation.remainingHalf,
+    allocationIndex: 0,
+    allocationDays: 2,
+  ),
+  _studyDay(
+    day: 12,
+    title: 'History Part 2',
+    subject: kGroupCRevisionSubjects[2],
+    allocation: GroupCChapterAllocation.remainingHalf,
+    allocationIndex: 1,
+    allocationDays: 2,
+    testNumber: 2,
+  ),
+  _studyDay(
+    day: 13,
+    title: 'Economics Part 1',
+    subject: kGroupCRevisionSubjects[3],
+    allocation: GroupCChapterAllocation.firstHalf,
+    allocationIndex: 0,
+    allocationDays: 2,
+  ),
+  _studyDay(
+    day: 14,
+    title: 'Economics Part 1',
+    subject: kGroupCRevisionSubjects[3],
+    allocation: GroupCChapterAllocation.firstHalf,
+    allocationIndex: 1,
+    allocationDays: 2,
+    testNumber: 1,
+  ),
+  _studyDay(
+    day: 15,
+    title: 'Economics Part 2',
+    subject: kGroupCRevisionSubjects[3],
+    allocation: GroupCChapterAllocation.remainingHalf,
+    testNumber: 2,
+  ),
+  const GroupCRevisionDay(
+    day: 16,
+    title: 'Weakness Repair Day 2 · History + Economics',
+    activity: GroupCRevisionActivity.weaknessRepair,
+  ),
+  _studyDay(
+    day: 17,
+    title: 'General Science Part 1 · Biology / Health',
+    subject: kGroupCRevisionSubjects[4],
+    allocation: GroupCChapterAllocation.firstHalf,
+    allocationIndex: 0,
+    allocationDays: 2,
+  ),
+  _studyDay(
+    day: 18,
+    title: 'General Science Part 1 · Biology / Health',
+    subject: kGroupCRevisionSubjects[4],
+    allocation: GroupCChapterAllocation.firstHalf,
+    allocationIndex: 1,
+    allocationDays: 2,
+    testNumber: 1,
+  ),
+  _studyDay(
+    day: 19,
+    title: 'General Science Part 2 · Physics / Chemistry',
+    subject: kGroupCRevisionSubjects[4],
+    allocation: GroupCChapterAllocation.remainingHalf,
+    allocationIndex: 0,
+    allocationDays: 2,
+  ),
+  _studyDay(
+    day: 20,
+    title: 'General Science Part 2 · Physics / Chemistry',
+    subject: kGroupCRevisionSubjects[4],
+    allocation: GroupCChapterAllocation.remainingHalf,
+    allocationIndex: 1,
+    allocationDays: 2,
+    testNumber: 2,
+  ),
+  _studyDay(
+    day: 21,
+    title: 'Mathematics',
+    subject: kGroupCRevisionSubjects[5],
+    allocation: GroupCChapterAllocation.maths,
+    allocationIndex: 0,
+    allocationDays: 2,
+  ),
+  _studyDay(
+    day: 22,
+    title: 'Mathematics',
+    subject: kGroupCRevisionSubjects[5],
+    allocation: GroupCChapterAllocation.maths,
+    allocationIndex: 1,
+    allocationDays: 2,
+    testNumber: 1,
+  ),
+  _studyDay(
+    day: 23,
+    title: 'Reasoning / Buddhimatta',
+    subject: kGroupCRevisionSubjects[5],
+    allocation: GroupCChapterAllocation.reasoning,
+    testNumber: 2,
+  ),
+  _studyDay(
+    day: 24,
+    title: 'Current Affairs Part 1',
+    subject: kGroupCRevisionSubjects[6],
+    allocation: GroupCChapterAllocation.firstHalf,
+    testNumber: 1,
+  ),
+  _studyDay(
+    day: 25,
+    title: 'Current Affairs Part 2',
+    subject: kGroupCRevisionSubjects[6],
+    allocation: GroupCChapterAllocation.remainingHalf,
+    testNumber: 2,
+  ),
+  const GroupCRevisionDay(
+    day: 26,
+    title: 'Weakness Repair Day 3 · Science + Aptitude + Current Affairs',
+    activity: GroupCRevisionActivity.weaknessRepair,
+  ),
+  const GroupCRevisionDay(
+    day: 27,
+    title: 'Full-Length CBT Mock 1',
+    activity: GroupCRevisionActivity.fullLengthMock,
+    testNumber: 1,
+  ),
+  const GroupCRevisionDay(
+    day: 28,
+    title: 'Full-Length CBT Mock 2',
+    activity: GroupCRevisionActivity.fullLengthMock,
+    testNumber: 2,
+  ),
+  const GroupCRevisionDay(
+    day: 29,
+    title: 'Full-Length CBT Mock 3',
+    activity: GroupCRevisionActivity.fullLengthMock,
+    testNumber: 3,
+  ),
+  const GroupCRevisionDay(
+    day: 30,
+    title: 'Final Revision Day · Red-Zone Mistake Book + High-Yield Notes',
+    activity: GroupCRevisionActivity.finalRevision,
+  ),
 ];
 
 List<DailyPlanTask> groupCRevisionTasksForDay({
@@ -136,65 +508,38 @@ List<DailyPlanTask> groupCRevisionTasksForDay({
   if (day < 1 || day > groupCRevisionCourseDays.length) return const [];
   final schedule = groupCRevisionCourseDays[day - 1];
   final prefix = '${dateKey}_$kGroupCRevisionCourseId';
+  if (schedule.activity == GroupCRevisionActivity.study &&
+      schedule.testNumber != null) {
+    final testSubjectTitle = groupCRevisionTestSubjectTitle(schedule);
+    return [
+      _courseTask(
+        id: '${prefix}_day_$day',
+        type: DailyPlanTaskType.testQuiz,
+        subject: testSubjectTitle,
+        subjectId: groupCRevisionSubjectIdForDay(schedule),
+        topic: '$testSubjectTitle — Subject Test ${schedule.testNumber} of 2',
+        minutes: 30,
+      ),
+    ];
+  }
   switch (schedule.activity) {
-    case GroupCRevisionActivity.subjectRevision:
-      final subject = schedule.subject!;
+    case GroupCRevisionActivity.study:
+      return const [];
+    case GroupCRevisionActivity.weaknessRepair:
+      final weakTopics = weakness.weakTopics.take(2).toList();
       return [
         _courseTask(
           id: '${prefix}_day_$day',
           type: DailyPlanTaskType.revision,
-          subject: subject.title,
-          subjectId: subject.curriculumSubject.id,
-          topic: 'Day $day: ${subject.title} revision',
-          minutes: 25,
-        ),
-      ];
-    case GroupCRevisionActivity.subjectTest:
-      final subject = schedule.subject!;
-      return [
-        _courseTask(
-          id: '${prefix}_day_$day',
-          type: DailyPlanTaskType.testQuiz,
-          subject: subject.title,
-          subjectId: subject.curriculumSubject.id,
-          topic: '${subject.title} — Subject Test ${schedule.testNumber} of 2',
-          minutes: 30,
-        ),
-      ];
-    case GroupCRevisionActivity.yearWisePyq:
-      return [
-        _courseTask(
-          id: '${prefix}_day_$day',
-          type: DailyPlanTaskType.pyq,
           subject: 'MPSC Group C',
-          topic: 'Day $day: Year-wise PYQ practice',
+          topic: schedule.title,
           minutes: 30,
+          priority: 80,
         ),
-      ];
-    case GroupCRevisionActivity.weaknessDrill:
-      final weakTopics = weakness.weakTopics.take(2).toList();
-      if (weakTopics.isEmpty) {
-        return [
-          _courseTask(
-            id: '${prefix}_day_$day',
-            type: DailyPlanTaskType.testQuiz,
-            subject: 'MPSC Group C',
-            topic: 'Day $day: Complete a test to build the re-attempt queue',
-            minutes: 30,
-            priority: 80,
-          ),
-        ];
-      }
-      final type = switch (day) {
-        35 => DailyPlanTaskType.revision,
-        36 => DailyPlanTaskType.practiceMcq,
-        _ => DailyPlanTaskType.pyq,
-      };
-      return [
         for (var i = 0; i < weakTopics.length; i++)
           _courseTask(
             id: '${prefix}_day_${day}_weak_$i',
-            type: type,
+            type: DailyPlanTaskType.practiceMcq,
             subject: weakTopics[i].subjectTitle.isEmpty
                 ? 'MPSC Group C'
                 : weakTopics[i].subjectTitle,
@@ -211,8 +556,19 @@ List<DailyPlanTask> groupCRevisionTasksForDay({
           id: '${prefix}_day_$day',
           type: DailyPlanTaskType.testQuiz,
           subject: 'MPSC Group C',
-          topic: 'Day $day: Full-Length Mock ${schedule.testNumber} of 3',
-          minutes: 45,
+          topic:
+              'Day $day: Full-Length CBT Mock ${schedule.testNumber} of 3 · 100 Q / 60 min + Error Analysis',
+          minutes: 60,
+        ),
+      ];
+    case GroupCRevisionActivity.finalRevision:
+      return [
+        _courseTask(
+          id: '${prefix}_day_$day',
+          type: DailyPlanTaskType.revision,
+          subject: 'MPSC Group C',
+          topic: 'Red-Zone Mistake Book + quick high-yield notes review',
+          minutes: 30,
         ),
       ];
   }
@@ -257,14 +613,20 @@ String? groupCRevisionCourseSlotIdForTask(DailyPlanTask task) {
     caseSensitive: false,
   ).firstMatch(task.topic);
   if (number == null) return null;
-  for (final subject in kGroupCRevisionSubjects) {
-    if (subject.curriculumSubject.id == task.subjectId) {
-      return groupCRevisionCourseSlotId(subject, int.parse(number.group(1)!));
-    }
-  }
-  return null;
+  final subject = kGroupCRevisionSubjects.firstWhere(
+    (item) =>
+        item.curriculumSubject.id == task.subjectId ||
+        (item.courseSubjectId == 'aptitude' &&
+            task.subjectId ==
+                mpscGroupCPrelimsSubjects
+                    .firstWhere((entry) => entry.subjectKey == 'buddhibatta')
+                    .id),
+    orElse: () =>
+        throw StateError('No revision course subject matches task ${task.id}.'),
+  );
+  return groupCRevisionCourseSlotId(subject, int.parse(number.group(1)!));
 }
 
 bool isGroupCRevisionFullLengthTask(DailyPlanTask task) =>
     isGroupCRevisionCourseTask(task) &&
-    task.topic.toLowerCase().contains('full-length mock');
+    task.topic.toLowerCase().contains('full-length cbt mock');

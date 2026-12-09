@@ -106,6 +106,10 @@ service cloud.firestore {
             && request.resource.data.role == resource.data.role)
         );
       allow delete: if isOwner(uid);
+
+      match /revisionCourses/{courseId}/dayProgress/{dayId} {
+        allow read, write: if isOwner(uid);
+      }
     }
 
     match /students/{uid} {
@@ -191,8 +195,11 @@ service cloud.firestore {
         allow write: if isOwner(uid);
       }
       match /revisionCourses/{courseId} {
-        // Enrollments are scoped beneath the student's UID. Students can
-        // manage only their own enrollment; admins retain full access.
+        // Enrollment is granted only by an admin after payment verification.
+        allow read: if isOwner(uid) || isAdmin();
+        allow write: if isAdmin();
+      }
+      match /revisionCourses/{courseId}/dayProgress/{dayId} {
         allow read, write: if isOwner(uid) || isAdmin();
       }
       match /syllabusProgress/{topicId} {

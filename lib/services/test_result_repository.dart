@@ -21,6 +21,7 @@ class TestResultRepository {
     String kind = 'test',
     String subjectId = '',
     String chapterId = '',
+    bool recordMistakes = true,
   }) async {
     final uid = authService.currentUser?.uid;
     if (uid == null) {
@@ -34,6 +35,7 @@ class TestResultRepository {
       kind: kind,
       subjectId: subjectId,
       chapterId: chapterId,
+      recordMistakes: recordMistakes,
     );
     _results.add(result);
     try {
@@ -66,6 +68,7 @@ class TestResultRepository {
     String subjectId = '',
     String chapterId = '',
     DateTime? completedAt,
+    bool recordMistakes = true,
   }) async {
     if (questionResults.isEmpty) return;
     final attempted = questionResults.where((q) => q.isAttempted).length;
@@ -90,6 +93,7 @@ class TestResultRepository {
       kind: kind,
       subjectId: subjectId,
       chapterId: chapterId,
+      recordMistakes: recordMistakes,
     );
   }
 }

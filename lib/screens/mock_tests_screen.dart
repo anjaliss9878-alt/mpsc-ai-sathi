@@ -15,27 +15,33 @@ class MockTestsScreen extends StatefulWidget {
     this.title = 'Mock Tests',
     this.examId,
     this.subjectId,
+    this.chapterId,
     this.courseSlotId,
     this.courseTestType,
+    this.testIds,
     this.repository,
     this.attempts,
     this.crashCourseRepository,
     this.crashCourseSubjectId,
     this.uid,
     this.canAccessPaidContent,
+    this.freePreview = false,
   });
 
   final String title;
   final String? examId;
   final String? subjectId;
+  final String? chapterId;
   final String? courseSlotId;
   final String? courseTestType;
+  final List<String>? testIds;
   final TestRepository? repository;
   final TestAttemptProgressRepository? attempts;
   final CrashCourseRepository? crashCourseRepository;
   final String? crashCourseSubjectId;
   final String? uid;
   final Future<bool> Function(String uid)? canAccessPaidContent;
+  final bool freePreview;
 
   @override
   State<MockTestsScreen> createState() => _MockTestsScreenState();
@@ -75,15 +81,19 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
       );
       return;
     }
-    if (isFreePreview == false && !test.isFreeDemo) {
-      final uid = widget.uid ?? authService.currentUser?.uid;
-      var hasAccess = false;
-      if (uid != null) {
-        try {
-          hasAccess = await (widget.canAccessPaidContent ??
-              groupCContentAccess.canAccessPaidContent)(uid);
-        } catch (error) {
-          if (!mounted) return;
+    final isFullLengthMock = widget.courseTestType == 'full_length';
+    final requiresPaidAccess =
+        isFullLengthMock || (isFreePreview == false && !test.isFreeDemo);
+    var hasPaidAccess = false;
+    final uid = widget.uid ?? authService.currentUser?.uid;
+    if (uid != null) {
+      try {
+        hasPaidAccess =
+            await (widget.canAccessPaidContent ??
+                groupCContentAccess.canAccessPaidContent)(uid);
+      } catch (error) {
+        if (!mounted) return;
+        if (requiresPaidAccess) {
           await showDialog<void>(
             context: context,
             builder: (context) => AlertDialog(
@@ -99,9 +109,19 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
           );
           return;
         }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Could not verify paid access; this preview can continue, '
+              'but mistakes will not be saved. $error',
+            ),
+          ),
+        );
       }
+    }
+    if (requiresPaidAccess) {
       if (!mounted) return;
-      if (!hasAccess) {
+      if (!hasPaidAccess) {
         await showDialog<void>(
           context: context,
           builder: (context) => AlertDialog(
@@ -128,6 +148,7 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
           test: test,
           attemptProgressRepository: widget.attempts,
           shuffleOptions: isFreePreview != null,
+          saveMistakes: hasPaidAccess,
         ),
       ),
     );
@@ -140,36 +161,60 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
       stream: (widget.repository ?? testRepository).watchPublished(
         examId: widget.examId,
         subjectId: widget.subjectId,
+        chapterId: widget.chapterId,
         courseSlotId: widget.courseSlotId,
         courseTestType: widget.courseTestType,
       ),
       builder: (context, snapshot) {
         final subjectId = widget.crashCourseSubjectId;
         if (subjectId == null) return _buildList(snapshot);
-        final repository = widget.crashCourseRepository ?? CrashCourseRepository();
+        final repository =
+            widget.crashCourseRepository ?? CrashCourseRepository();
         return StreamBuilder<List<CrashCourseItem>>(
           stream: repository.subjects(),
           builder: (context, subjectSnapshot) {
             if (subjectSnapshot.hasError) {
-              return Center(child: Text('Could not load course subjects: ${subjectSnapshot.error}'));
+              return Center(
+                child: Text(
+                  'Could not load course subjects: ${subjectSnapshot.error}',
+                ),
+              );
             }
-            if (!subjectSnapshot.hasData) return const Center(child: CircularProgressIndicator());
-            final isFreeDemo = subjectSnapshot.data!
-                .where((subject) => subject.id == subjectId)
-                .firstOrNull?.isFreeDemo == true;
+            if (!subjectSnapshot.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final isFreeDemo =
+                subjectSnapshot.data!
+                    .where((subject) => subject.id == subjectId)
+                    .firstOrNull
+                    ?.isFreeDemo ==
+                true;
             return StreamBuilder<List<CrashCourseItem>>(
               stream: repository.chapters(subjectId),
               builder: (context, chapterSnapshot) {
                 if (chapterSnapshot.hasError) {
-                  return Center(child: Text('Could not load course chapters: ${chapterSnapshot.error}'));
+                  return Center(
+                    child: Text(
+                      'Could not load course chapters: ${chapterSnapshot.error}',
+                    ),
+                  );
                 }
-                if (!chapterSnapshot.hasData) return const Center(child: CircularProgressIndicator());
+                if (!chapterSnapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
                 final freeChapters = chapterSnapshot.data!
                     .where((chapter) => chapter.isFreeDemo)
-                    .map((chapter) => chapter.id).toSet();
+                    .map((chapter) => chapter.id)
+                    .toSet();
                 return StreamBuilder<List<GroupCMcqTest>>(
                   stream: repository.watchPublishedMcqTests(subjectId),
-                  builder: (context, bankSnapshot) => _buildList(snapshot, bankSnapshot, isFreeDemo, freeChapters),
+                  builder: (context, bankSnapshot) => _buildList(
+                    snapshot,
+                    bankSnapshot,
+                    isFreeDemo,
+                    freeChapters,
+                    widget.chapterId,
+                  ),
                 );
               },
             );
@@ -184,118 +229,140 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
     AsyncSnapshot<List<GroupCMcqTest>>? bankSnapshot,
     bool subjectIsFreeDemo = false,
     Set<String> freeChapters = const {},
+    String? chapterId,
   ]) {
-        final bankItems = bankSnapshot?.data ?? const <GroupCMcqTest>[];
-        final slotItems = [
-          for (final test in snapshot.data ?? const <TestItem>[])
-            if (subjectIsFreeDemo || freeChapters.contains(test.chapterId))
-              test.copyWith(isFreeDemo: true)
-            else
-              test,
-        ];
-        final items = [...slotItems, ...bankItems.map((item) => item.test)];
-        final hasError = snapshot.hasError || (bankSnapshot?.hasError ?? false);
-        final loading = (!snapshot.hasData && !snapshot.hasError) ||
-            (bankSnapshot != null &&
-                !bankSnapshot.hasData &&
-                !bankSnapshot.hasError);
-        return FutureBuilder<Map<String, TestAttemptDisplayStatus>>(
-          future: _loadStatuses(items),
-          builder: (context, statusSnapshot) {
-            final statuses = statusSnapshot.data ?? const {};
-            return FeatureScreenScaffold(
-              title: widget.title,
-              icon: Icons.assignment_rounded,
-              description: widget.courseTestType == 'full_length'
-                  ? 'Full-Length Test Series · 100 MCQs · 60 minutes per paper.'
-                  : 'Attempt published MPSC Combine tests with timed sessions.',
-              headerAction: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.navy.withValues(alpha: 0.06),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: AppColors.navy.withValues(alpha: 0.1),
+    final bankItems = bankSnapshot?.data ?? const <GroupCMcqTest>[];
+    final slotItems = [
+      for (final test in snapshot.data ?? const <TestItem>[])
+        if (widget.testIds == null || widget.testIds!.contains(test.id))
+          if (chapterId == null ||
+            chapterId.isEmpty ||
+            test.chapterId == chapterId ||
+            test.questions.any((question) => question.chapterId == chapterId))
+          if (subjectIsFreeDemo || freeChapters.contains(test.chapterId))
+            test.copyWith(isFreeDemo: true)
+          else
+            test,
+    ];
+    final filteredBankItems = [
+      for (final item in bankItems)
+        if (chapterId == null ||
+            chapterId.isEmpty ||
+            item.test.chapterId == chapterId ||
+            item.test.questions.any(
+              (question) => question.chapterId == chapterId,
+            ))
+          item,
+    ];
+    final items = [...slotItems, ...filteredBankItems.map((item) => item.test)];
+    final hasError = snapshot.hasError || (bankSnapshot?.hasError ?? false);
+    final loading =
+        (!snapshot.hasData && !snapshot.hasError) ||
+        (bankSnapshot != null &&
+            !bankSnapshot.hasData &&
+            !bankSnapshot.hasError);
+    return FutureBuilder<Map<String, TestAttemptDisplayStatus>>(
+      future: _loadStatuses(items),
+      builder: (context, statusSnapshot) {
+        final statuses = statusSnapshot.data ?? const {};
+        return FeatureScreenScaffold(
+          title: widget.title,
+          icon: Icons.assignment_rounded,
+          description: widget.courseTestType == 'full_length'
+              ? 'Full-Length Test Series · 100 MCQs · 60 minutes per paper.'
+              : 'Attempt published MPSC Combine tests with timed sessions.',
+          headerAction: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.navy.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.navy.withValues(alpha: 0.1)),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.timer_rounded,
+                  color: AppColors.navy,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    loading
+                        ? 'Loading tests…'
+                        : hasError
+                        ? 'Could not load tests'
+                        : '${items.length} test${items.length == 1 ? '' : 's'} available',
+                    style: const TextStyle(
+                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.w500,
+                      fontSize: 13,
+                    ),
                   ),
                 ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.timer_rounded,
-                      color: AppColors.navy,
-                      size: 20,
+              ],
+            ),
+          ),
+          isLoading: loading,
+          emptyMessage: hasError
+              ? 'चाचणी लोड करता आली नाही. (Could not load tests.)'
+              : bankSnapshot != null && items.isEmpty
+              ? 'या विषयाच्या सराव चाचण्या लवकरच अपलोड होतील.'
+              : bankSnapshot != null
+              ? ''
+              : 'No tests are available yet.',
+          items: hasError
+              ? const [
+                  PlaceholderListItem(
+                    title: 'Could not load tests',
+                    subtitle: 'Please check your connection and try again.',
+                    icon: Icons.cloud_off_rounded,
+                  ),
+                ]
+              : [
+                  ...slotItems.map(
+                    (test) => PlaceholderListItem(
+                      title: test.title,
+                      subtitle:
+                          '${test.questions.length} questions · '
+                          '${test.durationSeconds ~/ 60} min · '
+                          '${test.isFreeDemo ? 'FREE DEMO · ' : ''}'
+                          '${statuses[test.id]?.label ?? 'Loading attempt status…'}',
+                      icon: Icons.assignment_turned_in_rounded,
+                      onTap: test.questions.isEmpty
+                          ? null
+                          : () => _openTest(
+                              test,
+                              isFreePreview:
+                                  widget.freePreview || test.isFreeDemo,
+                            ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        loading
-                            ? 'Loading tests…'
-                            : hasError
-                                ? 'Could not load tests'
-                                : '${items.length} test${items.length == 1 ? '' : 's'} available',
-                        style: const TextStyle(
-                          color: AppColors.textPrimary,
-                          fontWeight: FontWeight.w500,
-                          fontSize: 13,
-                        ),
-                      ),
+                  ),
+                  ...filteredBankItems.map(
+                    (item) => PlaceholderListItem(
+                      title: item.test.title,
+                      subtitle:
+                          '${item.test.questions.length} questions · '
+                          '${item.test.durationSeconds ~/ 60} min · '
+                          '${item.isFreePreview || item.test.isFreeDemo || subjectIsFreeDemo || freeChapters.contains(item.test.chapterId) ? 'FREE DEMO · ' : ''}'
+                          '${statuses[item.test.id]?.label ?? 'Loading attempt status…'}',
+                      icon: Icons.assignment_turned_in_rounded,
+                      onTap: item.test.questions.isEmpty
+                          ? null
+                          : () => _openTest(
+                              subjectIsFreeDemo ||
+                                      freeChapters.contains(item.test.chapterId)
+                                  ? item.test.copyWith(isFreeDemo: true)
+                                  : item.test,
+                              isFreePreview:
+                                  widget.freePreview || item.isFreePreview,
+                            ),
                     ),
-                  ],
-                ),
-              ),
-              isLoading: loading,
-              emptyMessage: hasError
-                  ? 'चाचणी लोड करता आली नाही. (Could not load tests.)'
-                  : bankSnapshot != null && items.isEmpty
-                      ? 'या विषयाच्या सराव चाचण्या लवकरच अपलोड होतील.'
-                      : bankSnapshot != null
-                          ? ''
-                          : 'No tests are available yet.',
-              items: hasError
-                  ? const [
-                      PlaceholderListItem(
-                        title: 'Could not load tests',
-                        subtitle: 'Please check your connection and try again.',
-                        icon: Icons.cloud_off_rounded,
-                      ),
-                    ]
-                  : [
-                      ...slotItems.map(
-                          (test) => PlaceholderListItem(
-                            title: test.title,
-                            subtitle:
-                                '${test.questions.length} questions · '
-                                '${test.durationSeconds ~/ 60} min · '
-                                '${test.isFreeDemo ? 'FREE DEMO · ' : ''}'
-                                '${statuses[test.id]?.label ?? 'Loading attempt status…'}',
-                            icon: Icons.assignment_turned_in_rounded,
-                            onTap: test.questions.isEmpty
-                                ? null
-                                : () => _openTest(test),
-                          ),
-                        ),
-                      ...bankItems.map(
-                        (item) => PlaceholderListItem(
-                          title: item.test.title,
-                          subtitle:
-                              '${item.test.questions.length} questions · '
-                              '${item.test.durationSeconds ~/ 60} min · '
-                              '${item.isFreePreview || item.test.isFreeDemo || subjectIsFreeDemo || freeChapters.contains(item.test.chapterId) ? 'FREE DEMO · ' : ''}'
-                              '${statuses[item.test.id]?.label ?? 'Loading attempt status…'}',
-                          icon: Icons.assignment_turned_in_rounded,
-                          onTap: item.test.questions.isEmpty
-                              ? null
-                              : () => _openTest(
-                                  subjectIsFreeDemo || freeChapters.contains(item.test.chapterId)
-                                      ? item.test.copyWith(isFreeDemo: true) : item.test,
-                                  isFreePreview: item.isFreePreview,
-                                ),
-                        ),
-                      ),
-                    ],
-            );
-          },
+                  ),
+                ],
         );
+      },
+    );
   }
 }

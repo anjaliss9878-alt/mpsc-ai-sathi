@@ -17,11 +17,15 @@ class SubjectNotesScreen extends StatefulWidget {
     this.examId = '',
     this.stageId = '',
     this.paperId = '',
+    this.embedded = false,
+    this.repository,
   });
 
   final String examId;
   final String stageId;
   final String paperId;
+  final bool embedded;
+  final NotesRepository? repository;
 
   @override
   State<SubjectNotesScreen> createState() => _SubjectNotesScreenState();
@@ -29,6 +33,8 @@ class SubjectNotesScreen extends StatefulWidget {
 
 class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
   String _query = '';
+
+  NotesRepository get _repository => widget.repository ?? notesRepository;
 
   List<T> _filterNamed<T>(
     List<T> items,
@@ -61,7 +67,9 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
       paperId: paper.id,
     );
     if (forPaper.length == 1) {
-      _open(TopicListScreen(subject: forPaper.first));
+      _open(
+        TopicListScreen(subject: forPaper.first, repository: _repository),
+      );
       return;
     }
     _open(
@@ -69,19 +77,18 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
         examId: exam.id,
         stageId: stage.id,
         paperId: paper.id,
+        repository: _repository,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: NotesAppBar(title: _appBarTitle()),
-      body: StreamBuilder<List<ExamItem>>(
-        stream: notesRepository.watchExams(),
+    final content = StreamBuilder<List<ExamItem>>(
+      stream: _repository.watchExams(),
         builder: (context, examSnap) {
           return StreamBuilder<List<SubjectItem>>(
-            stream: notesRepository.watchPublishedSubjects(
+            stream: _repository.watchPublishedSubjects(
               examId: widget.examId.isEmpty
                   ? kGroupBCombinedExamId
                   : widget.examId,
@@ -108,8 +115,9 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
             },
           );
         },
-      ),
     );
+    if (widget.embedded) return content;
+    return Scaffold(appBar: NotesAppBar(title: _appBarTitle()), body: content);
   }
 
   String _appBarTitle() {
@@ -141,7 +149,9 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
                 ? exam.titleEn
                 : (exam.stages.isEmpty ? 'विषय' : 'पूर्व / मुख्य'),
             leading: _iconBox(Icons.school_rounded),
-            onTap: () => _open(SubjectNotesScreen(examId: exam.id)),
+            onTap: () => _open(
+              SubjectNotesScreen(examId: exam.id, repository: _repository),
+            ),
           );
         }),
       );
@@ -162,7 +172,11 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
             subtitle: stage.id,
             leading: _iconBox(Icons.layers_rounded),
             onTap: () => _open(
-              SubjectNotesScreen(examId: exam.id, stageId: stage.id),
+              SubjectNotesScreen(
+                examId: exam.id,
+                stageId: stage.id,
+                repository: _repository,
+              ),
             ),
           );
         }),
@@ -184,7 +198,7 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
         );
       }
       return StreamBuilder<List<ChapterItem>>(
-        stream: notesRepository.watchPublishedChapters(gatSubject.id),
+        stream: _repository.watchPublishedChapters(gatSubject.id),
         builder: (context, chapterSnap) {
           final chapters = chapterSnap.data ?? const <ChapterItem>[];
           final tiles = _filterNamed(
@@ -201,6 +215,7 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
                 TopicListScreen(
                   subject: gatSubject,
                   syllabusAreaId: areaId,
+                  repository: _repository,
                 ),
               ),
             );
@@ -282,7 +297,9 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
           title: subject.title,
           subtitle: subject.subtitle,
           leading: _iconBox(subject.icon),
-          onTap: () => _open(TopicListScreen(subject: subject)),
+          onTap: () => _open(
+            TopicListScreen(subject: subject, repository: _repository),
+          ),
         );
       }),
     );

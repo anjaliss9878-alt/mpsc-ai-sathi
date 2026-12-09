@@ -13,7 +13,18 @@ class GroupCRevisionEnrollment {
     return date.difference(start).inDays + 1;
   }
 
-  bool get isComplete => dayNumber() > 40;
+  DateTime dayDate(int day) {
+    if (day < 1 || day > kGroupCRevisionCourseLength) {
+      throw RangeError.range(day, 1, kGroupCRevisionCourseLength, 'day');
+    }
+    final start = DateTime(startedAt.year, startedAt.month, startedAt.day);
+    return start.add(Duration(days: day - 1));
+  }
+
+  bool isCompleteAt([DateTime? now]) =>
+      dayNumber(now) > kGroupCRevisionCourseLength;
+
+  bool get isComplete => isCompleteAt();
 }
 
 class GroupCRevisionCourseRepository {
@@ -30,6 +41,57 @@ class GroupCRevisionCourseRepository {
           .doc(uid)
           .collection('revisionCourses')
           .doc(kGroupCRevisionCourseId);
+
+  CollectionReference<Map<String, dynamic>> _dayProgress(String uid) =>
+      _firestore
+          .collection('users')
+          .doc(uid)
+          .collection('revisionCourses')
+          .doc(kGroupCRevisionCourseId)
+          .collection('dayProgress');
+
+  Stream<Set<String>> watchDayChecklist(String uid, int day) {
+    _validateDay(day);
+    if (uid.trim().isEmpty) return Stream.value(const <String>{});
+    return _dayProgress(uid)
+        .doc('$day')
+        .snapshots()
+        .map(
+          (snapshot) => {
+            for (final item
+                in (snapshot.data()?['completedItems'] as List? ??
+                    const <dynamic>[]))
+              if (item is String) item,
+          },
+        );
+  }
+
+  Future<void> setDayChecklistItem({
+    required String uid,
+    required int day,
+    required String itemId,
+    required bool complete,
+  }) async {
+    if (uid.trim().isEmpty) {
+      throw ArgumentError.value(uid, 'uid', 'Must not be empty.');
+    }
+    if (itemId.trim().isEmpty) {
+      throw ArgumentError.value(itemId, 'itemId', 'Must not be empty.');
+    }
+    _validateDay(day);
+    await _dayProgress(uid).doc('$day').set({
+      'completedItems': complete
+          ? FieldValue.arrayUnion([itemId])
+          : FieldValue.arrayRemove([itemId]),
+      'updatedAt': DateTime.now().toIso8601String(),
+    }, SetOptions(merge: true));
+  }
+
+  void _validateDay(int day) {
+    if (day < 1 || day > kGroupCRevisionCourseLength) {
+      throw RangeError.range(day, 1, kGroupCRevisionCourseLength, 'day');
+    }
+  }
 
   Future<GroupCRevisionEnrollment?> getEnrollment(String uid) async {
     final snapshot = await _enrollmentRef(uid).get();

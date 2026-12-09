@@ -32,16 +32,18 @@ class McqPracticeScreen extends StatelessWidget {
     this.subjectId = '',
     this.chapterId = '',
     this.examId = '',
+    this.repository,
   });
 
   final String subjectId;
   final String chapterId;
   final String examId;
+  final McqRepository? repository;
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<McqItem>>(
-      stream: mcqRepository.watchPublished(),
+      stream: (repository ?? mcqRepository).watchPublished(),
       builder: (context, snapshot) {
         final items = (snapshot.data ?? const <McqItem>[]).where((q) {
           if (examId.isNotEmpty && q.examId != examId) return false;

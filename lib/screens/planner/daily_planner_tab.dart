@@ -172,7 +172,9 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
         await _generate(force: true);
       }
     } catch (error) {
-      if (mounted) setState(() => _actionError = 'Could not update today’s plan: $error');
+      if (mounted) {
+        setState(() => _actionError = 'Could not update today’s plan: $error');
+      }
     }
   }
 
@@ -260,11 +262,9 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
       );
       if (updated != null && updated.openTasks.isEmpty) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Today is complete.'),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Today is complete.')));
       }
     } catch (e) {
       if (!mounted) return;
@@ -283,7 +283,9 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
         status: DailyPlanTaskStatus.pending,
       );
     } catch (error) {
-      if (mounted) setState(() => _actionError = 'Could not update the task: $error');
+      if (mounted) {
+        setState(() => _actionError = 'Could not update the task: $error');
+      }
     }
   }
 
@@ -353,7 +355,9 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
         screen = McqPracticeScreen(
           subjectId: task.subjectId,
           chapterId: task.chapterId,
-          examId: isGroupCPrelimsTargetExam(_targetExam ?? '') ? kGroupCPrelimsExamId : '',
+          examId: isGroupCPrelimsTargetExam(_targetExam ?? '')
+              ? kGroupCPrelimsExamId
+              : '',
         );
       case DailyPlanTaskType.pyq:
         screen = const PyqScreen();
@@ -381,8 +385,13 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
   Future<Widget> _notesScreenFor(DailyPlanTask task) async {
     if (task.reason == 'Group C course note' ||
         (task.reason == 'Weak topic' &&
-            groupCCrashCourseSubjects.any((subject) => subject.id == task.subjectId))) {
-      return GroupCCrashCourseNoteScreen(subjectId: task.subjectId, noteId: task.chapterId);
+            groupCCrashCourseSubjects.any(
+              (subject) => subject.id == task.subjectId,
+            ))) {
+      return GroupCCrashCourseNoteScreen(
+        subjectId: task.subjectId,
+        noteId: task.chapterId,
+      );
     }
     if (task.chapterId.isEmpty) {
       return SubjectNotesScreen(
@@ -395,7 +404,9 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
       final chapter = await notesRepository.getChapter(task.chapterId);
       if (chapter == null) {
         return const Scaffold(
-          body: ErrorState(message: 'The linked chapter notes are not available.'),
+          body: ErrorState(
+            message: 'The linked chapter notes are not available.',
+          ),
         );
       }
       return NotesDetailScreen(
@@ -404,7 +415,9 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
         topicNumber: chapter.order,
       );
     } catch (error) {
-      return Scaffold(body: ErrorState(message: 'Could not load chapter notes: $error'));
+      return Scaffold(
+        body: ErrorState(message: 'Could not load chapter notes: $error'),
+      );
     }
   }
 
@@ -467,10 +480,8 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
                 Card(
                   child: ListTile(
                     leading: const Icon(Icons.flag_rounded),
-                    title: const Text('40-Day Group C Revision + PYQ Course'),
-                    subtitle: const Text(
-                      'Start the day-by-day revision schedule and add its tasks to your planner.',
-                    ),
+                    title: const Text(kGroupCRevisionCourseTitle),
+                    subtitle: const Text('Mission 24 Jan · 30 days · ₹99'),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
@@ -496,7 +507,9 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
                   stream: studentProgressRepository.watchDailyPlans(uid),
                   builder: (context, streakSnapshot) {
                     if (streakSnapshot.hasError) {
-                      return Text('Could not load study streak: ${streakSnapshot.error}');
+                      return Text(
+                        'Could not load study streak: ${streakSnapshot.error}',
+                      );
                     }
                     if (!streakSnapshot.hasData) return const SizedBox.shrink();
                     final streak = dailyPlannerStreak(streakSnapshot.data!);
@@ -629,7 +642,11 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
                     )
                   else
                     for (final task in plan.completedTasks)
-                      _TaskCard(task: task, done: true, onComplete: () => _uncomplete(task, plan.dateKey)),
+                      _TaskCard(
+                        task: task,
+                        done: true,
+                        onComplete: () => _uncomplete(task, plan.dateKey),
+                      ),
                 ],
               ],
             );

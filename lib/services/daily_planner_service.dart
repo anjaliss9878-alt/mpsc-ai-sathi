@@ -131,71 +131,77 @@ class DailyPlannerService {
       final enrollment = await _groupCRevisionCourse.getEnrollment(uid);
       final courseDay = enrollment?.dayNumber(clock) ?? 0;
       final tasks = <DailyPlanTask>[];
-      if (courseDay >= 1 && courseDay <= 40) {
+      if (courseDay >= 1 && courseDay <= kGroupCRevisionCourseLength) {
         final day = groupCRevisionCourseDays[courseDay - 1];
-        final subject = day.subject;
-        if (subject != null) {
-          final courseSubject = groupCCrashCourseSubjectForCurriculumId(
-            subject.curriculumSubject.id,
-          );
-          final notes = await CrashCourseRepository(
+        if (day.subject != null &&
+            day.activity == GroupCRevisionActivity.study) {
+          final subject = day.subject!;
+          final repository = CrashCourseRepository(
             firestore: _groupCRevisionCourse.firestore,
-          ).notes(courseSubject.id).first;
-          final days = subject.endDay - subject.startDay + 1;
-          final offset = courseDay - subject.startDay;
-          for (var i = 0; i < notes.length; i++) {
-            if (i % days != offset) continue;
-            final note = notes[i];
-            tasks.add(DailyPlanTask(
-              id: '${dateKey}_${kGroupCRevisionCourseId}_${courseSubject.id}_${note.id}',
-              type: DailyPlanTaskType.revision,
-              subject: courseSubject.title,
-              subjectId: courseSubject.id,
-              chapterId: note.id,
-              topic: note.title,
-              durationMinutes: 25,
-              revisionMinutes: 25,
-              reason: 'Group C course note',
-            ));
+          );
+          final chapters = await repository
+              .chapters(subject.courseSubjectId)
+              .first;
+          final assignedChapters = groupCRevisionChaptersForDay(
+            day: day,
+            orderedChapters: chapters,
+          );
+          for (final chapter in assignedChapters) {
+            tasks.add(
+              DailyPlanTask(
+                id: '${dateKey}_${kGroupCRevisionCourseId}_${subject.courseSubjectId}_${chapter.id}',
+                type: DailyPlanTaskType.revision,
+                subject: groupCRevisionChapterSubjectTitle(day),
+                subjectId: groupCRevisionSubjectIdForDay(day),
+                chapterId: chapter.id,
+                topic: chapter.title,
+                durationMinutes: 25,
+                revisionMinutes: 25,
+                reason: 'Group C course chapter',
+              ),
+            );
           }
         }
-        if (day.activity != GroupCRevisionActivity.subjectRevision &&
-            day.activity != GroupCRevisionActivity.weaknessDrill) {
-          tasks.addAll(groupCRevisionTasksForDay(
+        tasks.addAll(
+          groupCRevisionTasksForDay(
             day: courseDay,
             dateKey: dateKey,
             weakness: weakness,
-          ));
-        }
+          ),
+        );
       }
       for (final weak in weakness.weakTopics.take(2)) {
-        tasks.add(DailyPlanTask(
-          id: '${dateKey}_weak_${weak.subjectId}_${weak.chapterId}',
-          type: DailyPlanTaskType.revision,
-          subject: weak.subjectTitle,
-          subjectId: weak.subjectId,
-          chapterId: weak.chapterId,
-          topic: weak.label,
-          durationMinutes: 20,
-          revisionMinutes: 20,
-          reason: 'Weak topic',
-        ));
+        tasks.add(
+          DailyPlanTask(
+            id: '${dateKey}_weak_${weak.subjectId}_${weak.chapterId}',
+            type: DailyPlanTaskType.revision,
+            subject: weak.subjectTitle,
+            subjectId: weak.subjectId,
+            chapterId: weak.chapterId,
+            topic: weak.label,
+            durationMinutes: 20,
+            revisionMinutes: 20,
+            reason: 'Weak topic',
+          ),
+        );
       }
-      tasks.add(DailyPlanTask(
-        id: '${dateKey}_daily_mcq',
-        type: DailyPlanTaskType.practiceMcq,
-        subject: 'MPSC Group C',
-        topic: 'Daily MCQ practice',
-        durationMinutes: 20,
-        practiceMinutes: 20,
-      ));
+      tasks.add(
+        DailyPlanTask(
+          id: '${dateKey}_daily_mcq',
+          type: DailyPlanTaskType.practiceMcq,
+          subject: 'MPSC Group C',
+          topic: 'Daily MCQ practice',
+          durationMinutes: 20,
+          practiceMinutes: 20,
+        ),
+      );
       plan = plan.copyWith(
         tasks: tasks,
         adaptationNotes: [
-          if (courseDay >= 1 && courseDay <= 40)
-            '40-day Group C revision course: day $courseDay.',
+          if (courseDay >= 1 && courseDay <= kGroupCRevisionCourseLength)
+            '$kGroupCRevisionCourseTitle: day $courseDay of $kGroupCRevisionCourseLength.',
           if (enrollment == null)
-            'Start the 40-day Group C course to add its scheduled chapters.',
+            'Start the $kGroupCRevisionCourseLength-day plan to add its scheduled chapters.',
         ],
       );
     }

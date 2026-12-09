@@ -6,6 +6,7 @@ import 'package:mpsc_combine_ai/models/test_result.dart';
 import 'package:mpsc_combine_ai/screens/result_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/daily_planner_service.dart';
+import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/test_attempt_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/test_result_repository.dart';
 import 'package:mpsc_combine_ai/utils/mcq_option_shuffle.dart';
@@ -22,6 +23,7 @@ class CbtTestScreen extends StatefulWidget {
     this.attemptProgressRepository,
     this.testResultRepository,
     this.shuffleOptions = false,
+    this.saveMistakes,
     this.refreshDemoPlanner,
   });
 
@@ -29,6 +31,7 @@ class CbtTestScreen extends StatefulWidget {
   final TestAttemptProgressRepository? attemptProgressRepository;
   final TestResultRepository? testResultRepository;
   final bool shuffleOptions;
+  final bool? saveMistakes;
   final Future<void> Function()? refreshDemoPlanner;
 
   @override
@@ -217,12 +220,14 @@ class _CbtTestScreenState extends State<CbtTestScreen>
     );
 
     try {
+      final saveMistakes = await _shouldSaveMistakes();
       await (widget.testResultRepository ?? TestResultRepository.instance)
           .saveResult(
             result,
             testId: widget.test.id,
             subjectId: widget.test.subjectId,
             chapterId: widget.test.chapterId,
+            recordMistakes: saveMistakes,
           );
     } catch (error) {
       if (mounted) {
@@ -268,6 +273,27 @@ class _CbtTestScreenState extends State<CbtTestScreen>
         ),
       ),
     );
+  }
+
+  Future<bool> _shouldSaveMistakes() async {
+    final override = widget.saveMistakes;
+    if (override != null) return override;
+    final uid = authService.currentUser?.uid;
+    if (uid == null) return false;
+    try {
+      return await groupCContentAccess.canAccessPaidContent(uid);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Could not verify paid access; wrong answers were not saved: $error',
+            ),
+          ),
+        );
+      }
+      return false;
+    }
   }
 
   Future<void> _refreshDemoPlanner() async {

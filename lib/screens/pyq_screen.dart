@@ -76,29 +76,6 @@ class _PyqScreenState extends State<PyqScreen> {
     }
   }
 
-  bool _isGroupC(PyqItem item) =>
-      item.targetGroup == 'groupC' || item.targetGroup == 'both';
-
-  Future<void> _promptEnrollment() async {
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Group C Course'),
-        content: const Text(
-          'हा प्रश्न कोर्समध्ये प्रवेश घेतलेल्या विद्यार्थ्यांसाठी आहे. '
-          'मोफत डेमोसाठी FREE DEMO चिन्ह असलेले प्रश्न उघडा.\n'
-          '(Enroll in the Group C course to unlock this item.)',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('समजले / OK'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -224,17 +201,11 @@ class _PyqScreenState extends State<PyqScreen> {
                         separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, index) {
                           final item = items[index];
-                          final locked =
-                              _isGroupC(item) &&
-                              !item.isFreePreview &&
-                              !_hasPaidAccess;
                           return Card(
                             child: ListTile(
                               leading: Icon(
-                                locked
-                                    ? Icons.lock_outline_rounded
-                                    : Icons.description_rounded,
-                                color: locked ? Colors.grey : AppColors.navy,
+                                Icons.description_rounded,
+                                color: AppColors.navy,
                               ),
                               title: Text(
                                 item.title,
@@ -253,11 +224,7 @@ class _PyqScreenState extends State<PyqScreen> {
                               ),
                               trailing: item.isFreePreview
                                   ? const _FreeDemoBadge()
-                                  : Icon(
-                                      locked
-                                          ? Icons.lock_outline_rounded
-                                          : Icons.chevron_right_rounded,
-                                    ),
+                                  : const Icon(Icons.chevron_right_rounded),
                               onTap: () => _openItem(context, item),
                             ),
                           );
@@ -272,19 +239,16 @@ class _PyqScreenState extends State<PyqScreen> {
   }
 
   Future<void> _openItem(BuildContext context, PyqItem item) async {
-    if (_isGroupC(item) && !item.isFreePreview) {
+    if (item.isStructuredQuestion) {
       if (!_accessLoaded) await _loadPaidAccess();
       if (!context.mounted) return;
-      if (!_hasPaidAccess) {
-        await _promptEnrollment();
-        return;
-      }
-    }
-    if (item.isStructuredQuestion) {
       await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
-        builder: (ctx) => _StructuredPyqAttemptSheet(item: item),
+        builder: (ctx) => _StructuredPyqAttemptSheet(
+          item: item,
+          saveMistakes: _hasPaidAccess,
+        ),
       );
       return;
     }
@@ -321,9 +285,13 @@ class _FreeDemoBadge extends StatelessWidget {
 }
 
 class _StructuredPyqAttemptSheet extends StatefulWidget {
-  const _StructuredPyqAttemptSheet({required this.item});
+  const _StructuredPyqAttemptSheet({
+    required this.item,
+    required this.saveMistakes,
+  });
 
   final PyqItem item;
+  final bool saveMistakes;
 
   @override
   State<_StructuredPyqAttemptSheet> createState() =>
@@ -343,6 +311,7 @@ class _StructuredPyqAttemptSheetState
   Future<void> _persist() async {
     if (_saved || item.isCancelled) return;
     _saved = true;
+    if (!widget.saveMistakes) return;
     try {
       await TestResultRepository.instance.savePracticeAttempt(
       title: item.title.isNotEmpty ? item.title : 'PYQ',

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
@@ -7,12 +9,36 @@ import 'package:mpsc_combine_ai/models/video_item.dart';
 import 'package:mpsc_combine_ai/rag/rag_exceptions.dart';
 import 'package:mpsc_combine_ai/services/daily_ai_usage_repository.dart';
 import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
+import 'package:mpsc_combine_ai/services/group_c_revision_course_repository.dart';
 import 'package:mpsc_combine_ai/models/test_result.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 
 void main() {
-  test('open testing mode grants paid access by default', () async {
-    expect(await GroupCContentAccess().canAccessPaidContent('anyone'), isTrue);
+  test('paid access is locked unless a student is enrolled', () async {
+    final access = GroupCContentAccess(
+      enrollmentRepository: GroupCRevisionCourseRepository(
+        firestore: FakeFirebaseFirestore(),
+      ),
+    );
+    expect(await access.canAccessPaidContent('anyone'), isFalse);
+  });
+
+  test('only an enrolled student gets paid access', () async {
+    final repository = GroupCRevisionCourseRepository(
+      firestore: FakeFirebaseFirestore(),
+    );
+    final access = GroupCContentAccess(enrollmentRepository: repository);
+
+    expect(await access.canAccessPaidContent('student'), isFalse);
+    await repository.startCourse('student');
+    expect(await access.canAccessPaidContent('student'), isTrue);
+  });
+
+  test('course enrollment cannot be self-granted by Firestore clients', () {
+    final rules = File('firestore.rules').readAsStringSync();
+    expect(rules, contains('match /revisionCourses/{courseId} {'));
+    expect(rules, contains('allow read: if isOwner(uid) || isAdmin();'));
+    expect(rules, contains('allow write: if isAdmin();'));
   });
 
   test('saved test attempt stores normalized sync fields', () async {
@@ -89,7 +115,7 @@ void main() {
       firestore = FakeFirebaseFirestore();
       repository = DailyAiUsageRepository(firestore: firestore);
     });
-    tearDown(() => openAccessForTesting = true);
+    tearDown(() => openAccessForTesting = false);
 
     test('allows five daily queries for a free user', () async {
       await firestore.collection('students').doc('free-user').set({

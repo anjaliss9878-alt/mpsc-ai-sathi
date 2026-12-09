@@ -14,6 +14,7 @@ import 'package:mpsc_combine_ai/screens/courses/courses_tab_screen.dart';
 import 'package:mpsc_combine_ai/screens/crash_course/group_c_crash_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/current_affairs_screen.dart';
 import 'package:mpsc_combine_ai/screens/home/home_main_features.dart';
+import 'package:mpsc_combine_ai/widgets/home_featured_cards.dart';
 import 'package:mpsc_combine_ai/screens/home/home_upgrade_sections.dart';
 import 'package:mpsc_combine_ai/screens/live_classes/live_classes_home_screen.dart';
 import 'package:mpsc_combine_ai/screens/mcq_practice_screen.dart';
@@ -22,7 +23,6 @@ import 'package:mpsc_combine_ai/screens/mock_tests_screen.dart';
 import 'package:mpsc_combine_ai/screens/my_performance_screen.dart';
 import 'package:mpsc_combine_ai/screens/notifications/notifications_inbox_screen.dart';
 import 'package:mpsc_combine_ai/screens/pyq_screen.dart';
-import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/revision/revision_hub_screen.dart';
 import 'package:mpsc_combine_ai/screens/search/global_search_screen.dart';
 import 'package:mpsc_combine_ai/screens/study_goal_screen.dart';
@@ -412,7 +412,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     horizontalPadding,
                     0,
                   ),
-                  child: const GroupCRevisionCourseHeroCard(),
+                  child: const HomeFeaturedCards(),
                 ),
               ),
               SliverToBoxAdapter(

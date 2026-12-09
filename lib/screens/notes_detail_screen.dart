@@ -37,18 +37,26 @@ class NotesDetailScreen extends StatefulWidget {
     required this.chapter,
     required this.topicNumber,
     this.inheritedFreeDemo = false,
+    this.repository,
+    this.mcqRepository,
   });
 
   final String subjectTitle;
   final ChapterItem chapter;
   final int topicNumber;
   final bool inheritedFreeDemo;
+  final NotesRepository? repository;
+  final McqRepository? mcqRepository;
 
   @override
   State<NotesDetailScreen> createState() => _NotesDetailScreenState();
 }
 
 class _NotesDetailScreenState extends State<NotesDetailScreen> {
+  NotesRepository get _notesRepository => widget.repository ?? notesRepository;
+  McqRepository get _mcqRepository =>
+      widget.mcqRepository ?? mcqRepository;
+
   bool? _hasGroupCAccess;
   bool _groupCAccessCheckStarted = false;
   bool? _inheritedDemo;
@@ -69,7 +77,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
     if (_inheritanceStarted) return;
     _inheritanceStarted = true;
     try {
-      final subject = await notesRepository.getSubject(
+      final subject = await _notesRepository.getSubject(
         widget.chapter.subjectId,
       );
       var isDemo = subject?.isFreeDemo == true;
@@ -79,7 +87,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
         if (!visited.add(parentId)) {
           throw StateError('Chapter ancestry contains a cycle.');
         }
-        final parent = await notesRepository.getChapter(parentId);
+        final parent = await _notesRepository.getChapter(parentId);
         if (parent == null) {
           throw StateError('Parent chapter $parentId was not found.');
         }
@@ -268,7 +276,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
         ],
       ),
       body: StreamBuilder<NoteItem?>(
-        stream: notesRepository.watchPublishedNoteForChapter(widget.chapter.id),
+        stream: _notesRepository.watchPublishedNoteForChapter(widget.chapter.id),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const ErrorState(
@@ -597,6 +605,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                 subjectTitle: widget.subjectTitle,
                 subjectId: widget.chapter.subjectId,
                 chapterId: widget.chapter.id,
+                repository: _mcqRepository,
               ),
               const SizedBox(height: 16),
               StreamBuilder<TeachingSlideDeckItem?>(
@@ -996,16 +1005,18 @@ class _RelatedMcqsSection extends StatelessWidget {
     required this.subjectTitle,
     required this.subjectId,
     required this.chapterId,
+    required this.repository,
   });
 
   final String subjectTitle;
   final String subjectId;
   final String chapterId;
+  final McqRepository repository;
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<McqItem>>(
-      stream: mcqRepository.watchPublished(),
+      stream: repository.watchPublished(),
       builder: (context, snapshot) {
         if (snapshot.hasError || !snapshot.hasData) {
           return const SizedBox.shrink();

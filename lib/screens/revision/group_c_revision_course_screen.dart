@@ -1,15 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:mpsc_combine_ai/models/chapter_item.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
+import 'package:mpsc_combine_ai/models/note_item.dart';
+import 'package:mpsc_combine_ai/models/test_item.dart';
 import 'package:mpsc_combine_ai/screens/crash_course/group_c_crash_course_screen.dart';
+import 'package:mpsc_combine_ai/screens/mcq_practice_screen.dart';
+import 'package:mpsc_combine_ai/screens/mistake_book_screen.dart';
 import 'package:mpsc_combine_ai/screens/mock_tests_screen.dart';
+import 'package:mpsc_combine_ai/screens/notes_detail_screen.dart';
 import 'package:mpsc_combine_ai/screens/planner/daily_planner_tab.dart';
-import 'package:mpsc_combine_ai/screens/pyq_screen.dart';
+import 'package:mpsc_combine_ai/screens/subject_notes_screen.dart';
 import 'package:mpsc_combine_ai/screens/weakness/ai_weakness_tracker_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/group_c_revision_course_repository.dart';
+import 'package:mpsc_combine_ai/services/mcq_repository.dart';
+import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/test_attempt_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/test_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
@@ -58,7 +66,7 @@ class GroupCRevisionCourseHeroCard extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(
-              'MPSC Combine Group C Prelims',
+              kGroupCRevisionCourseTitle,
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
                 color: Colors.white,
                 fontWeight: FontWeight.w800,
@@ -67,7 +75,7 @@ class GroupCRevisionCourseHeroCard extends StatelessWidget {
             ),
             const SizedBox(height: 5),
             Text(
-              'PYQ & Revision Course · 40-day guided plan',
+              'MPSC Combine Group C Prelims · 30-day guided plan · ₹$kGroupCRevisionCoursePrice',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 color: Colors.white.withValues(alpha: 0.86),
               ),
@@ -91,10 +99,10 @@ class GroupCRevisionCourseHeroCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'Start Course',
+                    'View ₹99 Plan',
                     style: TextStyle(fontWeight: FontWeight.w800),
                   ),
-                  Text('अभ्यास सुरू करा', style: TextStyle(fontSize: 12)),
+                  Text('30-Day Smart Revision', style: TextStyle(fontSize: 12)),
                 ],
               ),
             ),
@@ -120,11 +128,18 @@ class _GroupCRevisionCourseScreenState
     extends State<GroupCRevisionCourseScreen> {
   late final GroupCRevisionCourseRepository _repository;
   late final CrashCourseRepository _crashCourseRepository;
+  late final NotesRepository _notesRepository;
+  late final McqRepository _mcqRepository;
+  late final TestRepository _testRepository;
   late final Stream<GroupCRevisionEnrollment?>? _enrollment;
-  bool _starting = false;
-  String? _error;
 
-  String? get _uid => widget.uid ?? authService.currentUser?.uid;
+  String? get _uid {
+    final suppliedUid = widget.uid;
+    if (suppliedUid != null) {
+      return suppliedUid.isEmpty ? null : suppliedUid;
+    }
+    return authService.currentUser?.uid;
+  }
 
   @override
   void initState() {
@@ -133,71 +148,56 @@ class _GroupCRevisionCourseScreenState
     _crashCourseRepository = CrashCourseRepository(
       firestore: _repository.firestore,
     );
+    _notesRepository = NotesRepository(firestore: _repository.firestore);
+    _mcqRepository = McqRepository(firestore: _repository.firestore);
+    _testRepository = TestRepository(firestore: _repository.firestore);
     final uid = _uid;
     _enrollment = uid == null ? null : _repository.watchEnrollment(uid);
   }
 
-  Future<void> _startCourse() async {
-    final uid = _uid;
-    if (uid == null) return;
-    setState(() {
-      _starting = true;
-      _error = null;
-    });
-    try {
-      await _repository.startCourse(uid);
-    } catch (error) {
-      if (mounted) setState(() => _error = 'Could not start course: $error');
-    } finally {
-      if (mounted) setState(() => _starting = false);
-    }
+  Future<void> _showPaymentSetupNotice() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('₹99 checkout setup pending'),
+        content: const Text(
+          'Secure payment verification is not configured yet. Do not make a '
+          'payment outside the app. Paid access will be enabled after an '
+          'administrator verifies enrollment.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _openDay(GroupCRevisionDay day) async {
-    final subject = day.subject;
     late final Widget screen;
     switch (day.activity) {
-      case GroupCRevisionActivity.subjectRevision:
-        screen = GroupCCrashCourseNotesScreen(
-          subject: groupCCrashCourseSubjectForCurriculumId(
-            subject!.curriculumSubject.id,
-          ),
+      case GroupCRevisionActivity.study:
+        return;
+      case GroupCRevisionActivity.weaknessRepair:
+        screen = _GroupCWeaknessRepairScreen(title: day.title, uid: _uid);
+      case GroupCRevisionActivity.finalRevision:
+        screen = _GroupCFinalRevisionScreen(
           repository: _crashCourseRepository,
           uid: _uid,
-          canAccessPaidContent: GroupCContentAccess(
-            enrollmentRepository: _repository,
-          ).canAccessPaidContent,
         );
-      case GroupCRevisionActivity.subjectTest:
+      case GroupCRevisionActivity.fullLengthMock:
         screen = MockTestsScreen(
-          title: '${subject!.title} · Subject Test ${day.testNumber} of 2',
+          title: '${day.title} · 100 Q / 60 min',
           examId: kGroupCPrelimsExamId,
-          subjectId: subject.curriculumSubject.id,
-          courseSlotId: groupCRevisionCourseSlotId(subject, day.testNumber!),
+          courseSlotId: 'mpsc_group_c_full_length_mock_${day.testNumber}',
+          courseTestType: 'full_length',
           repository: TestRepository(firestore: _repository.firestore),
           attempts: TestAttemptProgressRepository(
             firestore: _repository.firestore,
             uid: _uid,
           ),
-          crashCourseRepository: _crashCourseRepository,
-          crashCourseSubjectId: groupCCrashCourseSubjectForCurriculumId(
-            subject.curriculumSubject.id,
-          ).id,
-          uid: _uid,
-          canAccessPaidContent: GroupCContentAccess(
-            enrollmentRepository: _repository,
-          ).canAccessPaidContent,
-        );
-      case GroupCRevisionActivity.yearWisePyq:
-        screen = const PyqScreen();
-      case GroupCRevisionActivity.weaknessDrill:
-        screen = const AiWeaknessTrackerScreen();
-      case GroupCRevisionActivity.fullLengthMock:
-        screen = const MockTestsScreen(
-          title: 'Group C Full-Length Test Series',
-          examId: kGroupCPrelimsExamId,
-          subjectId: '',
-          courseTestType: 'full_length',
         );
     }
     if (!mounted) return;
@@ -206,189 +206,968 @@ class _GroupCRevisionCourseScreenState
     ).push(MaterialPageRoute<void>(builder: (_) => screen));
   }
 
+  Widget _lockedDayCard(
+    GroupCRevisionDay day,
+    VoidCallback onTap, {
+    String? title,
+  }) => Card(
+    child: ListTile(
+      leading: CircleAvatar(
+        child: Icon(Icons.lock_outline_rounded, color: AppColors.gold),
+      ),
+      title: Text(title ?? 'Day ${day.day} · ${_dayTitle(day)}'),
+      subtitle: const Text('Unlock Mission 24 Jan access for ₹99'),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: onTap,
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final uid = _uid;
-    if (uid == null || _enrollment == null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('40-Day Group C Revision')),
-        body: const Center(child: Text('Sign in to enroll in this course.')),
-      );
-    }
-    return Scaffold(
-      appBar: AppBar(title: const Text('40-Day Group C Revision')),
-      body: Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: Card(
-            child: ListTile(
-              leading: const Icon(Icons.lock_open_rounded),
-              title: const Text('Free Demo / मोफत डेमो चाचणी'),
-              subtitle: const Text('FREE DEMO · Practice note and mini test'),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => GroupCFreeDemoScreen(
-                    repository: _crashCourseRepository,
-                    uid: uid,
-                    canAccessPaidContent: GroupCContentAccess(
-                      enrollmentRepository: _repository,
-                    ).canAccessPaidContent,
-                  ),
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text(kGroupCRevisionCourseTitle),
+          bottom: const TabBar(
+            isScrollable: true,
+            tabs: [
+              Tab(text: '३०-दिवस प्लॅन (30-Day Plan)'),
+              Tab(text: 'विषयनिहाय (Subject-Wise)'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [_buildPlanTab(uid), _buildSubjectWiseTab(uid)],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPlanTab(String? uid) => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+        child: Card(
+          child: ListTile(
+            leading: const Icon(Icons.lock_open_rounded),
+            title: const Text('Free Demo / मोफत डेमो चाचणी'),
+            subtitle: const Text('FREE DEMO · Practice note and mini test'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => GroupCFreeDemoScreen(
+                  repository: _crashCourseRepository,
+                  uid: uid,
+                  canAccessPaidContent: GroupCContentAccess(
+                    enrollmentRepository: _repository,
+                  ).canAccessPaidContent,
                 ),
               ),
             ),
           ),
         ),
-        Expanded(child: StreamBuilder<GroupCRevisionEnrollment?>(
-        stream: _enrollment,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(
-                  'Could not load course enrollment.\n${snapshot.error}',
-                ),
+      ),
+      Expanded(
+        child: _enrollment == null
+            ? _buildPlanDays(uid, null)
+            : StreamBuilder<GroupCRevisionEnrollment?>(
+                stream: _enrollment,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Text(
+                          'Could not load course enrollment.\n${snapshot.error}',
+                        ),
+                      ),
+                    );
+                  }
+                  if (snapshot.connectionState == ConnectionState.waiting &&
+                      !snapshot.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  return _buildPlanDays(uid, snapshot.data);
+                },
               ),
-            );
-          }
-          if (snapshot.connectionState == ConnectionState.waiting &&
-              !snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final enrollment = snapshot.data;
-          final currentDay = enrollment?.dayNumber() ?? 0;
-          return ListView(
+      ),
+    ],
+  );
+
+  Widget _buildPlanDays(String? uid, GroupCRevisionEnrollment? enrollment) {
+    final currentDay = enrollment?.dayNumber() ?? 0;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: Padding(
             padding: const EdgeInsets.all(16),
-            children: [
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        kGroupCRevisionCourseTitle,
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        '7 subjects · 14 subject-wise tests · 8 year-wise PYQ days · '
-                        '3 weakness-drill days · 3 full-length mock days',
-                      ),
-                      const SizedBox(height: 12),
-                      if (enrollment == null)
-                        FilledButton.icon(
-                          onPressed: _starting ? null : _startCourse,
-                          icon: const Icon(Icons.play_arrow_rounded),
-                          label: Text(
-                            _starting ? 'Starting…' : 'Start 40-day course',
-                          ),
-                        )
-                      else if (currentDay > 40)
-                        const Text(
-                          'Course complete · You can revisit any day below.',
-                        )
-                      else
-                        Text(
-                          'Day ${currentDay.clamp(1, 40)} of 40 · '
-                          'Started ${enrollment.startedAt.toIso8601String().substring(0, 10)}',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      if (_error != null) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          _error!,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                      ],
-                    ],
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  kGroupCRevisionCourseTitle,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  '30 days · 7 subjects · 14 subject tests · 3 weakness repair days · '
+                  '3 full-length CBT mocks · ₹99',
+                ),
+                const SizedBox(height: 12),
+                if (enrollment == null)
+                  FilledButton.icon(
+                    onPressed: _showPaymentSetupNotice,
+                    icon: const Icon(Icons.lock_open_rounded),
+                    label: const Text('Unlock for ₹99'),
+                  )
+                else if (currentDay > kGroupCRevisionCourseLength)
+                  const Text('Course complete · You can revisit any day below.')
+                else
+                  Text(
+                    'Day ${currentDay.clamp(1, kGroupCRevisionCourseLength)} '
+                    'of $kGroupCRevisionCourseLength · Starts '
+                    '${enrollment.startedAt.toIso8601String().substring(0, 10)}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        for (final day in groupCRevisionCourseDays)
+          if (enrollment == null && day.day > 2)
+            _lockedDayCard(day, _showPaymentSetupNotice)
+          else if (day.activity == GroupCRevisionActivity.study)
+            _GroupCRevisionStudyDayContent(
+              day: day,
+              notesRepository: _notesRepository,
+              mcqRepository: _mcqRepository,
+              testRepository: _testRepository,
+              enrollmentRepository: _repository,
+              fallback: _GroupCRevisionStudyDayCard(
+                day: day,
+                courseRepository: _crashCourseRepository,
+                enrollmentRepository: _repository,
+                uid: uid,
+                canAccessPaidContent: GroupCContentAccess(
+                  enrollmentRepository: _repository,
+                ).canAccessPaidContent,
+              ),
+              uid: uid,
+              canAccessPaidContent: GroupCContentAccess(
+                enrollmentRepository: _repository,
+              ).canAccessPaidContent,
+            )
+          else
+            Card(
+              child: ListTile(
+                leading: CircleAvatar(child: Text('${day.day}')),
+                title: Text(_dayTitle(day)),
+                subtitle: Text(_daySubtitle(day)),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => _openDay(day),
+              ),
+            ),
+        if (enrollment != null)
+          Card(
+            child: ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.timer_rounded)),
+              title: const Text('Full-Length Test Series'),
+              subtitle: const Text(
+                '100 questions · 60 minutes · attempt status and '
+                'subject-wise breakdown',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => MockTestsScreen(
+                    title: 'Group C Full-Length Test Series',
+                    examId: kGroupCPrelimsExamId,
+                    courseTestType: 'full_length',
+                    repository: _testRepository,
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
-              for (final day in groupCRevisionCourseDays)
-                Card(
-                  child: ListTile(
-                    leading: CircleAvatar(child: Text('${day.day}')),
-                    title: Text(_dayTitle(day)),
-                    subtitle: Text(_daySubtitle(day)),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => _openDay(day),
-                  ),
-                ),
-              Card(
-                child: ListTile(
-                  leading: const CircleAvatar(child: Icon(Icons.timer_rounded)),
-                  title: const Text('Full-Length Test Series'),
-                  subtitle: const Text(
-                    '100 questions · 60 minutes · attempt status and '
-                    'subject-wise breakdown',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const MockTestsScreen(
-                        title: 'Group C Full-Length Test Series',
-                        examId: kGroupCPrelimsExamId,
-                        courseTestType: 'full_length',
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const DailyPlannerTab(),
-                  ),
-                ),
-                icon: const Icon(Icons.calendar_month_rounded),
-                label: const Text('Open Daily Planner'),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const AiWeaknessTrackerScreen(),
-                  ),
-                ),
-                icon: const Icon(Icons.track_changes_rounded),
-                label: const Text('Open Weakness Tracker'),
-              ),
-            ],
-          );
-        },
-      )),
-      ]),
+            ),
+          ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const DailyPlannerTab()),
+          ),
+          icon: const Icon(Icons.calendar_month_rounded),
+          label: const Text('Open Daily Planner'),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const AiWeaknessTrackerScreen(),
+            ),
+          ),
+          icon: const Icon(Icons.track_changes_rounded),
+          label: const Text('Open Weakness Tracker'),
+        ),
+      ],
     );
   }
+
+  Widget _buildSubjectWiseTab(String? uid) => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => MockTestsScreen(
+                  title: 'Subject & Mock Tests',
+                  examId: kGroupCPrelimsExamId,
+                  repository: _testRepository,
+                  attempts: TestAttemptProgressRepository(
+                    firestore: _repository.firestore,
+                    uid: uid,
+                  ),
+                  uid: uid,
+                  canAccessPaidContent: GroupCContentAccess(
+                    enrollmentRepository: _repository,
+                  ).canAccessPaidContent,
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.fact_check_outlined),
+            label: const Text('Subject / Mock Tests'),
+          ),
+        ),
+      ),
+      Expanded(
+        child: SubjectNotesScreen(
+          key: const ValueKey('mission-subject-wise-browser'),
+          examId: kGroupCPrelimsExamId,
+          stageId: kExamStagePrelims,
+          paperId: kGroupCPrelimsPaper,
+          embedded: true,
+          repository: _notesRepository,
+        ),
+      ),
+    ],
+  );
 }
 
 String _dayTitle(GroupCRevisionDay day) {
-  final subject = day.subject;
-  if (day.activity == GroupCRevisionActivity.subjectTest) {
-    return 'Day ${day.day} · ${subject!.title} Test ${day.testNumber} of 2';
-  }
   if (day.activity == GroupCRevisionActivity.fullLengthMock) {
-    return 'Day ${day.day} · Full-Length Mock ${day.testNumber} of 3';
+    return 'Day ${day.day} · ${day.title}';
   }
   return 'Day ${day.day} · ${day.title}';
 }
 
 String _daySubtitle(GroupCRevisionDay day) {
-  return switch (day.activity) {
-    GroupCRevisionActivity.subjectRevision => 'Subject revision',
-    GroupCRevisionActivity.subjectTest =>
-      'Open published ${day.subject!.title} tests',
-    GroupCRevisionActivity.yearWisePyq => 'Practice available PYQs by year',
-    GroupCRevisionActivity.weaknessDrill =>
-      'Re-attempt topics ranked by your Weakness Tracker',
-    GroupCRevisionActivity.fullLengthMock =>
-      'Open published Group C full-length tests',
-  };
+  switch (day.activity) {
+    case GroupCRevisionActivity.study:
+      return [
+        if (day.testNumber != null)
+          'Topic MCQs + Subject Test ${day.testNumber} of 2',
+        if (day.testNumber == null) 'Chapter notes + Topic MCQs',
+      ].join(' · ');
+    case GroupCRevisionActivity.weaknessRepair:
+      return 'Auto Mistake Book + AI Weakness Tracker · No new chapters';
+    case GroupCRevisionActivity.fullLengthMock:
+      return '100 questions · 60 minutes · Error Analysis';
+    case GroupCRevisionActivity.finalRevision:
+      return 'No new study · Red-Zone Mistake Book + high-yield notes';
+  }
+}
+
+class _GroupCRevisionStudyDayContent extends StatelessWidget {
+  const _GroupCRevisionStudyDayContent({
+    required this.day,
+    required this.notesRepository,
+    required this.mcqRepository,
+    required this.testRepository,
+    required this.enrollmentRepository,
+    required this.fallback,
+    required this.uid,
+    required this.canAccessPaidContent,
+  });
+
+  final GroupCRevisionDay day;
+  final NotesRepository notesRepository;
+  final McqRepository mcqRepository;
+  final TestRepository testRepository;
+  final GroupCRevisionCourseRepository enrollmentRepository;
+  final Widget fallback;
+  final String? uid;
+  final Future<bool> Function(String uid) canAccessPaidContent;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<List<ChapterItem>>(
+    stream: notesRepository.watchPublishedChapters(
+      groupCRevisionSubjectIdForDay(day),
+    ),
+    builder: (context, snapshot) {
+      final chapters = snapshot.data ?? const <ChapterItem>[];
+      if (snapshot.hasError || chapters.isEmpty) return fallback;
+      return _LegacyGroupCRevisionStudyDayCard(
+        day: day,
+        chapters: chapters,
+        notesRepository: notesRepository,
+        mcqRepository: mcqRepository,
+        testRepository: testRepository,
+        enrollmentRepository: enrollmentRepository,
+        uid: uid,
+        canAccessPaidContent: canAccessPaidContent,
+      );
+    },
+  );
+}
+
+class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
+  const _LegacyGroupCRevisionStudyDayCard({
+    required this.day,
+    required this.chapters,
+    required this.notesRepository,
+    required this.mcqRepository,
+    required this.testRepository,
+    required this.enrollmentRepository,
+    required this.uid,
+    required this.canAccessPaidContent,
+  });
+
+  final GroupCRevisionDay day;
+  final List<ChapterItem> chapters;
+  final NotesRepository notesRepository;
+  final McqRepository mcqRepository;
+  final TestRepository testRepository;
+  final GroupCRevisionCourseRepository enrollmentRepository;
+  final String? uid;
+  final Future<bool> Function(String uid) canAccessPaidContent;
+
+  Future<void> _toggleItem(
+    BuildContext context,
+    String itemId,
+    bool complete,
+  ) async {
+    final userId = uid;
+    if (userId == null || userId.isEmpty) return;
+    try {
+      await enrollmentRepository.setDayChecklistItem(
+        uid: userId,
+        day: day.day,
+        itemId: itemId,
+        complete: complete,
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save day progress: $error')),
+      );
+    }
+  }
+
+  NoteItem? _noteForChapter(List<NoteItem> notes, ChapterItem chapter) =>
+      notes.where((note) {
+        return note.chapterId == chapter.id || note.topicId == chapter.id;
+      }).firstOrNull;
+
+  @override
+  Widget build(BuildContext context) {
+    final assigned = groupCRevisionLegacyChaptersForDay(
+      day: day,
+      orderedChapters: chapters,
+    );
+    final subjectTests = day.testNumber == null
+        ? Stream.value(const <TestItem>[])
+        : testRepository.watchPublished(
+            examId: kGroupCPrelimsExamId,
+            subjectId: groupCRevisionSubjectIdForDay(day),
+          );
+    return StreamBuilder<List<TestItem>>(
+      stream: subjectTests,
+      builder: (context, testSnapshot) {
+        final assignedTests = groupCRevisionSubjectTestsForDay(
+          day: day,
+          orderedTests: testSnapshot.data ?? const <TestItem>[],
+        );
+        return StreamBuilder<List<NoteItem>>(
+          stream: notesRepository.watchPublishedNotes(),
+          builder: (context, noteSnapshot) {
+            final notes = noteSnapshot.data ?? const <NoteItem>[];
+            return StreamBuilder<Set<String>>(
+              stream: enrollmentRepository.watchDayChecklist(
+                uid ?? '',
+                day.day,
+              ),
+              builder: (context, progressSnapshot) {
+                final completed = progressSnapshot.data ?? const <String>{};
+                final total =
+                    assigned.length + (day.testNumber == null ? 0 : 1);
+                final doneCount =
+                    assigned
+                        .where(
+                          (chapter) =>
+                              completed.contains('chapter:${chapter.id}'),
+                        )
+                        .length +
+                    (day.testNumber != null &&
+                            completed.contains('subject-test:${day.testNumber}')
+                        ? 1
+                        : 0);
+                final progress = total == 0 ? 0.0 : doneCount / total;
+                return Card(
+                  child: ExpansionTile(
+                    leading: CircleAvatar(child: Text('${day.day}')),
+                    title: Text(_dayTitle(day)),
+                    subtitle: Text(
+                      '$doneCount / $total complete · ${(progress * 100).round()}% · '
+                      '${assigned.length} chapters'
+                      '${day.testNumber == null ? '' : ' · Subject Test ${day.testNumber}'}',
+                    ),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: LinearProgressIndicator(value: progress),
+                      ),
+                      if (assigned.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(16),
+                          child: Text(
+                            'No uploaded chapters are assigned to this day yet.',
+                          ),
+                        ),
+                      for (var index = 0; index < assigned.length; index++)
+                        _legacyChapterTile(
+                          context,
+                          assigned[index],
+                          _noteForChapter(notes, assigned[index]),
+                          index + 1,
+                          completed.contains('chapter:${assigned[index].id}'),
+                        ),
+                      if (day.testNumber case final testNumber?)
+                        CheckboxListTile(
+                          value: completed.contains('subject-test:$testNumber'),
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: Text(
+                            '${groupCRevisionTestSubjectTitle(day)} · Subject Test '
+                            '$testNumber of 2',
+                          ),
+                          subtitle: const Text(
+                            'Open existing subject and mock tests',
+                          ),
+                          secondary: IconButton(
+                            tooltip: 'Open Subject Test $testNumber',
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => MockTestsScreen(
+                                  title:
+                                      '${groupCRevisionTestSubjectTitle(day)} · '
+                                      'Subject Test $testNumber',
+                                  examId: kGroupCPrelimsExamId,
+                                  subjectId: groupCRevisionSubjectIdForDay(day),
+                                  testIds: [
+                                    for (final test in assignedTests) test.id,
+                                  ],
+                                  repository: testRepository,
+                                  attempts: TestAttemptProgressRepository(
+                                    firestore: enrollmentRepository.firestore,
+                                    uid: uid,
+                                  ),
+                                  uid: uid,
+                                  canAccessPaidContent: canAccessPaidContent,
+                                  freePreview: day.day <= 2,
+                                ),
+                              ),
+                            ),
+                            icon: const Icon(Icons.open_in_new),
+                          ),
+                          onChanged: uid == null
+                              ? null
+                              : (value) => _toggleItem(
+                                  context,
+                                  'subject-test:$testNumber',
+                                  value ?? false,
+                                ),
+                        ),
+                      const SizedBox(height: 8),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _legacyChapterTile(
+    BuildContext context,
+    ChapterItem chapter,
+    NoteItem? note,
+    int topicNumber,
+    bool completed,
+  ) {
+    final subjectId = chapter.subjectId;
+    final canOpenNotes =
+        note != null ||
+        chapter.pdfUrl.isNotEmpty ||
+        chapter.revisionNotes.isNotEmpty ||
+        chapter.aiSummary.isNotEmpty;
+    return CheckboxListTile(
+      value: completed,
+      controlAffinity: ListTileControlAffinity.leading,
+      title: Text(chapter.title),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              OutlinedButton.icon(
+                onPressed: canOpenNotes
+                    ? () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => NotesDetailScreen(
+                            subjectTitle: day.subject!.title,
+                            chapter: chapter,
+                            topicNumber: topicNumber,
+                            inheritedFreeDemo: day.day <= 2,
+                            repository: notesRepository,
+                            mcqRepository: mcqRepository,
+                          ),
+                        ),
+                      )
+                    : null,
+                icon: const Icon(Icons.description_outlined),
+                label: const Text('Printable Notes'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => McqPracticeScreen(
+                      subjectId: subjectId,
+                      chapterId: chapter.id,
+                      examId: kGroupCPrelimsExamId,
+                      repository: mcqRepository,
+                    ),
+                  ),
+                ),
+                icon: const Icon(Icons.quiz_outlined),
+                label: const Text('Topic MCQ / PYQ'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => MockTestsScreen(
+                      title: '${chapter.title} · Topic Tests',
+                      examId: kGroupCPrelimsExamId,
+                      subjectId: subjectId,
+                      chapterId: chapter.id,
+                      repository: testRepository,
+                      attempts: TestAttemptProgressRepository(
+                        firestore: enrollmentRepository.firestore,
+                        uid: uid,
+                      ),
+                      uid: uid,
+                      canAccessPaidContent: canAccessPaidContent,
+                      freePreview: day.day <= 2,
+                    ),
+                  ),
+                ),
+                icon: const Icon(Icons.fact_check_outlined),
+                label: const Text('Topic Tests'),
+              ),
+            ],
+          ),
+          if (!canOpenNotes)
+            const Text(
+              'Printable notes have not been uploaded for this chapter.',
+            ),
+        ],
+      ),
+      onChanged: uid == null
+          ? null
+          : (value) =>
+                _toggleItem(context, 'chapter:${chapter.id}', value ?? false),
+    );
+  }
+}
+
+class _GroupCRevisionStudyDayCard extends StatelessWidget {
+  const _GroupCRevisionStudyDayCard({
+    required this.day,
+    required this.courseRepository,
+    required this.enrollmentRepository,
+    required this.uid,
+    required this.canAccessPaidContent,
+  });
+
+  final GroupCRevisionDay day;
+  final CrashCourseRepository courseRepository;
+  final GroupCRevisionCourseRepository enrollmentRepository;
+  final String? uid;
+  final Future<bool> Function(String uid) canAccessPaidContent;
+
+  Future<void> _toggleItem(
+    BuildContext context,
+    String itemId,
+    bool complete,
+  ) async {
+    final userId = uid;
+    if (userId == null || userId.isEmpty) return;
+    try {
+      await enrollmentRepository.setDayChecklistItem(
+        uid: userId,
+        day: day.day,
+        itemId: itemId,
+        complete: complete,
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save day progress: $error')),
+      );
+    }
+  }
+
+  GroupCCrashCourseNote? _noteForChapter(
+    List<GroupCCrashCourseNote> notes,
+    CrashCourseItem chapter,
+  ) => notes.where((note) {
+    final title = chapter.title.trim().toLowerCase();
+    return note.chapterId == chapter.id ||
+        note.chapterTitle.trim().toLowerCase() == title ||
+        note.title.trim().toLowerCase() == title;
+  }).firstOrNull;
+
+  String _curriculumSubjectId() => groupCRevisionSubjectIdForDay(day);
+
+  @override
+  Widget build(BuildContext context) {
+    final subject = day.subject!;
+    return StreamBuilder<List<CrashCourseItem>>(
+      stream: courseRepository.chapters(subject.courseSubjectId),
+      builder: (context, chapterSnapshot) {
+        if (chapterSnapshot.hasError) {
+          return Card(
+            child: ListTile(
+              leading: const Icon(Icons.error_outline),
+              title: Text('Day ${day.day} · ${day.title}'),
+              subtitle: Text(
+                'Could not load chapters: ${chapterSnapshot.error}',
+              ),
+            ),
+          );
+        }
+        if (!chapterSnapshot.hasData) {
+          return const Card(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          );
+        }
+        final chapters = groupCRevisionChaptersForDay(
+          day: day,
+          orderedChapters: chapterSnapshot.data!,
+        );
+        return StreamBuilder<List<GroupCCrashCourseNote>>(
+          stream: courseRepository.notes(subject.courseSubjectId),
+          builder: (context, noteSnapshot) {
+            if (noteSnapshot.hasError) {
+              return Card(
+                child: ListTile(
+                  leading: const Icon(Icons.error_outline),
+                  title: Text('Day ${day.day} · ${day.title}'),
+                  subtitle: Text('Could not load notes: ${noteSnapshot.error}'),
+                ),
+              );
+            }
+            if (!noteSnapshot.hasData) {
+              return const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              );
+            }
+            final notes = noteSnapshot.data!;
+            return StreamBuilder<Set<String>>(
+              stream: enrollmentRepository.watchDayChecklist(
+                uid ?? '',
+                day.day,
+              ),
+              builder: (context, progressSnapshot) {
+                final completed = progressSnapshot.data ?? const <String>{};
+                final total =
+                    chapters.length + (day.testNumber == null ? 0 : 1);
+                final doneCount =
+                    chapters
+                        .where(
+                          (chapter) =>
+                              completed.contains('chapter:${chapter.id}'),
+                        )
+                        .length +
+                    (day.testNumber != null &&
+                            completed.contains('subject-test:${day.testNumber}')
+                        ? 1
+                        : 0);
+                final progress = total == 0 ? 0.0 : doneCount / total;
+                return Card(
+                  child: ExpansionTile(
+                    leading: CircleAvatar(child: Text('${day.day}')),
+                    title: Text(_dayTitle(day)),
+                    subtitle: Text(
+                      '$doneCount / $total complete · ${(progress * 100).round()}% · '
+                      '${chapters.length} chapters'
+                      '${day.testNumber == null ? '' : ' · Subject Test ${day.testNumber}'}',
+                    ),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: LinearProgressIndicator(value: progress),
+                      ),
+                      if (chapters.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(16),
+                          child: Text(
+                            'No uploaded chapters are assigned to this day yet.',
+                          ),
+                        ),
+                      for (final chapter in chapters)
+                        _chapterChecklistTile(
+                          context: context,
+                          chapter: chapter,
+                          note: _noteForChapter(notes, chapter),
+                          completed: completed.contains(
+                            'chapter:${chapter.id}',
+                          ),
+                        ),
+                      if (day.testNumber case final testNumber?)
+                        _subjectTestChecklistTile(
+                          context: context,
+                          subject: subject,
+                          testNumber: testNumber,
+                          completed: completed.contains(
+                            'subject-test:$testNumber',
+                          ),
+                        ),
+                      const SizedBox(height: 8),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _chapterChecklistTile({
+    required BuildContext context,
+    required CrashCourseItem chapter,
+    required GroupCCrashCourseNote? note,
+    required bool completed,
+  }) => CheckboxListTile(
+    value: completed,
+    controlAffinity: ListTileControlAffinity.leading,
+    title: Text(chapter.title),
+    subtitle: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            OutlinedButton.icon(
+              onPressed: note == null
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => GroupCCrashCourseNoteScreen(
+                          subjectId: day.subject!.courseSubjectId,
+                          noteId: note.id,
+                          repository: courseRepository,
+                          uid: uid,
+                          canAccessPaidContent: canAccessPaidContent,
+                          forceFreePreview: day.day <= 2,
+                        ),
+                      ),
+                    ),
+              icon: const Icon(Icons.description_outlined),
+              label: const Text('Printable Notes'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => MockTestsScreen(
+                    title: '${chapter.title} · Topic MCQ / PYQ',
+                    examId: kGroupCPrelimsExamId,
+                    subjectId: _curriculumSubjectId(),
+                    chapterId: chapter.id,
+                    repository: TestRepository(
+                      firestore: courseRepository.firestore,
+                    ),
+                    crashCourseRepository: courseRepository,
+                    crashCourseSubjectId: day.subject!.courseSubjectId,
+                    uid: uid,
+                    canAccessPaidContent: canAccessPaidContent,
+                    freePreview: day.day <= 2,
+                  ),
+                ),
+              ),
+              icon: const Icon(Icons.quiz_outlined),
+              label: const Text('Topic MCQ / PYQ'),
+            ),
+          ],
+        ),
+        if (note == null)
+          const Text(
+            'Printable notes have not been uploaded for this chapter.',
+          ),
+      ],
+    ),
+    onChanged: uid == null
+        ? null
+        : (value) =>
+              _toggleItem(context, 'chapter:${chapter.id}', value ?? false),
+  );
+
+  Widget _subjectTestChecklistTile({
+    required BuildContext context,
+    required GroupCRevisionSubject subject,
+    required int testNumber,
+    required bool completed,
+  }) => CheckboxListTile(
+    value: completed,
+    controlAffinity: ListTileControlAffinity.leading,
+    title: Text(
+      '${groupCRevisionTestSubjectTitle(day)} · Subject Test $testNumber of 2',
+    ),
+    subtitle: const Text('Open published subject test and record completion'),
+    secondary: IconButton(
+      tooltip: 'Open Subject Test $testNumber',
+      onPressed: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => MockTestsScreen(
+            title:
+                '${groupCRevisionTestSubjectTitle(day)} · Subject Test $testNumber of 2',
+            examId: kGroupCPrelimsExamId,
+            subjectId: _curriculumSubjectId(),
+            courseSlotId: groupCRevisionCourseSlotId(subject, testNumber),
+            repository: TestRepository(firestore: courseRepository.firestore),
+            attempts: TestAttemptProgressRepository(
+              firestore: courseRepository.firestore,
+              uid: uid,
+            ),
+            crashCourseRepository: courseRepository,
+            crashCourseSubjectId: subject.courseSubjectId,
+            uid: uid,
+            canAccessPaidContent: canAccessPaidContent,
+            freePreview: day.day <= 2,
+          ),
+        ),
+      ),
+      icon: const Icon(Icons.open_in_new),
+    ),
+    onChanged: uid == null
+        ? null
+        : (value) =>
+              _toggleItem(context, 'subject-test:$testNumber', value ?? false),
+  );
+}
+
+class _GroupCWeaknessRepairScreen extends StatelessWidget {
+  const _GroupCWeaknessRepairScreen({required this.title, required this.uid});
+
+  final String title;
+  final String? uid;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(title)),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text(
+          'No new chapters today. Repair weak areas and review errors.',
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.menu_book_outlined),
+            title: const Text('Auto Mistake Book'),
+            subtitle: const Text('Review wrong and skipped questions'),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => MistakeBookScreen(uid: uid),
+              ),
+            ),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.track_changes_rounded),
+            title: const Text('AI Weakness Tracker'),
+            subtitle: const Text('Review subject-wise weak topics'),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AiWeaknessTrackerScreen(),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _GroupCFinalRevisionScreen extends StatelessWidget {
+  const _GroupCFinalRevisionScreen({
+    required this.repository,
+    required this.uid,
+  });
+
+  final CrashCourseRepository repository;
+  final String? uid;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Final Revision Day · Day 30')),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text(
+          'No new study today. Review your Red-Zone Mistake Book and quick high-yield notes.',
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.menu_book_outlined),
+            title: const Text('Red-Zone Mistake Book'),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => MistakeBookScreen(uid: uid),
+              ),
+            ),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.description_outlined),
+            title: const Text('Open all subject notes'),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    GroupCCrashCourseScreen(repository: repository, uid: uid),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }

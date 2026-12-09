@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
 import 'package:mpsc_combine_ai/screens/ai_teacher_classroom/ai_teacher_classroom_screen.dart';
 import 'package:mpsc_combine_ai/screens/mcq_practice_screen.dart';
 import 'package:mpsc_combine_ai/screens/crash_course/group_c_crash_course_screen.dart';
@@ -11,6 +12,7 @@ import 'package:mpsc_combine_ai/screens/study_planner_screen.dart';
 import 'package:mpsc_combine_ai/screens/syllabus/syllabus_subject_screen.dart';
 import 'package:mpsc_combine_ai/services/ai_weakness_tracker.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
+import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
@@ -20,7 +22,16 @@ import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 
 /// Student weakness overview from real tests + classroom quizzes + syllabus.
 class AiWeaknessTrackerScreen extends StatefulWidget {
-  const AiWeaknessTrackerScreen({super.key});
+  const AiWeaknessTrackerScreen({
+    super.key,
+    this.uid,
+    this.canAccessPaidContent,
+    this.tracker,
+  });
+
+  final String? uid;
+  final Future<bool> Function(String uid)? canAccessPaidContent;
+  final AiWeaknessTracker? tracker;
 
   @override
   State<AiWeaknessTrackerScreen> createState() =>
@@ -30,14 +41,20 @@ class AiWeaknessTrackerScreen extends StatefulWidget {
 class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
   late final String? _uid;
   Stream<WeaknessSnapshot>? _stream;
+  Future<bool>? _paidAccess;
+  late final AiWeaknessTracker _tracker = widget.tracker ?? aiWeaknessTracker;
   int _retry = 0;
 
   @override
   void initState() {
     super.initState();
-    final uid = authService.currentUser?.uid;
+    final uid = widget.uid ?? authService.currentUser?.uid;
     _uid = uid;
-    _stream = uid == null ? null : aiWeaknessTracker.watch(uid);
+    _stream = uid == null ? null : _tracker.watch(uid);
+    _paidAccess = uid == null
+        ? null
+        : (widget.canAccessPaidContent ??
+              groupCContentAccess.canAccessPaidContent)(uid);
   }
 
   void _reload() {
@@ -45,7 +62,7 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
     setState(() {
       _retry++;
       if (uid != null) {
-        _stream = aiWeaknessTracker.watch(uid);
+        _stream = _tracker.watch(uid);
       }
     });
   }
@@ -72,7 +89,47 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
       appBar: AppBar(title: const Text('AI Weakness Tracker')),
       body: uid == null
           ? const ErrorState(message: 'Sign in to view your weakness analysis.')
-          : StreamBuilder<WeaknessSnapshot>(
+          : FutureBuilder<bool>(
+              future: _paidAccess,
+              builder: (context, accessSnapshot) {
+                if (accessSnapshot.hasError) {
+                  return ErrorState(
+                    message:
+                        'Could not verify Mission 24 Jan access.\n'
+                        '${accessSnapshot.error}',
+                  );
+                }
+                if (!accessSnapshot.hasData) return const LoadingState();
+                if (!accessSnapshot.data!) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.lock_outline_rounded, size: 40),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'AI Weakness Tracker deep topic insights are '
+                                'included in Mission 24 Jan · ₹99.',
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 12),
+                              OutlinedButton(
+                                onPressed: _openRevisionCourse,
+                                child: const Text('View ₹99 Mission'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }
+                return StreamBuilder<WeaknessSnapshot>(
               key: ValueKey(_retry),
               stream: _stream,
               builder: (context, snapshot) {
@@ -119,7 +176,7 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
                     OutlinedButton.icon(
                       onPressed: _openRevisionCourse,
                       icon: const Icon(Icons.flag_rounded),
-                      label: const Text('40-Day Group C Revision + PYQ Course'),
+                      label: const Text(kGroupCRevisionCourseTitle),
                     ),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
@@ -178,6 +235,8 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
                   ],
                 );
               },
+                );
+              },
             ),
     );
   }
@@ -195,17 +254,21 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
     WeaknessAction action,
     TopicWeaknessReport topic,
   ) async {
-    final courseNote = groupCCrashCourseSubjects.any((s) => s.id == topic.subjectId);
+    final courseNote = groupCCrashCourseSubjects.any(
+      (s) => s.id == topic.subjectId,
+    );
     if (courseNote &&
         topic.chapterId.isNotEmpty &&
         (action.kind == WeaknessActionKind.revise ||
             action.kind == WeaknessActionKind.mcq)) {
-      await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => GroupCCrashCourseNoteScreen(
-          subjectId: topic.subjectId,
-          noteId: topic.chapterId,
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => GroupCCrashCourseNoteScreen(
+            subjectId: topic.subjectId,
+            noteId: topic.chapterId,
+          ),
         ),
-      ));
+      );
       return;
     }
     switch (action.kind) {
@@ -499,38 +562,52 @@ class _TopicTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      child: Column(children: [
-      ListTile(
-        title: Text(
-          topic.label,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        subtitle: Text(
-          topic.hasPerformance
-              ? '${topic.subjectTitle.isEmpty ? '' : '${topic.subjectTitle} · '}'
-                    'Overall ${topic.accuracyPercent.round()}% · '
-                    'Latest ${topic.latestPercent.round()}% · '
-                    'Best ${topic.bestPercent.round()}% · '
-                    '${topic.attempted} questions · '
-                    'Correct ${topic.correct} / Wrong ${topic.wrong} · '
-                    '${topic.band.label} · ${topic.trend.label}'
-                    '${topic.syllabusStatus == null ? '' : ' · ${_statusMr(topic.syllabusStatus!)}'}'
-              : 'Not enough data',
-        ),
-        trailing: _BandChip(band: topic.band),
+      child: Column(
+        children: [
+          ListTile(
+            title: Text(
+              topic.label,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            subtitle: Text(
+              topic.hasPerformance
+                  ? '${topic.subjectTitle.isEmpty ? '' : '${topic.subjectTitle} · '}'
+                        'Overall ${topic.accuracyPercent.round()}% · '
+                        'Latest ${topic.latestPercent.round()}% · '
+                        'Best ${topic.bestPercent.round()}% · '
+                        '${topic.attempted} questions · '
+                        'Correct ${topic.correct} / Wrong ${topic.wrong} · '
+                        '${topic.band.label} · ${topic.trend.label}'
+                        '${topic.syllabusStatus == null ? '' : ' · ${_statusMr(topic.syllabusStatus!)}'}'
+                  : 'Not enough data',
+            ),
+            trailing: _BandChip(band: topic.band),
+          ),
+          if (topic.band != WeaknessBand.strong)
+            Wrap(
+              children: [
+                TextButton(
+                  onPressed: () => onAction(
+                    const WeaknessAction(
+                      kind: WeaknessActionKind.revise,
+                      label: 'Revise Notes',
+                    ),
+                  ),
+                  child: const Text('Revise Notes'),
+                ),
+                TextButton(
+                  onPressed: () => onAction(
+                    const WeaknessAction(
+                      kind: WeaknessActionKind.mcq,
+                      label: 'Practice MCQs',
+                    ),
+                  ),
+                  child: const Text('Practice MCQs'),
+                ),
+              ],
+            ),
+        ],
       ),
-      if (topic.band != WeaknessBand.strong)
-        Wrap(children: [
-          TextButton(
-            onPressed: () => onAction(const WeaknessAction(kind: WeaknessActionKind.revise, label: 'Revise Notes')),
-            child: const Text('Revise Notes'),
-          ),
-          TextButton(
-            onPressed: () => onAction(const WeaknessAction(kind: WeaknessActionKind.mcq, label: 'Practice MCQs')),
-            child: const Text('Practice MCQs'),
-          ),
-        ]),
-      ]),
     );
   }
 }
