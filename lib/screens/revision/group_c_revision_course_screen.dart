@@ -779,27 +779,45 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
                 icon: const Icon(Icons.quiz_outlined),
                 label: const Text('Topic MCQ / PYQ'),
               ),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => MockTestsScreen(
-                      title: '${chapter.title} · Topic Tests',
-                      examId: kGroupCPrelimsExamId,
-                      subjectId: subjectId,
-                      chapterId: chapter.id,
-                      repository: testRepository,
-                      attempts: TestAttemptProgressRepository(
-                        firestore: enrollmentRepository.firestore,
-                        uid: uid,
-                      ),
-                      uid: uid,
-                      canAccessPaidContent: canAccessPaidContent,
-                      freePreview: day.day <= 2,
-                    ),
-                  ),
+              StreamBuilder<List<TestItem>>(
+                stream: testRepository.watchPublished(
+                  examId: kGroupCPrelimsExamId,
+                  subjectId: subjectId,
+                  chapterId: chapter.id,
                 ),
-                icon: const Icon(Icons.fact_check_outlined),
-                label: const Text('Topic Tests'),
+                builder: (context, topicTestsSnapshot) {
+                  if (topicTestsSnapshot.hasError) {
+                    return Text(
+                      'Could not load topic tests: '
+                      '${topicTestsSnapshot.error}',
+                    );
+                  }
+                  if (topicTestsSnapshot.data?.isNotEmpty != true) {
+                    return const SizedBox.shrink();
+                  }
+                  return OutlinedButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => MockTestsScreen(
+                          title: '${chapter.title} · Topic Tests',
+                          examId: kGroupCPrelimsExamId,
+                          subjectId: subjectId,
+                          chapterId: chapter.id,
+                          repository: testRepository,
+                          attempts: TestAttemptProgressRepository(
+                            firestore: enrollmentRepository.firestore,
+                            uid: uid,
+                          ),
+                          uid: uid,
+                          canAccessPaidContent: canAccessPaidContent,
+                          freePreview: day.day <= 2,
+                        ),
+                      ),
+                    ),
+                    icon: const Icon(Icons.fact_check_outlined),
+                    label: const Text('Topic Tests'),
+                  );
+                },
               ),
             ],
           ),

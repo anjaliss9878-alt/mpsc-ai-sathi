@@ -1,36 +1,31 @@
 import 'package:flutter/material.dart';
-import 'package:mpsc_combine_ai/models/mcq_item.dart';
-import 'package:mpsc_combine_ai/models/note_item.dart';
 import 'package:mpsc_combine_ai/models/pyq_item.dart';
-import 'package:mpsc_combine_ai/models/test_item.dart';
+import 'package:mpsc_combine_ai/models/pyq_video_item.dart';
 import 'package:mpsc_combine_ai/models/test_result.dart';
 import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.dart';
+import 'package:mpsc_combine_ai/screens/pyq_video_player_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/link_launcher.dart';
-import 'package:mpsc_combine_ai/services/mcq_repository.dart';
-import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/pyq_repository.dart';
-import 'package:mpsc_combine_ai/services/test_repository.dart';
+import 'package:mpsc_combine_ai/services/pyq_video_repository.dart';
 import 'package:mpsc_combine_ai/services/test_result_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
+import 'package:mpsc_combine_ai/models/video_item.dart'
+    show youtubeThumbnailFor;
 
 class FreePyqBatchScreen extends StatefulWidget {
   const FreePyqBatchScreen({
     super.key,
     this.repository,
-    this.mcqRepository,
-    this.notesRepository,
-    this.testRepository,
+    this.videoRepository,
     this.uid,
     this.canAccessPaidContent,
   });
 
   final PyqRepository? repository;
-  final McqRepository? mcqRepository;
-  final NotesRepository? notesRepository;
-  final TestRepository? testRepository;
+  final PyqVideoRepository? videoRepository;
   final String? uid;
   final Future<bool> Function(String uid)? canAccessPaidContent;
 
@@ -41,9 +36,11 @@ class FreePyqBatchScreen extends StatefulWidget {
 class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
   late final PyqRepository _repository;
   late final Stream<List<PyqItem>> _publishedPyqs;
-  late final Stream<List<McqItem>> _publishedMcqs;
-  late final Stream<List<NoteItem>> _publishedNotes;
-  late final Stream<List<TestItem>> _publishedTests;
+  late final Stream<List<PyqVideoItem>> _publishedVideos;
+  String _pyqSubject = '';
+  String _pyqYear = '';
+  String _videoSubject = '';
+  String _videoYear = '';
 
   String? get _uid => widget.uid ?? authService.currentUser?.uid;
 
@@ -52,39 +49,36 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
     super.initState();
     _repository = widget.repository ?? pyqRepository;
     _publishedPyqs = _repository.watchPublished();
-    _publishedMcqs =
-        widget.mcqRepository?.watchPublished() ??
-        McqRepository(
-          firestore: _repository.firestore,
-          includeGroupCCourseContent: true,
-        ).watchPublished();
-    _publishedNotes =
-        widget.notesRepository?.watchPublishedNotes() ??
-        NotesRepository(firestore: _repository.firestore).watchPublishedNotes();
-    _publishedTests =
-        widget.testRepository?.watchPublished() ??
-        TestRepository(firestore: _repository.firestore).watchPublished();
+    _publishedVideos =
+        (widget.videoRepository ??
+                PyqVideoRepository(firestore: _repository.firestore))
+            .watchPublished();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('PYQ बॅच FREE')),
-      body: StreamBuilder<List<PyqItem>>(
-        stream: _publishedPyqs,
-        builder: (context, pyqSnapshot) => StreamBuilder<List<McqItem>>(
-          stream: _publishedMcqs,
-          builder: (context, mcqSnapshot) => StreamBuilder<List<NoteItem>>(
-            stream: _publishedNotes,
-            builder: (context, noteSnapshot) => StreamBuilder<List<TestItem>>(
-              stream: _publishedTests,
-              builder: (context, testSnapshot) => _buildContent(
-                context,
-                pyqSnapshot,
-                mcqSnapshot,
-                noteSnapshot,
-                testSnapshot,
-              ),
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('PYQ बॅच FREE'),
+          bottom: const TabBar(
+            isScrollable: true,
+            tabs: [
+              Tab(text: 'PYQ सराव व स्पष्टीकरण'),
+              Tab(text: 'PYQ व्हिडिओ'),
+            ],
+          ),
+        ),
+        body: StreamBuilder<List<PyqItem>>(
+          stream: _publishedPyqs,
+          builder: (context, pyqSnapshot) => StreamBuilder<List<PyqVideoItem>>(
+            stream: _publishedVideos,
+            builder: (context, videoSnapshot) => TabBarView(
+              children: [
+                _buildPyqTab(context, pyqSnapshot),
+                _buildVideoTab(context, videoSnapshot),
+              ],
             ),
           ),
         ),
@@ -92,72 +86,47 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
     );
   }
 
-  Widget _buildContent(
+  Widget _buildPyqTab(
     BuildContext context,
     AsyncSnapshot<List<PyqItem>> pyqSnapshot,
-    AsyncSnapshot<List<McqItem>> mcqSnapshot,
-    AsyncSnapshot<List<NoteItem>> noteSnapshot,
-    AsyncSnapshot<List<TestItem>> testSnapshot,
   ) {
-    final snapshots = [
-      pyqSnapshot,
-      mcqSnapshot,
-      noteSnapshot,
-      testSnapshot,
-    ];
-    if (snapshots.every((snapshot) => snapshot.hasError)) {
-      return ErrorState(
-        message:
-            'Could not load uploaded PYQ or practice questions.\n'
-            '${pyqSnapshot.error}\n${mcqSnapshot.error}\n${testSnapshot.error}',
-      );
-    }
-    if (snapshots.any(
-      (snapshot) => !snapshot.hasData && !snapshot.hasError,
-    )) {
-      return const LoadingState();
-    }
-
     final published = pyqSnapshot.data ?? const <PyqItem>[];
-    final practiceItems = buildFreePyqPracticeItems(
-      pyqs: published,
-      mcqs: mcqSnapshot.data ?? const <McqItem>[],
-      notes: noteSnapshot.data ?? const <NoteItem>[],
-      tests: testSnapshot.data ?? const <TestItem>[],
-    );
-    final sets = groupFreePyqSets(practiceItems);
-    final papers = published
-        .where(
-          (item) =>
-              item.isStudentVisible &&
-              !item.isStructuredQuestion &&
-              item.fileUrl.trim().isNotEmpty,
-        )
-        .toList();
-    final sourceErrors = [
-      for (final snapshot in snapshots)
-        if (snapshot.hasError) snapshot.error.toString(),
-    ];
-    if (sets.isEmpty && papers.isEmpty && sourceErrors.isEmpty) {
+    final visible = published.where((item) => item.isStudentVisible).toList();
+    if (pyqSnapshot.hasError) {
+      return ErrorState(message: 'Could not load PYQs: ${pyqSnapshot.error}');
+    }
+    if (!pyqSnapshot.hasData) return const LoadingState();
+    if (visible.isEmpty) {
       return const EmptyState(
         icon: Icons.history_edu_outlined,
-        message: 'No published PYQ or chapter-practice questions are available yet.',
+        message: 'PYQ संच लवकरच अपलोड केले जातील',
       );
     }
+    final subjects =
+        visible.map((item) => _pyqSubjectName(item)).toSet().toList()
+          ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final years =
+        visible.map((item) => item.year).whereType<int>().toSet().toList()
+          ..sort((a, b) => b.compareTo(a));
+    final selectedSubject = subjects.contains(_pyqSubject) ? _pyqSubject : '';
+    final selectedYear = years.any((year) => '$year' == _pyqYear)
+        ? _pyqYear
+        : '';
+    final filtered = visible.where((item) {
+      return (selectedSubject.isEmpty ||
+              _pyqSubjectName(item) == selectedSubject) &&
+          (selectedYear.isEmpty || item.year?.toString() == selectedYear);
+    }).toList();
+    final sets = groupFreePyqSets(filtered);
+    final papers = filtered
+        .where(
+          (item) =>
+              !item.isStructuredQuestion && item.fileUrl.trim().isNotEmpty,
+        )
+        .toList();
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (sourceErrors.isNotEmpty)
-          Card(
-            color: Theme.of(context).colorScheme.errorContainer,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(
-                'Some question sources could not be loaded; showing available '
-                'content.\n${sourceErrors.join('\n')}',
-              ),
-            ),
-          ),
         Card(
           color: AppColors.navy,
           child: Padding(
@@ -174,30 +143,36 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'Attempt published PYQ and chapter-practice questions by '
-                  'subject and year. Your score, accuracy, and answer key are free.',
+                  'Solve official previous-year questions, review detailed '
+                  'explanations and see your score for free.',
                   style: TextStyle(color: Colors.white),
                 ),
               ],
             ),
           ),
         ),
+        const SizedBox(height: 12),
+        _filterControls(
+          subjects: subjects,
+          years: years,
+          subject: selectedSubject,
+          year: selectedYear,
+          onSubjectChanged: (value) => setState(() => _pyqSubject = value),
+          onYearChanged: (value) => setState(() => _pyqYear = value),
+        ),
         if (sets.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text(
-            'Subject-wise & Year-wise Sets',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
+            'PYQ संच',
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
           for (final set in sets)
             Card(
               child: ListTile(
-                leading: const Icon(
-                  Icons.quiz_outlined,
-                  color: AppColors.navy,
-                ),
+                leading: const Icon(Icons.quiz_outlined, color: AppColors.navy),
                 title: Text(set.title),
                 subtitle: Text('${set.questions.length} questions · FREE'),
                 trailing: const Icon(Icons.chevron_right_rounded),
@@ -209,9 +184,9 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
           const SizedBox(height: 12),
           Text(
             'Uploaded PYQ Papers',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
           for (final paper in papers)
@@ -231,9 +206,169 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
               ),
             ),
         ],
+        if (sets.isEmpty && papers.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(20),
+            child: Text(
+              'निवडलेल्या विषयासाठी किंवा वर्षासाठी PYQ उपलब्ध नाहीत.',
+              textAlign: TextAlign.center,
+            ),
+          ),
       ],
     );
   }
+
+  Widget _buildVideoTab(
+    BuildContext context,
+    AsyncSnapshot<List<PyqVideoItem>> snapshot,
+  ) {
+    if (snapshot.hasError) {
+      return ErrorState(
+        message: 'Could not load PYQ videos: ${snapshot.error}',
+      );
+    }
+    if (!snapshot.hasData) return const LoadingState();
+    final videos = snapshot.data!
+        .where((item) => item.isStudentVisible)
+        .toList();
+    if (videos.isEmpty) {
+      return const EmptyState(
+        icon: Icons.ondemand_video_outlined,
+        message: 'PYQ स्पष्टीकरण व्हिडिओ लवकरच अपलोड केले जातील',
+      );
+    }
+    final subjects = videos.map((item) => item.subject).toSet().toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final years =
+        videos.map((item) => item.year).whereType<int>().toSet().toList()
+          ..sort((a, b) => b.compareTo(a));
+    final selectedSubject = subjects.contains(_videoSubject)
+        ? _videoSubject
+        : '';
+    final selectedYear = years.any((year) => '$year' == _videoYear)
+        ? _videoYear
+        : '';
+    final filtered = videos.where((item) {
+      return (selectedSubject.isEmpty || item.subject == selectedSubject) &&
+          (selectedYear.isEmpty || item.year?.toString() == selectedYear);
+    }).toList();
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        _filterControls(
+          subjects: subjects,
+          years: years,
+          subject: selectedSubject,
+          year: selectedYear,
+          onSubjectChanged: (value) => setState(() => _videoSubject = value),
+          onYearChanged: (value) => setState(() => _videoYear = value),
+        ),
+        const SizedBox(height: 12),
+        if (filtered.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(20),
+            child: Text(
+              'निवडलेल्या विषयासाठी किंवा वर्षासाठी व्हिडिओ उपलब्ध नाहीत.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        for (final video in filtered)
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Image.network(
+                    youtubeThumbnailFor(video.videoUrl) ?? '',
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const ColoredBox(
+                      color: AppColors.navy,
+                      child: Center(
+                        child: Icon(
+                          Icons.play_circle_fill_rounded,
+                          color: AppColors.gold,
+                          size: 56,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                ListTile(
+                  title: Text(video.title),
+                  subtitle: Text(
+                    [
+                      video.subject,
+                      if (video.year != null) '${video.year}',
+                      if (video.topic.isNotEmpty) video.topic,
+                      if (video.description.isNotEmpty) video.description,
+                    ].join(' · '),
+                  ),
+                  trailing: const Icon(
+                    Icons.play_circle_outline_rounded,
+                    color: AppColors.navy,
+                  ),
+                  onTap: () => _openVideo(video),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _filterControls({
+    required List<String> subjects,
+    required List<int> years,
+    required String subject,
+    required String year,
+    required ValueChanged<String> onSubjectChanged,
+    required ValueChanged<String> onYearChanged,
+  }) => Wrap(
+    spacing: 12,
+    runSpacing: 8,
+    children: [
+      SizedBox(
+        width: 190,
+        child: DropdownButtonFormField<String>(
+          isExpanded: true,
+          initialValue: subject,
+          decoration: const InputDecoration(labelText: 'विषय (Subject)'),
+          items: [
+            const DropdownMenuItem(value: '', child: Text('सर्व विषय')),
+            for (final value in subjects)
+              DropdownMenuItem(value: value, child: Text(value)),
+          ],
+          onChanged: (value) => onSubjectChanged(value ?? ''),
+        ),
+      ),
+      SizedBox(
+        width: 160,
+        child: DropdownButtonFormField<String>(
+          isExpanded: true,
+          initialValue: year,
+          decoration: const InputDecoration(labelText: 'वर्ष (Year)'),
+          items: [
+            const DropdownMenuItem(value: '', child: Text('सर्व वर्ष')),
+            for (final value in years)
+              DropdownMenuItem(value: '$value', child: Text('$value')),
+          ],
+          onChanged: (value) => onYearChanged(value ?? ''),
+        ),
+      ),
+    ],
+  );
+
+  String _pyqSubjectName(PyqItem item) => item.subject.trim().isNotEmpty
+      ? item.subject.trim()
+      : item.subjectId.trim().isNotEmpty
+      ? item.subjectId.trim()
+      : 'Other subjects';
+
+  Future<void> _openVideo(PyqVideoItem video) => Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => PyqVideoPlayerScreen(video: video)),
+  );
 
   Future<void> _openSet(FreePyqSet set) async {
     final uid = _uid;
@@ -292,7 +427,8 @@ List<FreePyqSet> groupFreePyqSets(Iterable<PyqItem> published) {
         ? item.subjectId.trim()
         : 'Other subjects';
     final examName = item.examName.trim();
-    final key = '${subject.toLowerCase()}\u0000${item.year ?? ''}\u0000${examName.toLowerCase()}';
+    final key =
+        '${subject.toLowerCase()}\u0000${item.year ?? ''}\u0000${examName.toLowerCase()}';
     grouped.putIfAbsent(key, () => []).add(item);
     metadata.putIfAbsent(key, () => (subject, item.year, examName));
   }
@@ -317,142 +453,13 @@ List<FreePyqSet> groupFreePyqSets(Iterable<PyqItem> published) {
   return List.unmodifiable(sets);
 }
 
-List<PyqItem> buildFreePyqPracticeItems({
-  required Iterable<PyqItem> pyqs,
-  required Iterable<McqItem> mcqs,
-  Iterable<NoteItem> notes = const <NoteItem>[],
-  required Iterable<TestItem> tests,
-}) {
-  final candidates = <PyqItem>[
-    ...pyqs.where((item) => item.isStudentVisible),
-    for (final item in mcqs)
-      if (item.isStudentVisible &&
-          !item.isAiPracticeQuestion &&
-          item.options.length >= 2 &&
-          item.correctIndex >= 0 &&
-          item.correctIndex < item.options.length)
-        PyqItem(
-          id: 'mcq:${item.id}',
-          title: item.setTitle,
-          subtitle: item.difficulty,
-          fileUrl: '',
-          order: item.order,
-          year: _extractQuestionYear([
-            item.setTitle,
-            ...item.tags,
-          ].join(' ')),
-          examName: item.setTitle.trim().isEmpty
-              ? 'Chapter MCQ Practice'
-              : item.setTitle.trim(),
-          question: item.question,
-          answer: item.options[item.correctIndex],
-          explanation: item.explanation,
-          subjectId: item.subjectId,
-          chapterId: item.chapterId,
-          subject: item.subject,
-          published: true,
-          examId: item.examId,
-          targetGroup: item.targetGroup,
-          topicId: item.topicId,
-          options: item.options,
-          correctIndex: item.correctIndex,
-          source: 'mcqs',
-        ),
-    for (final note in notes)
-      if (note.isStudentVisible)
-        for (var index = 0; index < note.mcqs.length; index++)
-          if (note.mcqs[index].question.trim().isNotEmpty &&
-          note.mcqs[index].options.length >= 2 &&
-          note.mcqs[index].correctIndex >= 0 &&
-          note.mcqs[index].correctIndex < note.mcqs[index].options.length)
-        PyqItem(
-          id: 'note:${note.id}:$index',
-          title: note.title,
-          subtitle: note.description,
-          fileUrl: '',
-          order: index,
-          year: _extractQuestionYear(
-            '${note.title} ${note.tags.join(' ')}',
-          ),
-          examName: note.title.trim().isEmpty
-              ? 'Chapter Note Practice'
-              : note.title.trim(),
-          question: note.mcqs[index].question,
-          answer: note.mcqs[index].options[note.mcqs[index].correctIndex],
-          explanation: note.mcqs[index].explanation,
-          subjectId: note.subjectId,
-          chapterId: note.chapterId,
-          subject: note.subjectId.replaceAll('_', ' '),
-          published: true,
-          examId: note.examId,
-          topicId: note.topicId,
-          options: note.mcqs[index].options,
-          correctIndex: note.mcqs[index].correctIndex,
-          source: 'chapter-notes',
-        ),
-    for (final test in tests)
-      if (test.isStudentVisible && test.courseTestType != 'full_length')
-        for (var index = 0; index < test.questions.length; index++)
-          if (test.questions[index].question.trim().isNotEmpty &&
-              test.questions[index].options.length >= 2 &&
-              test.questions[index].correctIndex >= 0 &&
-              test.questions[index].correctIndex <
-                  test.questions[index].options.length)
-            PyqItem(
-              id: 'test:${test.id}:$index',
-              title: test.title,
-              subtitle: test.subtitle,
-              fileUrl: '',
-              order: test.order * 1000 + index,
-              year: test.questions[index].examYear,
-              examName: test.title,
-              question: test.questions[index].question,
-              answer: test.questions[index]
-                  .options[test.questions[index].correctIndex],
-              explanation: test.questions[index].explanation,
-              subjectId: test.questions[index].subjectId.isNotEmpty
-                  ? test.questions[index].subjectId
-                  : test.subjectId,
-              chapterId: test.questions[index].chapterId.isNotEmpty
-                  ? test.questions[index].chapterId
-                  : test.chapterId,
-              subject: test.questions[index].subjectTitle,
-              published: true,
-              examId: test.examId,
-              targetGroup: test.targetGroup,
-              topicId: test.topicId,
-              options: test.questions[index].options,
-              correctIndex: test.questions[index].correctIndex,
-              source: 'tests',
-            ),
-  ];
-  final seen = <String>{};
-  return [
-    for (final item in candidates)
-      if (seen.add(_freeQuestionIdentity(item))) item,
-  ];
-}
-
-int? _extractQuestionYear(String source) {
-  final match = RegExp(r'\b(?:19|20)\d{2}\b').firstMatch(source);
-  return match == null ? null : int.tryParse(match.group(0)!);
-}
-
-String _freeQuestionIdentity(PyqItem item) => [
-  item.subjectId.trim().toLowerCase(),
-  item.question.trim().toLowerCase(),
-  item.options.map((option) => option.trim().toLowerCase()).join('\u0000'),
-  item.correctIndex,
-].join('\u0001');
-
 class FreePyqAnswer {
   const FreePyqAnswer({required this.item, required this.selectedIndex});
 
   final PyqItem item;
   final int? selectedIndex;
 
-  bool get isCorrect =>
-      !item.isCancelled && selectedIndex == item.correctIndex;
+  bool get isCorrect => !item.isCancelled && selectedIndex == item.correctIndex;
 }
 
 class FreePyqQuizScreen extends StatefulWidget {
@@ -492,8 +499,9 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
     ];
     late final bool hasPaidAccess;
     try {
-      hasPaidAccess = await (widget.canAccessPaidContent ??
-          groupCContentAccess.canAccessPaidContent)(widget.uid);
+      hasPaidAccess =
+          await (widget.canAccessPaidContent ??
+              groupCContentAccess.canAccessPaidContent)(widget.uid);
     } catch (error) {
       if (!mounted) return;
       setState(() => _submitting = false);
@@ -504,27 +512,29 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
     }
     if (hasPaidAccess) {
       try {
-        final scoredAnswers = answers.where((answer) => !answer.item.isCancelled);
+        final scoredAnswers = answers.where(
+          (answer) => !answer.item.isCancelled,
+        );
         await (widget.testResultRepository ?? TestResultRepository.instance)
             .savePracticeAttempt(
-          title: widget.set.title,
-          kind: 'pyq',
-          subjectId: widget.set.questions.first.subjectId,
-          questionResults: [
-            for (final answer in scoredAnswers)
-              QuestionResult(
-                question: answer.item.question,
-                options: answer.item.options,
-                correctIndex: answer.item.correctIndex,
-                selectedIndex: answer.selectedIndex,
-                explanation: answer.item.explanation,
-                subjectId: answer.item.subjectId,
-                subjectTitle: answer.item.subject,
-                chapterId: answer.item.chapterId,
-                examYear: answer.item.year,
-              ),
-          ],
-        );
+              title: widget.set.title,
+              kind: 'pyq',
+              subjectId: widget.set.questions.first.subjectId,
+              questionResults: [
+                for (final answer in scoredAnswers)
+                  QuestionResult(
+                    question: answer.item.question,
+                    options: answer.item.options,
+                    correctIndex: answer.item.correctIndex,
+                    selectedIndex: answer.selectedIndex,
+                    explanation: answer.item.explanation,
+                    subjectId: answer.item.subjectId,
+                    subjectTitle: answer.item.subject,
+                    chapterId: answer.item.chapterId,
+                    examYear: answer.item.year,
+                  ),
+              ],
+            );
       } catch (error) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -557,14 +567,16 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
         children: [
           Text(
             widget.set.title,
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 12),
-          for (var questionIndex = 0;
-              questionIndex < widget.set.questions.length;
-              questionIndex++)
+          for (
+            var questionIndex = 0;
+            questionIndex < widget.set.questions.length;
+            questionIndex++
+          )
             _questionCard(widget.set.questions[questionIndex], questionIndex),
           const SizedBox(height: 8),
           FilledButton.icon(
@@ -601,9 +613,11 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
             },
             child: Column(
               children: [
-                for (var optionIndex = 0;
-                    optionIndex < item.options.length;
-                    optionIndex++)
+                for (
+                  var optionIndex = 0;
+                  optionIndex < item.options.length;
+                  optionIndex++
+                )
                   RadioListTile<int>(
                     contentPadding: EdgeInsets.zero,
                     enabled: !_submitting && !item.isCancelled,
@@ -633,10 +647,13 @@ class FreePyqResultScreen extends StatelessWidget {
   final List<FreePyqAnswer> answers;
   final bool hasPaidAccess;
 
-  int get _scoredCount => answers.where((answer) => !answer.item.isCancelled).length;
+  int get _scoredCount =>
+      answers.where((answer) => !answer.item.isCancelled).length;
   int get _correctCount => answers.where((answer) => answer.isCorrect).length;
   int get _attemptedCount => answers
-      .where((answer) => !answer.item.isCancelled && answer.selectedIndex != null)
+      .where(
+        (answer) => !answer.item.isCancelled && answer.selectedIndex != null,
+      )
       .length;
   int get _wrongCount => answers
       .where(
@@ -717,18 +734,18 @@ class FreePyqResultScreen extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             'Answer Key',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
           ),
           for (var index = 0; index < answers.length; index++)
-            _answerCard(index + 1, answers[index]),
+            _answerCard(context, index + 1, answers[index]),
         ],
       ),
     );
   }
 
-  Widget _answerCard(int number, FreePyqAnswer answer) {
+  Widget _answerCard(BuildContext context, int number, FreePyqAnswer answer) {
     final item = answer.item;
     final correctAnswer = item.options[item.correctIndex];
     final selected = answer.selectedIndex;
@@ -757,12 +774,34 @@ class FreePyqResultScreen extends StatelessWidget {
               Text('Your answer: ${item.options[selected]}'),
             Text('Correct answer: $correctAnswer'),
             if (item.explanation.trim().isNotEmpty)
-              Text('Explanation: ${item.explanation}'),
+              Text('स्पष्टीकरण: ${item.explanation}'),
+            if (item.videoUrl.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: ValueKey('watch-pyq-video-${item.id}'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => PyqVideoPlayerScreen(
+                      video: PyqVideoItem(
+                        id: item.id,
+                        title: '${item.subject} · ${item.year ?? ''} PYQ',
+                        subject: item.subject,
+                        subjectId: item.subjectId,
+                        year: item.year,
+                        topic: item.examName,
+                        description: item.explanation,
+                        videoUrl: item.videoUrl,
+                      ),
+                    ),
+                  ),
+                ),
+                icon: const Icon(Icons.play_circle_outline_rounded),
+                label: const Text('Watch Video Explanation'),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 }
-
-

@@ -4,6 +4,8 @@ import 'package:mpsc_combine_ai/models/chapter_item.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/subject_item.dart';
 import 'package:mpsc_combine_ai/screens/topic_list_screen.dart';
+import 'package:mpsc_combine_ai/screens/subject_mcq_bank_screen.dart';
+import 'package:mpsc_combine_ai/services/mcq_repository.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
@@ -35,6 +37,10 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
   String _query = '';
 
   NotesRepository get _repository => widget.repository ?? notesRepository;
+  McqRepository get _mcqRepository => McqRepository(
+    firestore: _repository.firestore,
+    includeGroupCCourseContent: widget.examId == kGroupCPrelimsExamId,
+  );
 
   List<T> _filterNamed<T>(
     List<T> items,
@@ -68,7 +74,11 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
     );
     if (forPaper.length == 1) {
       _open(
-        TopicListScreen(subject: forPaper.first, repository: _repository),
+        TopicListScreen(
+          subject: forPaper.first,
+          examId: exam.id,
+          repository: _repository,
+        ),
       );
       return;
     }
@@ -86,38 +96,41 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
   Widget build(BuildContext context) {
     final content = StreamBuilder<List<ExamItem>>(
       stream: _repository.watchExams(),
-        builder: (context, examSnap) {
-          return StreamBuilder<List<SubjectItem>>(
-            stream: _repository.watchPublishedSubjects(
-              examId: widget.examId.isEmpty
-                  ? kGroupBCombinedExamId
-                  : widget.examId,
-            ),
-            builder: (context, subjectSnap) {
-              if (examSnap.hasError || subjectSnap.hasError) {
-                return ResponsiveScrollView(
-                  children: [
-                    ErrorState(
-                      message:
-                          'विषय लोड करता आले नाहीत.\n'
-                          '(Could not load subjects.)\n'
-                          '${examSnap.error ?? subjectSnap.error}',
-                    ),
-                  ],
-                );
-              }
-              if (!examSnap.hasData || !subjectSnap.hasData) {
-                return const ResponsiveScrollView(children: [LoadingState()]);
-              }
-              final exams = examSnap.data!;
-              final subjects = subjectSnap.data!;
-              return _buildBody(exams, subjects);
-            },
-          );
-        },
+      builder: (context, examSnap) {
+        return StreamBuilder<List<SubjectItem>>(
+          stream: _repository.watchPublishedSubjects(
+            examId: widget.examId.isEmpty
+                ? kGroupBCombinedExamId
+                : widget.examId,
+          ),
+          builder: (context, subjectSnap) {
+            if (examSnap.hasError || subjectSnap.hasError) {
+              return ResponsiveScrollView(
+                children: [
+                  ErrorState(
+                    message:
+                        'विषय लोड करता आले नाहीत.\n'
+                        '(Could not load subjects.)\n'
+                        '${examSnap.error ?? subjectSnap.error}',
+                  ),
+                ],
+              );
+            }
+            if (!examSnap.hasData || !subjectSnap.hasData) {
+              return const ResponsiveScrollView(children: [LoadingState()]);
+            }
+            final exams = examSnap.data!;
+            final subjects = subjectSnap.data!;
+            return _buildBody(exams, subjects);
+          },
+        );
+      },
     );
     if (widget.embedded) return content;
-    return Scaffold(appBar: NotesAppBar(title: _appBarTitle()), body: content);
+    return Scaffold(
+      appBar: NotesAppBar(title: _appBarTitle()),
+      body: content,
+    );
   }
 
   String _appBarTitle() {
@@ -132,9 +145,7 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
 
   Widget _buildBody(List<ExamItem> exams, List<SubjectItem> subjects) {
     if (widget.examId.isEmpty) {
-      final effectiveExams = [
-        _examById(exams, kGroupBCombinedExamId),
-      ];
+      final effectiveExams = [_examById(exams, kGroupBCombinedExamId)];
       return _listPage(
         headerTitle: 'विषयवार नोट्स',
         headerDescription:
@@ -142,18 +153,19 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
         sectionTitle: 'परीक्षा निवडा',
         hint: 'परीक्षा शोधा… / Search exams',
         emptyAll: 'अजून प्रकाशित परीक्षा नाहीत.',
-        tiles: _filterNamed(effectiveExams, (e) => e.title, (e) => e.titleEn).map((exam) {
-          return NotesListTile(
-            title: exam.title,
-            subtitle: exam.titleEn.isNotEmpty && exam.titleEn != exam.title
-                ? exam.titleEn
-                : (exam.stages.isEmpty ? 'विषय' : 'पूर्व / मुख्य'),
-            leading: _iconBox(Icons.school_rounded),
-            onTap: () => _open(
-              SubjectNotesScreen(examId: exam.id, repository: _repository),
-            ),
-          );
-        }),
+        tiles: _filterNamed(effectiveExams, (e) => e.title, (e) => e.titleEn)
+            .map((exam) {
+              return NotesListTile(
+                title: exam.title,
+                subtitle: exam.titleEn.isNotEmpty && exam.titleEn != exam.title
+                    ? exam.titleEn
+                    : (exam.stages.isEmpty ? 'विषय' : 'पूर्व / मुख्य'),
+                leading: _iconBox(Icons.school_rounded),
+                onTap: () => _open(
+                  SubjectNotesScreen(examId: exam.id, repository: _repository),
+                ),
+              );
+            }),
       );
     }
 
@@ -201,25 +213,27 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
         stream: _repository.watchPublishedChapters(gatSubject.id),
         builder: (context, chapterSnap) {
           final chapters = chapterSnap.data ?? const <ChapterItem>[];
-          final tiles = _filterNamed(
-            kGroupBPrelimsAreaIds,
-            syllabusAreaTitle,
-            null,
-          ).map((areaId) {
-            final count = chaptersForSyllabusArea(chapters, areaId).length;
-            return NotesListTile(
-              title: syllabusAreaTitle(areaId),
-              subtitle: count > 0 ? '$count chapters' : 'General Ability Test',
-              leading: _iconBox(_areaIcon(areaId)),
-              onTap: () => _open(
-                TopicListScreen(
-                  subject: gatSubject,
-                  syllabusAreaId: areaId,
-                  repository: _repository,
-                ),
-              ),
-            );
-          });
+          final tiles =
+              _filterNamed(kGroupBPrelimsAreaIds, syllabusAreaTitle, null).map((
+                areaId,
+              ) {
+                final count = chaptersForSyllabusArea(chapters, areaId).length;
+                return NotesListTile(
+                  title: syllabusAreaTitle(areaId),
+                  subtitle: count > 0
+                      ? '$count chapters'
+                      : 'General Ability Test',
+                  leading: _iconBox(_areaIcon(areaId)),
+                  onTap: () => _open(
+                    TopicListScreen(
+                      subject: gatSubject,
+                      syllabusAreaId: areaId,
+                      examId: exam.id,
+                      repository: _repository,
+                    ),
+                  ),
+                );
+              });
           return _listPage(
             headerTitle: 'Preliminary Examination',
             headerDescription:
@@ -235,10 +249,9 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
 
     if (widget.stageId.isNotEmpty && widget.paperId.isEmpty) {
       final stage = _stageById(exam, widget.stageId);
-      final papers = exam.papers
-          .where((p) => p.stageId == widget.stageId)
-          .toList()
-        ..sort((a, b) => a.order.compareTo(b.order));
+      final papers =
+          exam.papers.where((p) => p.stageId == widget.stageId).toList()
+            ..sort((a, b) => a.order.compareTo(b.order));
       if (papers.isNotEmpty) {
         return _listPage(
           headerTitle: stage?.title ?? exam.title,
@@ -253,7 +266,8 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
               leading: _iconBox(Icons.description_rounded),
               onTap: () => _openPaperSubjects(
                 exam: exam,
-                stage: stage ??
+                stage:
+                    stage ??
                     ExamStageSpec(id: widget.stageId, title: widget.stageId),
                 paper: paper,
                 subjects: subjects,
@@ -281,10 +295,9 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
 
     return _listPage(
       headerTitle: exam.title,
-      headerDescription:
-          widget.paperId.isNotEmpty
-              ? 'या पेपरचे विषय.'
-              : 'MPSC Group B Combined पूर्व परीक्षा आणि मुख्य परीक्षेसाठी विषयनिहाय संरचित नोट्स.',
+      headerDescription: widget.paperId.isNotEmpty
+          ? 'या पेपरचे विषय.'
+          : 'MPSC Group B Combined पूर्व परीक्षा आणि मुख्य परीक्षेसाठी विषयनिहाय संरचित नोट्स.',
       sectionTitle: 'विषय निवडा',
       hint: 'विषय शोधा… / Search subjects',
       emptyAll:
@@ -293,13 +306,26 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
           'ते येथे लगेच दिसतील.\n'
           '(No published subjects yet.)',
       tiles: filtered.map((subject) {
-        return NotesListTile(
-          title: subject.title,
-          subtitle: subject.subtitle,
-          leading: _iconBox(subject.icon),
-          onTap: () => _open(
-            TopicListScreen(subject: subject, repository: _repository),
-          ),
+        return Column(
+          children: [
+            NotesListTile(
+              title: subject.title,
+              subtitle: subject.subtitle,
+              leading: _iconBox(subject.icon),
+              onTap: () => _open(
+                TopicListScreen(
+                  subject: subject,
+                  examId: exam.id,
+                  repository: _repository,
+                ),
+              ),
+            ),
+            SubjectMcqBankCard(
+              subject: subject,
+              examId: exam.id,
+              repository: _mcqRepository,
+            ),
+          ],
         );
       }),
     );

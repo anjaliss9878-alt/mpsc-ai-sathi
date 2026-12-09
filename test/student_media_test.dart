@@ -34,6 +34,11 @@ void main() {
       'abc123XYZ00',
     );
     expect(youtubeVideoId('https://youtu.be/abc123XYZ00'), 'abc123XYZ00');
+    expect(
+      youtubeVideoId('https://youtube.com/shorts/abc123XYZ00'),
+      'abc123XYZ00',
+    );
+    expect(youtubeVideoId('https://example.com/watch?v=abc123XYZ00'), isNull);
   });
 
   test('lesson speed labels cover 1x–2x', () {

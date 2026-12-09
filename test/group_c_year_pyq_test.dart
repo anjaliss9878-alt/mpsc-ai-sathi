@@ -37,6 +37,7 @@ void main() {
     'उत्तर: (B)',
     'स्पष्टीकरण: मराठी कारण.',
     'Explanation: English explanation.',
+    'Video URL: https://youtu.be/abc123XYZ00',
     '2. कोणती नदी महाराष्ट्रात आहे?',
     'Which river is in Maharashtra?',
     'A) गोदावरी / Godavari',
@@ -59,6 +60,7 @@ void main() {
     expect(q.options[1], 'दुसरा पर्याय\nSecond option');
     expect(q.correctIndex, 1);
     expect(q.explanation, 'मराठी कारण.\nEnglish explanation.');
+    expect(q.videoUrl, 'https://youtu.be/abc123XYZ00');
     expect(paper.questions.last.correctIndex, 0);
     expect(classifyYearPyq(q)?.id, 'polity');
     expect(classifyYearPyq(paper.questions.last)?.id, 'geography');

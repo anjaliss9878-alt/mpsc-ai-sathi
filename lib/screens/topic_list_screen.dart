@@ -4,6 +4,7 @@ import 'package:mpsc_combine_ai/models/chapter_item.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/subject_item.dart';
 import 'package:mpsc_combine_ai/screens/notes_detail_screen.dart';
+import 'package:mpsc_combine_ai/screens/subject_mcq_bank_screen.dart';
 import 'package:mpsc_combine_ai/services/mcq_repository.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
@@ -18,6 +19,8 @@ class TopicListScreen extends StatefulWidget {
     this.parentChapter,
     this.inheritedFreeDemo = false,
     this.repository,
+    this.mcqRepository,
+    this.examId = '',
   });
 
   final SubjectItem subject;
@@ -25,6 +28,8 @@ class TopicListScreen extends StatefulWidget {
   final ChapterItem? parentChapter;
   final bool inheritedFreeDemo;
   final NotesRepository? repository;
+  final McqRepository? mcqRepository;
+  final String examId;
 
   @override
   State<TopicListScreen> createState() => _TopicListScreenState();
@@ -34,6 +39,16 @@ class _TopicListScreenState extends State<TopicListScreen> {
   String _query = '';
 
   NotesRepository get _repository => widget.repository ?? notesRepository;
+  String get _effectiveExamId =>
+      widget.examId.isNotEmpty ? widget.examId : widget.subject.examId;
+  McqRepository get _mcqRepository =>
+      widget.mcqRepository ??
+      McqRepository(
+        firestore: _repository.firestore,
+        includeGroupCCourseContent:
+            _effectiveExamId == kGroupCPrelimsExamId ||
+            isGroupCPrelimsSubjectId(widget.subject.id),
+      );
 
   List<ChapterItem> _filter(List<ChapterItem> chapters) {
     final q = _query.trim().toLowerCase();
@@ -47,9 +62,9 @@ class _TopicListScreenState extends State<TopicListScreen> {
   }
 
   Future<void> _openChapter(ChapterItem chapter, int topicNumber) async {
-    final children = (await _repository.getChildChaptersOnce(chapter.id))
-        .where((c) => c.published)
-        .toList();
+    final children = (await _repository.getChildChaptersOnce(
+      chapter.id,
+    )).where((c) => c.published).toList();
     if (!mounted) return;
     if (children.isNotEmpty) {
       await Navigator.of(context).push(
@@ -58,8 +73,13 @@ class _TopicListScreenState extends State<TopicListScreen> {
             subject: widget.subject,
             syllabusAreaId: widget.syllabusAreaId,
             parentChapter: chapter,
-            inheritedFreeDemo: widget.inheritedFreeDemo || widget.subject.isFreeDemo || chapter.isFreeDemo,
+            inheritedFreeDemo:
+                widget.inheritedFreeDemo ||
+                widget.subject.isFreeDemo ||
+                chapter.isFreeDemo,
             repository: _repository,
+            mcqRepository: _mcqRepository,
+            examId: _effectiveExamId,
           ),
         ),
       );
@@ -73,14 +93,10 @@ class _TopicListScreenState extends State<TopicListScreen> {
               : widget.subject.title,
           chapter: chapter,
           topicNumber: topicNumber,
-          inheritedFreeDemo: widget.inheritedFreeDemo || widget.subject.isFreeDemo,
+          inheritedFreeDemo:
+              widget.inheritedFreeDemo || widget.subject.isFreeDemo,
           repository: _repository,
-          mcqRepository: McqRepository(
-            firestore: _repository.firestore,
-            includeGroupCCourseContent: isGroupCPrelimsSubjectId(
-              widget.subject.id,
-            ),
-          ),
+          mcqRepository: _mcqRepository,
         ),
       ),
     );
@@ -98,8 +114,8 @@ class _TopicListScreenState extends State<TopicListScreen> {
     final title = parent != null
         ? parent.title
         : (widget.syllabusAreaId.isNotEmpty
-            ? syllabusAreaTitle(widget.syllabusAreaId)
-            : subject.title);
+              ? syllabusAreaTitle(widget.syllabusAreaId)
+              : subject.title);
     return Scaffold(
       appBar: NotesAppBar(title: title),
       body: StreamBuilder<List<ChapterItem>>(
@@ -127,15 +143,17 @@ class _TopicListScreenState extends State<TopicListScreen> {
           final scoped = parent != null
               ? raw.where((c) => c.published).toList()
               : (widget.syllabusAreaId.isNotEmpty
-                  ? chaptersForSyllabusArea(raw, widget.syllabusAreaId)
-                  : raw);
+                    ? chaptersForSyllabusArea(raw, widget.syllabusAreaId)
+                    : raw);
           if (showAreas && snapshot.hasData) {
             return _areaPage(raw);
           }
           final chapters = _filter(scoped);
           final groups = groupChaptersBySyllabusArea(chapters);
           final showAreaHeaders =
-              widget.syllabusAreaId.isEmpty && parent == null && groups.length > 1;
+              widget.syllabusAreaId.isEmpty &&
+              parent == null &&
+              groups.length > 1;
           final showingChapters =
               scoped.isNotEmpty && scoped.every((c) => c.isGroupingChapter);
           return ResponsiveScrollView(
@@ -146,8 +164,8 @@ class _TopicListScreenState extends State<TopicListScreen> {
                 description: parent != null
                     ? 'Topics in this chapter'
                     : (widget.syllabusAreaId.isNotEmpty
-                        ? subject.title
-                        : subject.subtitle),
+                          ? subject.title
+                          : subject.subtitle),
                 trailing: Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(
@@ -163,13 +181,21 @@ class _TopicListScreenState extends State<TopicListScreen> {
                         ? 'एकूण ${scoped.length} अध्याय'
                         : 'एकूण ${scoped.length} टॉपिक',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppColors.textPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
               const SizedBox(height: 16),
+              if (parent == null && widget.syllabusAreaId.isEmpty) ...[
+                SubjectMcqBankCard(
+                  subject: subject,
+                  examId: _effectiveExamId,
+                  repository: _mcqRepository,
+                ),
+                const SizedBox(height: 16),
+              ],
               TextField(
                 decoration: InputDecoration(
                   hintText: showingChapters
@@ -204,7 +230,8 @@ class _TopicListScreenState extends State<TopicListScreen> {
                 )
               else if (chapters.isEmpty)
                 const EmptyState(
-                  message: 'शोध निकष जुळले नाहीत.\n(No topics match your search.)',
+                  message:
+                      'शोध निकष जुळले नाहीत.\n(No topics match your search.)',
                   icon: Icons.search_off_rounded,
                 )
               else
@@ -260,6 +287,8 @@ class _TopicListScreenState extends State<TopicListScreen> {
                     builder: (_) => TopicListScreen(
                       subject: widget.subject,
                       syllabusAreaId: areaId,
+                      examId: _effectiveExamId,
+                      mcqRepository: _mcqRepository,
                     ),
                   ),
                 );

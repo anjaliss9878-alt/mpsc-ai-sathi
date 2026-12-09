@@ -1,3 +1,5 @@
+import 'package:mpsc_combine_ai/utils/student_media.dart' as student_media;
+
 /// A study video entry, stored in Firestore at `videos/{id}`.
 ///
 /// Supports either an uploaded video file (Firebase Storage) or an
@@ -78,14 +80,5 @@ String? youtubeThumbnailFor(String url) {
 }
 
 String? youtubeVideoId(String url) {
-  final patterns = [
-    RegExp(r'youtu\.be/([\w-]{6,})'),
-    RegExp(r'v=([\w-]{6,})'),
-    RegExp(r'embed/([\w-]{6,})'),
-  ];
-  for (final pattern in patterns) {
-    final match = pattern.firstMatch(url);
-    if (match != null) return match.group(1);
-  }
-  return null;
+  return student_media.youtubeVideoId(url);
 }

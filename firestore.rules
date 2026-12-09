@@ -305,6 +305,11 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    match /pyq_videos/{videoId} {
+      allow read: if isAdmin() || isStudentReadableWorkflowDoc();
+      allow write: if isAdmin();
+    }
+
     match /flashcards/{cardId} {
       allow read: if isAdmin() || isStudentReadableWorkflowDoc();
       allow write: if isAdmin();

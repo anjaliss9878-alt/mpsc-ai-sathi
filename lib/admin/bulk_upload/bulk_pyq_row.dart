@@ -1,6 +1,7 @@
 import 'package:mpsc_combine_ai/models/content_index.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/services/content_index_resolver.dart';
+import 'package:mpsc_combine_ai/utils/student_media.dart';
 import 'package:mpsc_combine_ai/utils/bulk_cells.dart';
 import 'package:mpsc_combine_ai/utils/correct_answer.dart';
 
@@ -9,6 +10,7 @@ class BulkPyqRow {
   BulkPyqRow({
     required this.rowNumber,
     required this.exam,
+    required this.paperName,
     required this.targetGroup,
     required this.year,
     required this.subject,
@@ -21,6 +23,7 @@ class BulkPyqRow {
     required this.explanation,
     required this.difficulty,
     required this.source,
+    required this.videoUrl,
     required this.tags,
     this.examId = kDefaultExamId,
     this.subjectId = '',
@@ -33,6 +36,7 @@ class BulkPyqRow {
 
   final int rowNumber;
   final String exam;
+  final String paperName;
   final String targetGroup;
   final int? year;
   final String subject;
@@ -45,6 +49,7 @@ class BulkPyqRow {
   final String explanation;
   final String difficulty;
   final String source;
+  final String videoUrl;
   final List<String> tags;
   final String examId;
   final String subjectId;
@@ -66,6 +71,11 @@ class BulkPyqRow {
     String cell(String key) => bulkCell(n, key);
 
     final exam = cell('exam');
+    final paperName = cell('papername').isNotEmpty
+        ? cell('papername')
+        : cell('examname').isNotEmpty
+        ? cell('examname')
+        : exam;
     final targetRaw = cell('targetgroup');
     final yearRaw = cell('year');
     final subject = cell('subject');
@@ -84,20 +94,28 @@ class BulkPyqRow {
       difficulty = 'Medium';
     }
     final source = cell('source');
+    final videoUrl = cell('youtubevideourl').isNotEmpty
+        ? cell('youtubevideourl')
+        : cell('videourl');
     final tagsRaw = cell('tags');
     final tags = tagsRaw.isEmpty
         ? <String>[]
         : tagsRaw
-            .split(RegExp('[|,]'))
-            .map((t) => t.trim())
-            .where((t) => t.isNotEmpty)
-            .toList();
+              .split(RegExp('[|,]'))
+              .map((t) => t.trim())
+              .where((t) => t.isNotEmpty)
+              .toList();
 
     final errors = <String>[];
+    final year = int.tryParse(yearRaw);
+    final filled = options.where((o) => o.isNotEmpty).toList();
     if (question.isEmpty) errors.add('Question is empty');
     if (subject.isEmpty) errors.add('Missing subject');
-    if (chapter.isEmpty) errors.add('Missing chapter');
-    if (topic.isEmpty) errors.add('Missing topic');
+    if (year == null) errors.add('Missing year');
+    if (filled.length != 4) errors.add('Exactly four options are required');
+    if (videoUrl.isNotEmpty && youtubeVideoId(videoUrl) == null) {
+      errors.add('Invalid YouTube video URL');
+    }
     if (!isValidTargetGroupLabel(targetRaw)) {
       errors.add('Invalid target group');
     }
@@ -105,8 +123,6 @@ class BulkPyqRow {
       errors.add('Invalid exam (MPSC Combine only)');
     }
 
-    final year = int.tryParse(yearRaw);
-    final filled = options.where((o) => o.isNotEmpty).toList();
     final correctRaw = cell('correctanswer');
     var correctIndex = -1;
     var answer = correctRaw;
@@ -132,6 +148,8 @@ class BulkPyqRow {
         subject: subject,
         chapter: chapter,
         topic: topic,
+        requireChapter: false,
+        requireTopic: false,
       );
       examId = resolved.examId;
       subjectId = resolved.subjectId;
@@ -146,6 +164,7 @@ class BulkPyqRow {
     return BulkPyqRow(
       rowNumber: rowNumber,
       exam: exam,
+      paperName: paperName,
       targetGroup: isValidTargetGroupLabel(targetRaw)
           ? targetGroupToString(targetGroupFromString(targetRaw))
           : targetRaw,
@@ -154,12 +173,15 @@ class BulkPyqRow {
       chapter: chapter,
       topic: topic,
       question: question,
-      options: filled.length == 4 ? filled : options.where((o) => o.isNotEmpty).toList(),
+      options: filled.length == 4
+          ? filled
+          : options.where((o) => o.isNotEmpty).toList(),
       correctIndex: correctIndex < 0 ? 0 : correctIndex,
       answer: answer,
       explanation: explanation,
       difficulty: difficulty,
       source: source,
+      videoUrl: videoUrl,
       tags: tags,
       examId: examId,
       subjectId: subjectId,
@@ -173,6 +195,7 @@ class BulkPyqRow {
 
 const List<String> bulkPyqExpectedHeaders = [
   'Exam',
+  'Paper Name',
   'Target Group',
   'Year',
   'Subject',
@@ -187,5 +210,6 @@ const List<String> bulkPyqExpectedHeaders = [
   'Explanation',
   'Difficulty',
   'Source',
+  'YouTube Video URL',
   'Tags',
 ];

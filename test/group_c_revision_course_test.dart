@@ -257,6 +257,12 @@ void main() {
       expect(find.text('Existing Geography Subject Test'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.arrow_back_rounded));
       await tester.pumpAndSettle();
+      final uploadedTests = await firestore.collection('tests').get();
+      for (final doc in uploadedTests.docs) {
+        await doc.reference.delete();
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Topic Tests'), findsNothing);
       await tester.ensureVisible(find.text('Day 2 · Geography Part 1'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Day 2 · Geography Part 1'));

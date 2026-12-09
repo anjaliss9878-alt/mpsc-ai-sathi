@@ -73,10 +73,13 @@ class _AdminPyqBulkUploadScreenState extends State<AdminPyqBulkUploadScreen> {
   }
 
   Future<void> _markDuplicates(List<BulkPyqRow> rows) async {
-    final existing =
-        await FirebaseFirestore.instance.collection(PyqRepository.collection).get();
+    final existing = await FirebaseFirestore.instance
+        .collection(PyqRepository.collection)
+        .get();
     final existingQuestions = existing.docs
-        .map((d) => (d.data()['question'] as String? ?? '').trim().toLowerCase())
+        .map(
+          (d) => (d.data()['question'] as String? ?? '').trim().toLowerCase(),
+        )
         .where((q) => q.isNotEmpty)
         .toSet();
     final seenInFile = <String>{};
@@ -118,10 +121,11 @@ class _AdminPyqBulkUploadScreenState extends State<AdminPyqBulkUploadScreen> {
             fileUrl: '',
             order: DateTime.now().millisecondsSinceEpoch + i,
             year: row.year,
-            examName: 'MPSC Combine',
+            examName: row.paperName,
             question: row.question,
             answer: row.answer,
             explanation: row.explanation,
+            videoUrl: row.videoUrl,
             subject: row.subjectTitle,
             subjectId: row.subjectId,
             chapterId: row.chapterId,
@@ -205,7 +209,11 @@ class _AdminPyqBulkUploadScreenState extends State<AdminPyqBulkUploadScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.upload_file_rounded, size: 56, color: AppColors.navy),
+            const Icon(
+              Icons.upload_file_rounded,
+              size: 56,
+              color: AppColors.navy,
+            ),
             const SizedBox(height: 16),
             const Text(
               'Import PYQs from CSV or Excel (.xlsx)',
@@ -216,7 +224,10 @@ class _AdminPyqBulkUploadScreenState extends State<AdminPyqBulkUploadScreen> {
             Text(
               'Imported rows stay DRAFT until you publish.\n'
               'Expected columns: ${bulkPyqExpectedHeaders.join(', ')}',
-              style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 12,
+              ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 20),
@@ -262,16 +273,31 @@ class _AdminPyqBulkUploadScreenState extends State<AdminPyqBulkUploadScreen> {
             spacing: 10,
             runSpacing: 8,
             children: [
-              _StatChip(label: 'Ready (DRAFT)', value: _validCount, color: Colors.green),
-              _StatChip(label: 'Duplicates', value: _duplicateCount, color: Colors.orange),
-              _StatChip(label: 'Invalid', value: _invalidCount, color: Colors.red),
+              _StatChip(
+                label: 'Ready (DRAFT)',
+                value: _validCount,
+                color: Colors.green,
+              ),
+              _StatChip(
+                label: 'Duplicates',
+                value: _duplicateCount,
+                color: Colors.orange,
+              ),
+              _StatChip(
+                label: 'Invalid',
+                value: _invalidCount,
+                color: Colors.red,
+              ),
             ],
           ),
         ),
         if (_uploadError != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Text(_uploadError!, style: const TextStyle(color: Colors.red)),
+            child: Text(
+              _uploadError!,
+              style: const TextStyle(color: Colors.red),
+            ),
           ),
         Expanded(
           child: ListView.builder(
@@ -307,9 +333,15 @@ class _AdminPyqBulkUploadScreenState extends State<AdminPyqBulkUploadScreen> {
                     row.question.isEmpty ? '(empty question)' : row.question,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
                   ),
-                  subtitle: Text(status, style: TextStyle(color: color, fontSize: 11)),
+                  subtitle: Text(
+                    status,
+                    style: TextStyle(color: color, fontSize: 11),
+                  ),
                 ),
               );
             },
@@ -361,7 +393,11 @@ class _AdminPyqBulkUploadScreenState extends State<AdminPyqBulkUploadScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.check_circle_rounded, size: 56, color: Colors.green),
+            const Icon(
+              Icons.check_circle_rounded,
+              size: 56,
+              color: Colors.green,
+            ),
             const SizedBox(height: 16),
             Text(
               '$_uploadedCount PYQ(s) imported as DRAFT.',
@@ -385,7 +421,11 @@ class _AdminPyqBulkUploadScreenState extends State<AdminPyqBulkUploadScreen> {
 }
 
 class _StatChip extends StatelessWidget {
-  const _StatChip({required this.label, required this.value, required this.color});
+  const _StatChip({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
 
   final String label;
   final int value;
@@ -402,7 +442,11 @@ class _StatChip extends StatelessWidget {
       ),
       child: Text(
         '$value $label',
-        style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 12),
+        style: TextStyle(
+          color: color,
+          fontWeight: FontWeight.w600,
+          fontSize: 12,
+        ),
       ),
     );
   }

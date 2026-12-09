@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:mpsc_combine_ai/admin/seed/group_c_word_parsers.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
+import 'package:mpsc_combine_ai/utils/student_media.dart';
 
 class YearPyqQuestion {
   const YearPyqQuestion({
@@ -10,6 +11,7 @@ class YearPyqQuestion {
     required this.options,
     required this.correctIndex,
     required this.explanation,
+    this.videoUrl = '',
   });
 
   final int number;
@@ -17,6 +19,7 @@ class YearPyqQuestion {
   final List<String> options;
   final int correctIndex;
   final String explanation;
+  final String videoUrl;
 }
 
 class YearPyqPaper {
@@ -34,6 +37,10 @@ class YearPyqPaper {
 final _year = RegExp(r'(?<![0-9])(?:19|20)[0-9]{2}(?![0-9])');
 final _question = RegExp(
   r'^(?:(?:प्र(?:श्न)?|Q(?:uestion)?)\s*\.?\s*)?([0-9०-९]{1,3})\s*[.):]\s*(.+)$',
+  caseSensitive: false,
+);
+final _videoUrl = RegExp(
+  r'^(?:youtube\s+)?video(?:\s+url)?\s*[:：\-]\s*(https?://\S+)$',
   caseSensitive: false,
 );
 final _option = RegExp(
@@ -61,16 +68,18 @@ int? _optionIndex(String label) {
 }
 
 final _answerLabel = RegExp(
-    r'^\s*(?:(?:option|पर्याय)\s*)?\(?\s*([1-4१-४A-Da-dअबकड])\s*\)?(?:[.)]|\s|$)',
-    caseSensitive: false,
+  r'^\s*(?:(?:option|पर्याय)\s*)?\(?\s*([1-4१-४A-Da-dअबकड])\s*\)?(?:[.)]|\s|$)',
+  caseSensitive: false,
 );
 
 bool _differentLanguages(String first, String second) {
   final devanagari = RegExp(r'[\u0900-\u097f]');
   final latin = RegExp(r'[A-Za-z]');
-  return (devanagari.hasMatch(first) && latin.hasMatch(second) &&
+  return (devanagari.hasMatch(first) &&
+          latin.hasMatch(second) &&
           !devanagari.hasMatch(second)) ||
-      (latin.hasMatch(first) && !devanagari.hasMatch(first) &&
+      (latin.hasMatch(first) &&
+          !devanagari.hasMatch(first) &&
           devanagari.hasMatch(second));
 }
 
@@ -90,6 +99,7 @@ class _QuestionBuilder {
   int? lastOption;
   int? answer;
   String explanation = '';
+  String videoUrl = '';
   bool explaining = false;
 }
 
@@ -149,16 +159,23 @@ YearPyqPaper parseYearPyqBlocks(
   var inKey = false;
   final issues = <String>[];
 
-  void addOptions(_QuestionBuilder item, String line, List<RegExpMatch> matches) {
+  void addOptions(
+    _QuestionBuilder item,
+    String line,
+    List<RegExpMatch> matches,
+  ) {
     for (var i = 0; i < matches.length; i++) {
       final match = matches[i];
       final index = _optionIndex(match.group(1) ?? match.group(2)!)!;
-      final text = line.substring(
-        match.end,
-        i + 1 < matches.length ? matches[i + 1].start : line.length,
-      ).trim();
+      final text = line
+          .substring(
+            match.end,
+            i + 1 < matches.length ? matches[i + 1].start : line.length,
+          )
+          .trim();
       if (item.seenInPass.contains(index)) {
-        if (index == 0 && item.seenInPass.length == 4 &&
+        if (index == 0 &&
+            item.seenInPass.length == 4 &&
             _differentLanguages(item.options[index], text)) {
           item.seenInPass.clear();
         } else if (item.lastOption != index ||
@@ -166,7 +183,9 @@ YearPyqPaper parseYearPyqBlocks(
           issues.add('Question ${item.number} has a repeated option.');
         }
       }
-      if (text.isEmpty) issues.add('Question ${item.number} has an empty option.');
+      if (text.isEmpty) {
+        issues.add('Question ${item.number} has an empty option.');
+      }
       item.seenInPass.add(index);
       item.options[index] = _append(item.options[index], text);
       item.lastOption = index;
@@ -179,7 +198,9 @@ YearPyqPaper parseYearPyqBlocks(
       r'([0-9०-९]{1,3})\s*[.):\-]?\s*\(?([1-4१-४A-Da-dअबकड])\)?(?=\s|[,;]|$)',
     );
     final matches = pair.allMatches(text).toList();
-    final remainder = text.replaceAll(pair, '').replaceAll(RegExp(r'[\s,;|]+'), '');
+    final remainder = text
+        .replaceAll(pair, '')
+        .replaceAll(RegExp(r'[\s,;|]+'), '');
     if (matches.isEmpty || remainder.isNotEmpty) {
       issues.add('Unreadable answer key: $text');
       return;
@@ -238,13 +259,25 @@ YearPyqPaper parseYearPyqBlocks(
     }
     final item = current;
     if (item == null) continue;
+    final videoUrl = _videoUrl.firstMatch(line);
+    if (videoUrl != null) {
+      final url = videoUrl.group(1)!;
+      if (youtubeVideoId(url) == null) {
+        issues.add('Question ${item.number} has an invalid YouTube video URL.');
+      } else {
+        item.videoUrl = url;
+      }
+      continue;
+    }
     final answer = _answer.firstMatch(line);
     if (answer != null) {
       final rawAnswer = answer.group(1)!;
       final label = _answerLabel.firstMatch(rawAnswer);
       final value = label == null ? null : _optionIndex(label.group(1)!);
       if (value == null || (item.answer != null && item.answer != value)) {
-        issues.add('Question ${item.number} has an unreadable or conflicting answer.');
+        issues.add(
+          'Question ${item.number} has an unreadable or conflicting answer.',
+        );
       } else {
         item.answer = value;
         var remainder = rawAnswer.substring(label!.end).trim();
@@ -288,16 +321,21 @@ YearPyqPaper parseYearPyqBlocks(
     if (item.stem.trim().isEmpty ||
         item.options.any((option) => option.trim().isEmpty) ||
         answer == null) {
-      issues.add('Question ${item.number} needs a stem, four options and an answer.');
+      issues.add(
+        'Question ${item.number} needs a stem, four options and an answer.',
+      );
       continue;
     }
-    questions.add(YearPyqQuestion(
-      number: item.number,
-      question: item.stem,
-      options: List.unmodifiable(item.options),
-      correctIndex: answer,
-      explanation: item.explanation,
-    ));
+    questions.add(
+      YearPyqQuestion(
+        number: item.number,
+        question: item.stem,
+        options: List.unmodifiable(item.options),
+        correctIndex: answer,
+        explanation: item.explanation,
+        videoUrl: item.videoUrl,
+      ),
+    );
   }
   for (final number in key.keys.where((number) => !numbers.contains(number))) {
     issues.add('Answer key references missing question $number.');
@@ -308,7 +346,9 @@ YearPyqPaper parseYearPyqBlocks(
     questions: questions,
     detectedYear: years.length == 1 ? years.single : null,
     warnings: hasMath
-        ? const ['Review equations carefully: some Word equation formatting may be lost.']
+        ? const [
+            'Review equations carefully: some Word equation formatting may be lost.',
+          ]
         : const [],
   );
 }
@@ -316,13 +356,136 @@ YearPyqPaper parseYearPyqBlocks(
 /// Returns null for unknown or tied classifications so an admin must review.
 GroupCCrashCourseSubject? classifyYearPyq(YearPyqQuestion question) {
   const keywords = <String, List<String>>{
-    'history': ['history', 'historical', 'mughal', 'shivaji', 'british', 'peshwa', 'freedom movement', 'phule', 'इतिहास', 'शिवाजी', 'स्वातंत्र्य चळवळ', 'पेशवा', 'मराठा', 'समाजसुधारक', 'फुले', 'स्वातंत्र्यलढा'],
-    'geography': ['geography', 'river', 'rainfall', 'climate', 'mountain', 'soil', 'latitude', 'monsoon', 'plateau', 'census', 'भूगोल', 'नदी', 'पर्जन्य', 'हवामान', 'मृदा', 'पर्वत', 'मान्सून', 'पठार', 'जनगणना', 'सह्याद्री'],
-    'polity': ['constitution', 'parliament', 'fundamental rights', 'legislature', 'governor', 'lok sabha', 'rajya sabha', 'supreme court', 'panchayat', 'राज्यघटना', 'संविधान', 'संसद', 'मूलभूत अधिकार', 'मूलभूत हक्क', 'विधानसभा', 'राज्यपाल', 'राष्ट्रपती', 'लोकसभा', 'राज्यसभा', 'न्यायालय', 'पंचायत'],
-    'economy': ['economy', 'economic', 'inflation', 'gdp', 'budget', 'banking', 'taxation', 'reserve bank', 'unemployment', 'अर्थव्यवस्था', 'अर्थशास्त्र', 'महागाई', 'अर्थसंकल्प', 'राष्ट्रीय उत्पन्न', 'बेरोजगारी', 'चलनविषयक', 'बँकिंग'],
-    'science': ['science', 'physics', 'chemistry', 'biology', 'photosynthesis', 'vitamin', 'cell', 'chemical', 'vaccine', 'gravity', 'विज्ञान', 'भौतिकशास्त्र', 'रसायनशास्त्र', 'जीवशास्त्र', 'प्रकाशसंश्लेषण', 'जीवनसत्व', 'पेशी', 'रासायनिक', 'लसीकरण', 'गुरुत्वाकर्षण'],
-    'aptitude': ['mathematics', 'reasoning', 'percentage', 'ratio', 'average', 'profit and loss', 'number series', 'गणित', 'बुद्धिमत्ता', 'टक्केवारी', 'गुणोत्तर', 'प्रमाण', 'सरासरी', 'नफा', 'संख्यामालिका'],
-    'current_affairs': ['current affairs', 'recently', 'latest', 'चालू घडामोडी', 'अलीकडे', 'नुकतेच', 'नुकतीच'],
+    'history': [
+      'history',
+      'historical',
+      'mughal',
+      'shivaji',
+      'british',
+      'peshwa',
+      'freedom movement',
+      'phule',
+      'इतिहास',
+      'शिवाजी',
+      'स्वातंत्र्य चळवळ',
+      'पेशवा',
+      'मराठा',
+      'समाजसुधारक',
+      'फुले',
+      'स्वातंत्र्यलढा',
+    ],
+    'geography': [
+      'geography',
+      'river',
+      'rainfall',
+      'climate',
+      'mountain',
+      'soil',
+      'latitude',
+      'monsoon',
+      'plateau',
+      'census',
+      'भूगोल',
+      'नदी',
+      'पर्जन्य',
+      'हवामान',
+      'मृदा',
+      'पर्वत',
+      'मान्सून',
+      'पठार',
+      'जनगणना',
+      'सह्याद्री',
+    ],
+    'polity': [
+      'constitution',
+      'parliament',
+      'fundamental rights',
+      'legislature',
+      'governor',
+      'lok sabha',
+      'rajya sabha',
+      'supreme court',
+      'panchayat',
+      'राज्यघटना',
+      'संविधान',
+      'संसद',
+      'मूलभूत अधिकार',
+      'मूलभूत हक्क',
+      'विधानसभा',
+      'राज्यपाल',
+      'राष्ट्रपती',
+      'लोकसभा',
+      'राज्यसभा',
+      'न्यायालय',
+      'पंचायत',
+    ],
+    'economy': [
+      'economy',
+      'economic',
+      'inflation',
+      'gdp',
+      'budget',
+      'banking',
+      'taxation',
+      'reserve bank',
+      'unemployment',
+      'अर्थव्यवस्था',
+      'अर्थशास्त्र',
+      'महागाई',
+      'अर्थसंकल्प',
+      'राष्ट्रीय उत्पन्न',
+      'बेरोजगारी',
+      'चलनविषयक',
+      'बँकिंग',
+    ],
+    'science': [
+      'science',
+      'physics',
+      'chemistry',
+      'biology',
+      'photosynthesis',
+      'vitamin',
+      'cell',
+      'chemical',
+      'vaccine',
+      'gravity',
+      'विज्ञान',
+      'भौतिकशास्त्र',
+      'रसायनशास्त्र',
+      'जीवशास्त्र',
+      'प्रकाशसंश्लेषण',
+      'जीवनसत्व',
+      'पेशी',
+      'रासायनिक',
+      'लसीकरण',
+      'गुरुत्वाकर्षण',
+    ],
+    'aptitude': [
+      'mathematics',
+      'reasoning',
+      'percentage',
+      'ratio',
+      'average',
+      'profit and loss',
+      'number series',
+      'गणित',
+      'बुद्धिमत्ता',
+      'टक्केवारी',
+      'गुणोत्तर',
+      'प्रमाण',
+      'सरासरी',
+      'नफा',
+      'संख्यामालिका',
+    ],
+    'current_affairs': [
+      'current affairs',
+      'recently',
+      'latest',
+      'चालू घडामोडी',
+      'अलीकडे',
+      'नुकतेच',
+      'नुकतीच',
+    ],
   };
   final text = [question.question, ...question.options].join(' ').toLowerCase();
   var best = 0;
@@ -331,7 +494,9 @@ GroupCCrashCourseSubject? classifyYearPyq(YearPyqQuestion question) {
     var score = 0;
     for (final word in entry.value) {
       final pattern = RegExp(
-        word.codeUnitAt(0) < 128 ? '\\b${RegExp.escape(word)}\\b' : RegExp.escape(word),
+        word.codeUnitAt(0) < 128
+            ? '\\b${RegExp.escape(word)}\\b'
+            : RegExp.escape(word),
         caseSensitive: false,
       );
       if (pattern.hasMatch(text)) score++;
@@ -346,4 +511,3 @@ GroupCCrashCourseSubject? classifyYearPyq(YearPyqQuestion question) {
   if (winner == null) return null;
   return groupCCrashCourseSubjects.firstWhere((s) => s.id == winner);
 }
-

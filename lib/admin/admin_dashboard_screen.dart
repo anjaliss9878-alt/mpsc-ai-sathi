@@ -86,7 +86,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Cleanup failed; some MCQs may already have been removed: $error')),
+          SnackBar(
+            content: Text(
+              'Cleanup failed; some MCQs may already have been removed: $error',
+            ),
+          ),
         );
       }
     } finally {
@@ -487,8 +491,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ),
               ),
               AdminModuleCard(
-                title: 'PYQs',
-                subtitle: 'Previous year questions · import · publish',
+                title: 'PYQ & Video Manager',
+                subtitle:
+                    'Bulk PYQs, single questions and YouTube explanations',
                 icon: Icons.history_edu_rounded,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(

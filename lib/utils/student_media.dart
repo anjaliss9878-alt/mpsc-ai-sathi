@@ -23,25 +23,35 @@ String friendlyAttachmentName(String? raw, {String fallback = 'Notes'}) {
 }
 
 bool isYoutubeUrl(String url) {
-  final u = url.trim().toLowerCase();
-  return u.contains('youtube.com') || u.contains('youtu.be');
+  return youtubeVideoId(url) != null;
 }
 
 String? youtubeVideoId(String url) {
-  final uri = Uri.tryParse(url.trim());
+  var source = url.trim();
+  if (!source.contains('://')) source = 'https://$source';
+  final uri = Uri.tryParse(source);
   if (uri == null) return null;
   final host = uri.host.toLowerCase();
-  if (host.contains('youtu.be')) {
-    return uri.pathSegments.isEmpty ? null : uri.pathSegments.first;
+  String? candidate;
+  if (host == 'youtu.be' || host == 'www.youtu.be') {
+    candidate = uri.pathSegments.firstOrNull;
+  } else if (const {
+    'youtube.com',
+    'www.youtube.com',
+    'm.youtube.com',
+    'youtube-nocookie.com',
+    'www.youtube-nocookie.com',
+  }.contains(host)) {
+    candidate = uri.queryParameters['v'];
+    if (candidate == null && uri.pathSegments.length >= 2) {
+      if (const {'embed', 'shorts', 'live'}.contains(uri.pathSegments.first)) {
+        candidate = uri.pathSegments[1];
+      }
+    }
   }
-  if (host.contains('youtube.com')) {
-    final v = uri.queryParameters['v'];
-    if (v != null && v.isNotEmpty) return v;
-    final parts = uri.pathSegments;
-    final embed = parts.indexOf('embed');
-    if (embed >= 0 && embed + 1 < parts.length) return parts[embed + 1];
-  }
-  return null;
+  return candidate != null && RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(candidate)
+      ? candidate
+      : null;
 }
 
 /// Maps load/play failures to a short student message (no stack, no URL).

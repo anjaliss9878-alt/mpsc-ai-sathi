@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/admin/bulk_upload/admin_pyq_bulk_upload_screen.dart';
 import 'package:mpsc_combine_ai/admin/group_c_content_upload_tab.dart';
 import 'package:mpsc_combine_ai/admin/pyqs/admin_pyq_form_screen.dart';
+import 'package:mpsc_combine_ai/admin/pyqs/admin_pyq_videos_screen.dart';
 import 'package:mpsc_combine_ai/admin/widgets/admin_content_filter_bar.dart';
 import 'package:mpsc_combine_ai/admin/widgets/admin_list_tile.dart';
 import 'package:mpsc_combine_ai/admin/widgets/admin_scaffold.dart';
@@ -45,8 +46,8 @@ class _AdminPyqsScreenState extends State<AdminPyqsScreen> {
         action: status == NoteWorkflowStatus.published
             ? 'publish'
             : status == NoteWorkflowStatus.approved
-                ? 'approve'
-                : 'unpublish',
+            ? 'approve'
+            : 'unpublish',
         module: 'PYQs',
         targetLabel: item.title,
       );
@@ -60,7 +61,13 @@ class _AdminPyqsScreenState extends State<AdminPyqsScreen> {
       if (_yearFilter != null && item.year != _yearFilter) return false;
       return matchesAdminContentFilters(
         query: _query,
-        fields: [item.title, item.question, item.subtitle, item.subject, ...item.tags],
+        fields: [
+          item.title,
+          item.question,
+          item.subtitle,
+          item.subject,
+          ...item.tags,
+        ],
         targetGroup: _group,
         itemTargetGroup: item.targetGroup,
         status: _status,
@@ -82,6 +89,15 @@ class _AdminPyqsScreenState extends State<AdminPyqsScreen> {
     return AdminScaffold(
       title: 'Content → PYQs',
       actions: [
+        IconButton(
+          tooltip: 'Manage PYQ explanation videos',
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const AdminPyqVideosScreen(),
+            ),
+          ),
+          icon: const Icon(Icons.ondemand_video_outlined),
+        ),
         IconButton(
           tooltip: 'Import year-wise bilingual PYQ DOCX',
           onPressed: () => Navigator.of(context).push(
@@ -117,16 +133,15 @@ class _AdminPyqsScreenState extends State<AdminPyqsScreen> {
         stream: pyqRepository.watchAll(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return ErrorState(message: 'Could not load PYQs: ${snapshot.error}');
+            return ErrorState(
+              message: 'Could not load PYQs: ${snapshot.error}',
+            );
           }
           if (!snapshot.hasData) return const LoadingState();
           final allItems = snapshot.data!;
-          final years = allItems
-              .map((i) => i.year)
-              .whereType<int>()
-              .toSet()
-              .toList()
-            ..sort((a, b) => b.compareTo(a));
+          final years =
+              allItems.map((i) => i.year).whereType<int>().toSet().toList()
+                ..sort((a, b) => b.compareTo(a));
           final items = _filter(allItems);
           final analysis = analyzeUploadedPyqs(allItems);
           return Column(
@@ -215,12 +230,11 @@ class _AdminPyqsScreenState extends State<AdminPyqsScreen> {
                             icon: item.isStructuredQuestion
                                 ? Icons.quiz_outlined
                                 : Icons.description_rounded,
-                            isActive: item.status == NoteWorkflowStatus.published,
+                            isActive:
+                                item.status == NoteWorkflowStatus.published,
                             onPreview: () => showPyqPreview(context, item),
-                            onApprove: () => _setStatus(
-                              item,
-                              NoteWorkflowStatus.approved,
-                            ),
+                            onApprove: () =>
+                                _setStatus(item, NoteWorkflowStatus.approved),
                             onToggleActive: () => _setStatus(
                               item,
                               item.status == NoteWorkflowStatus.published
@@ -234,8 +248,10 @@ class _AdminPyqsScreenState extends State<AdminPyqsScreen> {
                               ),
                             ),
                             onDelete: () async {
-                              final confirmed =
-                                  await confirmDelete(context, item.title);
+                              final confirmed = await confirmDelete(
+                                context,
+                                item.title,
+                              );
                               if (!confirmed) return;
                               try {
                                 await pyqRepository.delete(item.id);
@@ -293,10 +309,7 @@ class _PyqAnalysisStrip extends StatelessWidget {
         .join(' · ');
     final priority = analysis.preparationPriority.isEmpty
         ? '—'
-        : analysis.preparationPriority
-            .take(4)
-            .map((r) => r.label)
-            .join(' · ');
+        : analysis.preparationPriority.take(4).map((r) => r.label).join(' · ');
     final concepts = analysis.repeatedConcepts.isEmpty
         ? '—'
         : analysis.repeatedConcepts.take(6).map((c) => c.concept).join(', ');
@@ -313,20 +326,30 @@ class _PyqAnalysisStrip extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 6),
-              Text('Topic frequency: ${freq(analysis.topicFrequency)}',
-                  style: const TextStyle(fontSize: 12)),
-              Text('Chapter frequency: ${freq(analysis.chapterFrequency)}',
-                  style: const TextStyle(fontSize: 12)),
-              Text('Repeated concepts: $concepts',
-                  style: const TextStyle(fontSize: 12)),
+              Text(
+                'Topic frequency: ${freq(analysis.topicFrequency)}',
+                style: const TextStyle(fontSize: 12),
+              ),
+              Text(
+                'Chapter frequency: ${freq(analysis.chapterFrequency)}',
+                style: const TextStyle(fontSize: 12),
+              ),
+              Text(
+                'Repeated concepts: $concepts',
+                style: const TextStyle(fontSize: 12),
+              ),
               Text(
                 'Important areas: ${freq(analysis.importantAreas)}',
                 style: const TextStyle(fontSize: 12),
               ),
-              Text('Difficulty: $difficulty',
-                  style: const TextStyle(fontSize: 12)),
-              Text('Preparation priority: $priority',
-                  style: const TextStyle(fontSize: 12)),
+              Text(
+                'Difficulty: $difficulty',
+                style: const TextStyle(fontSize: 12),
+              ),
+              Text(
+                'Preparation priority: $priority',
+                style: const TextStyle(fontSize: 12),
+              ),
             ],
           ),
         ),
@@ -334,4 +357,3 @@ class _PyqAnalysisStrip extends StatelessWidget {
     );
   }
 }
-

@@ -16,14 +16,13 @@ class GroupCWordImporter {
     FirebaseFirestore? firestore,
     CrashCourseRepository? repo,
     StorageService? storage,
-  })
-    : _firestore = firestore ?? FirebaseFirestore.instance,
-      _storage = storage ?? storageService,
-      _repo =
-          repo ??
-          CrashCourseRepository(
-            firestore: firestore ?? FirebaseFirestore.instance,
-          );
+  }) : _firestore = firestore ?? FirebaseFirestore.instance,
+       _storage = storage ?? storageService,
+       _repo =
+           repo ??
+           CrashCourseRepository(
+             firestore: firestore ?? FirebaseFirestore.instance,
+           );
 
   final FirebaseFirestore _firestore;
   final CrashCourseRepository _repo;
@@ -49,18 +48,22 @@ class GroupCWordImporter {
     required Map<int, GroupCCrashCourseSubject> subjects,
     required bool isFreePreview,
   }) async {
-    if (year < 1900 || year > DateTime.now().year + 1 ||
+    if (year < 1900 ||
+        year > DateTime.now().year + 1 ||
         paper.questions.isEmpty ||
         paper.questions.length > 400 ||
-        paper.questions.map((q) => q.number).toSet().length != paper.questions.length ||
-        paper.questions.any((q) =>
-            q.number <= 0 ||
-            q.question.trim().isEmpty ||
-            q.options.length != 4 ||
-            q.options.any((option) => option.trim().isEmpty) ||
-            q.correctIndex < 0 ||
-            q.correctIndex >= q.options.length ||
-            !subjects.containsKey(q.number))) {
+        paper.questions.map((q) => q.number).toSet().length !=
+            paper.questions.length ||
+        paper.questions.any(
+          (q) =>
+              q.number <= 0 ||
+              q.question.trim().isEmpty ||
+              q.options.length != 4 ||
+              q.options.any((option) => option.trim().isEmpty) ||
+              q.correctIndex < 0 ||
+              q.correctIndex >= q.options.length ||
+              !subjects.containsKey(q.number),
+        )) {
       throw ArgumentError(
         'Select a valid year and subject for every question; a paper may '
         'contain at most 400 valid questions.',
@@ -83,7 +86,9 @@ class GroupCWordImporter {
     await _firestore.runTransaction((transaction) async {
       final existing = <int, DocumentSnapshot<Map<String, dynamic>>>{};
       for (final q in paper.questions) {
-        final ref = _firestore.collection('pyqs').doc(yearPyqDocId(year, q.number));
+        final ref = _firestore
+            .collection('pyqs')
+            .doc(yearPyqDocId(year, q.number));
         final snapshot = await transaction.get(ref);
         final data = snapshot.data();
         if (data != null && data['question'] != q.question) {
@@ -108,6 +113,7 @@ class GroupCWordImporter {
           question: q.question,
           answer: q.options[q.correctIndex],
           explanation: q.explanation,
+          videoUrl: q.videoUrl,
           subjectId: pyqSubjectIdFor(subject, q.question),
           subject: subject.title,
           options: q.options,
@@ -228,7 +234,9 @@ class GroupCWordImporter {
       if (expectedType == null ||
           expectedType != image.contentType ||
           image.bytes.isEmpty) {
-        throw GroupCWordFormatException('Invalid extracted image: ${image.fileName}.');
+        throw GroupCWordFormatException(
+          'Invalid extracted image: ${image.fileName}.',
+        );
       }
     }
     final urls = <int, String>{};
@@ -237,7 +245,8 @@ class GroupCWordImporter {
       final image = result.images[index];
       final digest = sha256.convert(image.bytes);
       final url = await _storage.uploadBytesAtPath(
-        path: 'group_c_notes/${subject.id}/$id/${index}_$digest.${image.extension}',
+        path:
+            'group_c_notes/${subject.id}/$id/${index}_$digest.${image.extension}',
         bytes: image.bytes,
         contentType: image.contentType,
         debugLabel: image.fileName,

@@ -24,6 +24,7 @@ class PyqItem {
     this.question = '',
     this.answer = '',
     this.explanation = '',
+    this.videoUrl = '',
     this.subjectId = '',
     this.chapterId = '',
     this.subject = '',
@@ -53,6 +54,7 @@ class PyqItem {
   final String question;
   final String answer;
   final String explanation;
+  final String videoUrl;
 
   final String subjectId;
   final String chapterId;
@@ -125,6 +127,7 @@ class PyqItem {
       question: map['question'] as String? ?? '',
       answer: map['answer'] as String? ?? '',
       explanation: map['explanation'] as String? ?? '',
+      videoUrl: map['videoUrl'] as String? ?? '',
       subjectId: map['subjectId'] as String? ?? '',
       chapterId: map['chapterId'] as String? ?? '',
       subject: map['subject'] as String? ?? '',
@@ -160,6 +163,7 @@ class PyqItem {
       'question': question,
       'answer': answer,
       'explanation': explanation,
+      'videoUrl': videoUrl,
       'subjectId': subjectId,
       'chapterId': chapterId,
       'subject': subject,
@@ -192,6 +196,7 @@ class PyqItem {
     String? question,
     String? answer,
     String? explanation,
+    String? videoUrl,
     String? subjectId,
     String? chapterId,
     String? subject,
@@ -221,6 +226,7 @@ class PyqItem {
       question: question ?? this.question,
       answer: answer ?? this.answer,
       explanation: explanation ?? this.explanation,
+      videoUrl: videoUrl ?? this.videoUrl,
       subjectId: subjectId ?? this.subjectId,
       chapterId: chapterId ?? this.chapterId,
       subject: subject ?? this.subject,

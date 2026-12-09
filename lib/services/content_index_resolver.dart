@@ -71,6 +71,8 @@ class ContentIndexResolver {
     String subject = '',
     String chapter = '',
     String topic = '',
+    bool requireChapter = true,
+    bool requireTopic = true,
   }) {
     final errors = <String>[];
     if (exam.trim().isNotEmpty && !isAllowedExamLabel(exam)) {
@@ -88,18 +90,22 @@ class ContentIndexResolver {
     final subjectId = subjectItem?.id ?? '';
     ChapterItem? chapterItem;
     if (chapter.trim().isEmpty) {
-      errors.add('Missing chapter');
+      if (requireChapter) {
+        errors.add('Missing chapter');
+      }
     } else {
       chapterItem = _matchChapter(chapter, subjectId);
-      if (chapterItem == null) errors.add('Missing chapter');
+      if (chapterItem == null && requireChapter) errors.add('Missing chapter');
     }
 
     ChapterItem? topicItem;
     if (topic.trim().isEmpty) {
-      errors.add('Missing topic');
+      if (requireTopic) errors.add('Missing topic');
     } else if (chapterItem != null) {
       topicItem = _matchTopic(topic, chapterItem);
-      if (topicItem == null) errors.add('Missing topic');
+      if (topicItem == null && requireTopic) errors.add('Missing topic');
+    } else if (requireTopic) {
+      errors.add('Missing topic');
     }
 
     return ResolvedContentIndex(
@@ -183,7 +189,11 @@ class ContentIndexResolver {
 
   bool _titlesMatch(ChapterItem c, String needle) {
     final titles = [_norm(c.title), _norm(c.titleEn), _norm(c.slug)];
-    return titles.any((t) => t == needle || (t.isNotEmpty && (t.contains(needle) || needle.contains(t))));
+    return titles.any(
+      (t) =>
+          t == needle ||
+          (t.isNotEmpty && (t.contains(needle) || needle.contains(t))),
+    );
   }
 
   static String _norm(String s) =>

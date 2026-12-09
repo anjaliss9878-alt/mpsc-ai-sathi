@@ -11,6 +11,7 @@ import 'package:mpsc_combine_ai/services/content_knowledge_indexer.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/pyq_repository.dart';
 import 'package:mpsc_combine_ai/utils/correct_answer.dart';
+import 'package:mpsc_combine_ai/utils/student_media.dart';
 
 class AdminPyqFormScreen extends StatefulWidget {
   const AdminPyqFormScreen({
@@ -44,8 +45,13 @@ class _AdminPyqFormScreenState extends State<AdminPyqFormScreen> {
   late final _fileUrlController = TextEditingController(
     text: widget.existing?.fileUrl ?? '',
   );
-  late final _yearController = TextEditingController(
-    text: widget.existing?.year?.toString() ?? '',
+  late int? _year = widget.existing?.year ?? DateTime.now().year;
+  late final _examNameController = TextEditingController(
+    text:
+        widget.existing?.examName ??
+        (widget.initialExamId == kGroupCPrelimsExamId
+            ? 'MPSC Combine Group C Prelims'
+            : 'MPSC Combine'),
   );
   late final _questionController = TextEditingController(
     text: widget.existing?.question ?? '',
@@ -58,6 +64,9 @@ class _AdminPyqFormScreenState extends State<AdminPyqFormScreen> {
   );
   late final _sourceController = TextEditingController(
     text: widget.existing?.source ?? '',
+  );
+  late final _videoUrlController = TextEditingController(
+    text: widget.existing?.videoUrl ?? '',
   );
   late final _tagsController = TextEditingController(
     text: (widget.existing?.tags ?? const []).join(', '),
@@ -98,11 +107,12 @@ class _AdminPyqFormScreenState extends State<AdminPyqFormScreen> {
     _titleController.dispose();
     _subtitleController.dispose();
     _fileUrlController.dispose();
-    _yearController.dispose();
+    _examNameController.dispose();
     _questionController.dispose();
     _answerController.dispose();
     _explanationController.dispose();
     _sourceController.dispose();
+    _videoUrlController.dispose();
     _tagsController.dispose();
     for (final c in _optionControllers) {
       c.dispose();
@@ -128,13 +138,12 @@ class _AdminPyqFormScreenState extends State<AdminPyqFormScreen> {
       subtitle: _subtitleController.text.trim(),
       fileUrl: _isStructured ? '' : _fileUrlController.text.trim(),
       order: widget.existing?.order ?? DateTime.now().millisecondsSinceEpoch,
-      year: int.tryParse(_yearController.text.trim()),
-      examName: _index.examId == kGroupCPrelimsExamId
-          ? 'MPSC Group C Prelims'
-          : 'MPSC Combine',
+      year: _year,
+      examName: _examNameController.text.trim(),
       question: question,
       answer: _isStructured ? answer : '',
       explanation: _isStructured ? _explanationController.text.trim() : '',
+      videoUrl: _isStructured ? _videoUrlController.text.trim() : '',
       subject: _index.subjectTitle,
       subjectId: _index.subjectId,
       chapterId: _index.chapterId,
@@ -157,10 +166,16 @@ class _AdminPyqFormScreenState extends State<AdminPyqFormScreen> {
   }
 
   Future<void> _save() async {
-    if (_index.subjectId.isEmpty ||
-        _index.chapterId.isEmpty ||
-        _index.topicId.isEmpty) {
-      showAdminMessage(context, 'Select subject, chapter and topic.');
+    if (_index.subjectId.isEmpty) {
+      showAdminMessage(context, 'Select a subject.');
+      return;
+    }
+    if (_year == null) {
+      showAdminMessage(context, 'Select the exam year.');
+      return;
+    }
+    if (_examNameController.text.trim().isEmpty) {
+      showAdminMessage(context, 'Exam / paper name is required.');
       return;
     }
     if (_isStructured && _questionController.text.trim().isEmpty) {
@@ -168,13 +183,19 @@ class _AdminPyqFormScreenState extends State<AdminPyqFormScreen> {
       return;
     }
     if (_isStructured &&
-        _index.examId == kGroupCPrelimsExamId &&
         _optionControllers.any(
           (controller) => controller.text.trim().isEmpty,
         )) {
+      showAdminMessage(context, 'Enter all four answer options for the PYQ.');
+      return;
+    }
+    final videoUrl = _videoUrlController.text.trim();
+    if (_isStructured &&
+        videoUrl.isNotEmpty &&
+        youtubeVideoId(videoUrl) == null) {
       showAdminMessage(
         context,
-        'Enter all four answer options for Group C PYQs.',
+        'Enter a valid YouTube watch, youtu.be or Shorts URL.',
       );
       return;
     }
@@ -248,10 +269,16 @@ class _AdminPyqFormScreenState extends State<AdminPyqFormScreen> {
         Row(
           children: [
             Expanded(
-              child: TextField(
-                controller: _yearController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Year'),
+              child: DropdownButtonFormField<int>(
+                initialValue: _year,
+                decoration: const InputDecoration(labelText: 'Exam Year'),
+                items: [
+                  if (_year != null && _year! < 2017)
+                    DropdownMenuItem(value: _year, child: Text('$_year')),
+                  for (var year = DateTime.now().year + 1; year >= 2017; year--)
+                    DropdownMenuItem(value: year, child: Text('$year')),
+                ],
+                onChanged: (value) => setState(() => _year = value),
               ),
             ),
             const SizedBox(width: 12),
@@ -274,6 +301,14 @@ class _AdminPyqFormScreenState extends State<AdminPyqFormScreen> {
           controller: _titleController,
           decoration: const InputDecoration(
             labelText: 'Title (optional — defaults to question)',
+          ),
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _examNameController,
+          decoration: const InputDecoration(
+            labelText: 'Exam / Paper Name',
+            hintText: 'MPSC Combine Group C Prelims',
           ),
         ),
         const SizedBox(height: 14),
@@ -339,7 +374,17 @@ class _AdminPyqFormScreenState extends State<AdminPyqFormScreen> {
             controller: _explanationController,
             minLines: 2,
             maxLines: 4,
-            decoration: const InputDecoration(labelText: 'Explanation'),
+            decoration: const InputDecoration(
+              labelText: 'Detailed Explanation (स्पष्टीकरण)',
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _videoUrlController,
+            decoration: const InputDecoration(
+              labelText: 'YouTube Video Explanation (optional)',
+              hintText: 'youtube.com/watch?v=… or youtu.be/… or shorts/…',
+            ),
           ),
         ] else ...[
           TextField(
