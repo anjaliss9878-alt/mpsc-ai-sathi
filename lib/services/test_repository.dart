@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mpsc_combine_ai/models/content_index.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/test_item.dart';
+import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 
 /// Reads/writes Mock Test / CBT papers in Firestore at `tests/{id}`.
 class TestRepository {
@@ -98,7 +99,11 @@ class TestRepository {
             .map((snap) {
               final items =
                   snap.docs
-                      .map((d) => TestItem.fromMap(d.data(), d.id))
+                      .map(
+                        (d) => _normalizeGroupCTest(
+                          TestItem.fromMap(d.data(), d.id),
+                        ),
+                      )
                       .toList()
                     ..sort((a, b) => a.order.compareTo(b.order));
               return filter(items);
@@ -120,11 +125,70 @@ class TestRepository {
             );
       }
 
-      listenPublished(requirePublishedStatus: false);
+      sub = _ref
+          .snapshots()
+          .map(
+            (snap) => filter(
+              snap.docs
+                  .map(
+                    (d) => _normalizeGroupCTest(
+                      TestItem.fromMap(d.data(), d.id),
+                    ),
+                  )
+                  .toList()
+                ..sort((a, b) => a.order.compareTo(b.order)),
+            ),
+          )
+          .listen(
+            controller.add,
+            onError: (Object error, StackTrace stackTrace) {
+              if (!usingFallback &&
+                  error.toString().contains('permission-denied')) {
+                usingFallback = true;
+                sub?.cancel();
+                listenPublished(requirePublishedStatus: false);
+                return;
+              }
+              controller.addError(error, stackTrace);
+            },
+            onDone: controller.close,
+          );
       controller.onCancel = () async {
         await sub?.cancel();
       };
     });
+  }
+
+  TestItem _normalizeGroupCTest(TestItem test) {
+    final normalizedExamId = test.examId.trim().toLowerCase();
+    final normalizedTarget = test.targetGroup
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[\s_-]'), '');
+    final subjectIds = [
+      test.subjectId,
+      for (final question in test.questions) question.subjectId,
+    ];
+    final isGroupC =
+        subjectIds.any(
+          (id) =>
+              isGroupCPrelimsSubjectId(id) ||
+              groupCCrashCourseSubjects.any(
+                (subject) =>
+                    subject.id == id || subject.pyqSubjectIds.contains(id),
+              ),
+        ) ||
+        const {
+          kGroupCPrelimsExamId,
+          'group_c_prelims',
+          'group_c',
+          'mpsc_group_c',
+          'mpsc_group_c_combined',
+        }.contains(normalizedExamId) ||
+        normalizedTarget == 'groupc';
+    return isGroupC
+        ? test.copyWith(examId: kGroupCPrelimsExamId, targetGroup: 'groupC')
+        : test;
   }
 
   Future<TestItem?> getById(String id) async {

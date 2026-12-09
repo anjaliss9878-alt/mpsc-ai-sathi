@@ -54,7 +54,10 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
     _publishedPyqs = _repository.watchPublished();
     _publishedMcqs =
         widget.mcqRepository?.watchPublished() ??
-        McqRepository(firestore: _repository.firestore).watchPublished();
+        McqRepository(
+          firestore: _repository.firestore,
+          includeGroupCCourseContent: true,
+        ).watchPublished();
     _publishedNotes =
         widget.notesRepository?.watchPublishedNotes() ??
         NotesRepository(firestore: _repository.firestore).watchPublishedNotes();
@@ -437,7 +440,6 @@ int? _extractQuestionYear(String source) {
 
 String _freeQuestionIdentity(PyqItem item) => [
   item.subjectId.trim().toLowerCase(),
-  item.subject.trim().toLowerCase(),
   item.question.trim().toLowerCase(),
   item.options.map((option) => option.trim().toLowerCase()).join('\u0000'),
   item.correctIndex,

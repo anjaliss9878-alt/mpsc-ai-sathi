@@ -153,7 +153,8 @@ bool subjectBelongsToExam(SubjectItem subject, String examId) {
     return isGroupBCombinedSubjectId(subject.id);
   }
   if (examId == kGroupCPrelimsExamId) {
-    return isGroupCPrelimsSubjectId(subject.id);
+    return isGroupCPrelimsSubjectId(subject.id) ||
+        subject.examId == kGroupCPrelimsExamId;
   }
   if (isGroupBCombinedSubjectId(subject.id) ||
       isGroupCPrelimsSubjectId(subject.id)) {

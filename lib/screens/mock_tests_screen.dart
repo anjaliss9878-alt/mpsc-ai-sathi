@@ -23,6 +23,7 @@ class MockTestsScreen extends StatefulWidget {
     this.attempts,
     this.crashCourseRepository,
     this.crashCourseSubjectId,
+    this.includeAllCrashCourseSubjects = false,
     this.uid,
     this.canAccessPaidContent,
     this.freePreview = false,
@@ -39,6 +40,7 @@ class MockTestsScreen extends StatefulWidget {
   final TestAttemptProgressRepository? attempts;
   final CrashCourseRepository? crashCourseRepository;
   final String? crashCourseSubjectId;
+  final bool includeAllCrashCourseSubjects;
   final String? uid;
   final Future<bool> Function(String uid)? canAccessPaidContent;
   final bool freePreview;
@@ -157,15 +159,25 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<TestItem>>(
-      stream: (widget.repository ?? testRepository).watchPublished(
+    final tests = (widget.repository ?? testRepository).watchPublished(
         examId: widget.examId,
         subjectId: widget.subjectId,
         chapterId: widget.chapterId,
         courseSlotId: widget.courseSlotId,
         courseTestType: widget.courseTestType,
-      ),
+      );
+    return StreamBuilder<List<TestItem>>(
+      stream: tests,
       builder: (context, snapshot) {
+        if (widget.includeAllCrashCourseSubjects) {
+          final repository =
+              widget.crashCourseRepository ?? CrashCourseRepository();
+          return StreamBuilder<List<GroupCMcqTest>>(
+            stream: repository.watchAllPublishedMcqTests(),
+            builder: (context, bankSnapshot) =>
+                _buildList(snapshot, bankSnapshot),
+          );
+        }
         final subjectId = widget.crashCourseSubjectId;
         if (subjectId == null) return _buildList(snapshot);
         final repository =
@@ -256,11 +268,12 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
     ];
     final items = [...slotItems, ...filteredBankItems.map((item) => item.test)];
     final hasError = snapshot.hasError || (bankSnapshot?.hasError ?? false);
-    final loading =
-        (!snapshot.hasData && !snapshot.hasError) ||
-        (bankSnapshot != null &&
-            !bankSnapshot.hasData &&
-            !bankSnapshot.hasError);
+    final loading = bankSnapshot == null
+        ? !snapshot.hasData && !snapshot.hasError
+        : !snapshot.hasData &&
+              !snapshot.hasError &&
+              !bankSnapshot.hasData &&
+              !bankSnapshot.hasError;
     return FutureBuilder<Map<String, TestAttemptDisplayStatus>>(
       future: _loadStatuses(items),
       builder: (context, statusSnapshot) {

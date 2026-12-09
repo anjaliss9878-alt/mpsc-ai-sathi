@@ -166,6 +166,7 @@ class ChapterItem {
   }
 
   ChapterItem copyWith({
+    String? subjectId,
     String? title,
     int? order,
     int? estimatedStudyMinutes,
@@ -187,7 +188,7 @@ class ChapterItem {
   }) {
     return ChapterItem(
       id: id,
-      subjectId: subjectId,
+      subjectId: subjectId ?? this.subjectId,
       title: title ?? this.title,
       order: order ?? this.order,
       estimatedStudyMinutes: estimatedStudyMinutes ?? this.estimatedStudyMinutes,

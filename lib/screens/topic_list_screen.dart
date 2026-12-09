@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/data/student_curriculum.dart';
 import 'package:mpsc_combine_ai/models/chapter_item.dart';
+import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/subject_item.dart';
 import 'package:mpsc_combine_ai/screens/notes_detail_screen.dart';
+import 'package:mpsc_combine_ai/services/mcq_repository.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
@@ -73,6 +75,12 @@ class _TopicListScreenState extends State<TopicListScreen> {
           topicNumber: topicNumber,
           inheritedFreeDemo: widget.inheritedFreeDemo || widget.subject.isFreeDemo,
           repository: _repository,
+          mcqRepository: McqRepository(
+            firestore: _repository.firestore,
+            includeGroupCCourseContent: isGroupCPrelimsSubjectId(
+              widget.subject.id,
+            ),
+          ),
         ),
       ),
     );

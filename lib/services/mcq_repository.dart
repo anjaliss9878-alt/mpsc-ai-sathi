@@ -2,14 +2,24 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mpsc_combine_ai/models/content_index.dart';
+import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/mcq_item.dart';
+import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
+import 'package:mpsc_combine_ai/utils/stream_combine.dart';
 
 /// Reads/writes MCQ practice questions in Firestore at `mcqs/{id}`.
 class McqRepository {
-  McqRepository({FirebaseFirestore? firestore})
-    : _firestore = firestore ?? FirebaseFirestore.instance;
+  McqRepository({
+    FirebaseFirestore? firestore,
+    this.includeGroupCCourseContent = false,
+  }) : _firestore = firestore ?? FirebaseFirestore.instance,
+       _crashCourseRepository = CrashCourseRepository(
+         firestore: firestore ?? FirebaseFirestore.instance,
+       );
 
   final FirebaseFirestore _firestore;
+  final bool includeGroupCCourseContent;
+  final CrashCourseRepository _crashCourseRepository;
 
   static const String collection = 'mcqs';
 
@@ -17,13 +27,12 @@ class McqRepository {
       _firestore.collection(collection);
 
   Stream<List<McqItem>> watchAll() {
-    return _ref
-        .orderBy('order')
-        .snapshots()
-        .map(
-          (snap) =>
-              snap.docs.map((d) => McqItem.fromMap(d.data(), d.id)).toList(),
-        );
+    return _ref.snapshots().map((snap) {
+      final items =
+          snap.docs.map((d) => McqItem.fromMap(d.data(), d.id)).toList()
+            ..sort((a, b) => a.order.compareTo(b.order));
+      return items;
+    });
   }
 
   /// Student practice: published workflow only. Drafts stay in Admin.
@@ -65,7 +74,7 @@ class McqRepository {
   }
 
   Stream<List<McqItem>> _watchStudentVisible(bool Function(McqItem q) extra) {
-    return Stream.multi((controller) {
+    final root = Stream<List<McqItem>>.multi((controller) {
       StreamSubscription<List<McqItem>>? sub;
       var usingFallback = false;
 
@@ -84,7 +93,13 @@ class McqRepository {
             .snapshots()
             .map((snap) {
               final items =
-                  snap.docs.map((d) => McqItem.fromMap(d.data(), d.id)).toList()
+                  snap.docs
+                      .map(
+                        (d) => _normalizeGroupCQuestion(
+                          McqItem.fromMap(d.data(), d.id),
+                        ),
+                      )
+                      .toList()
                     ..sort((a, b) => a.order.compareTo(b.order));
               return filter(items);
             })
@@ -105,11 +120,164 @@ class McqRepository {
             );
       }
 
-      listenPublished(requirePublishedStatus: false);
+      sub = _ref
+          .snapshots()
+          .map(
+            (snap) => filter(
+              snap.docs
+                  .map(
+                    (d) => _normalizeGroupCQuestion(
+                      McqItem.fromMap(d.data(), d.id),
+                    ),
+                  )
+                  .toList(),
+            ),
+          )
+          .listen(
+            controller.add,
+            onError: (Object error, StackTrace stackTrace) {
+              if (!usingFallback &&
+                  error.toString().contains('permission-denied')) {
+                usingFallback = true;
+                sub?.cancel();
+                listenPublished(requirePublishedStatus: false);
+                return;
+              }
+              controller.addError(error, stackTrace);
+            },
+            onDone: controller.close,
+          );
       controller.onCancel = () async {
         await sub?.cancel();
       };
     });
+    if (!includeGroupCCourseContent) return root;
+
+    final courseNotes = withInitialValue(
+      _crashCourseRepository.watchAllPublishedNotes().map(_mcqsFromCourseNotes),
+      const <McqItem>[],
+    );
+    final courseTests = withInitialValue(
+      _crashCourseRepository.watchAllPublishedMcqTests().map(
+        _mcqsFromCourseTests,
+      ),
+      const <McqItem>[],
+    );
+    final course = withInitialValue(
+      combineLatest2(
+        courseNotes,
+        courseTests,
+        (notes, tests) => [...notes, ...tests],
+      ),
+      const <McqItem>[],
+    );
+    return combineLatest2(
+      withInitialValue(root, const <McqItem>[]),
+      course,
+      (rootItems, courseItems) => [...rootItems, ...courseItems.where(extra)],
+    );
+  }
+
+  List<McqItem> _mcqsFromCourseNotes(List<GroupCCrashCourseNote> notes) => [
+    for (final note in notes)
+      for (var index = 0; index < note.practiceQuestions.length; index++)
+        _courseMcq(
+          id: 'course-note:${note.id}:$index',
+          setTitle: note.chapterTitle.trim().isNotEmpty
+              ? note.chapterTitle
+              : note.title,
+          subjectId: note.subjectId,
+          subject: note.subjectId,
+          chapterId: note.chapterId.trim().isNotEmpty
+              ? note.chapterId
+              : note.id,
+          question: note.practiceQuestions[index].question,
+          options: note.practiceQuestions[index].options,
+          correctIndex: note.practiceQuestions[index].correctIndex,
+          explanation: note.practiceQuestions[index].explanation,
+          order: note.order * 1000 + index,
+        ),
+  ];
+
+  List<McqItem> _mcqsFromCourseTests(List<GroupCMcqTest> tests) => [
+    for (final item in tests)
+      for (var index = 0; index < item.test.questions.length; index++)
+        _courseMcq(
+          id: 'course-test:${item.test.id}:$index',
+          setTitle: item.test.title,
+          subjectId: item.test.subjectId,
+          subject: item.test.questions[index].subjectTitle.isEmpty
+              ? item.test.subjectId
+              : item.test.questions[index].subjectTitle,
+          chapterId: item.test.questions[index].chapterId.isNotEmpty
+              ? item.test.questions[index].chapterId
+              : item.test.chapterId,
+          question: item.test.questions[index].question,
+          options: item.test.questions[index].options,
+          correctIndex: item.test.questions[index].correctIndex,
+          explanation: item.test.questions[index].explanation,
+          order: item.test.order * 1000 + index,
+        ),
+  ];
+
+  McqItem _courseMcq({
+    required String id,
+    required String setTitle,
+    required String subjectId,
+    required String subject,
+    required String chapterId,
+    required String question,
+    required List<String> options,
+    required int correctIndex,
+    required String explanation,
+    required int order,
+  }) => McqItem(
+    id: id,
+    setTitle: setTitle,
+    subject: subject,
+    question: question,
+    options: options,
+    correctIndex: correctIndex,
+    explanation: explanation,
+    difficulty: 'Medium',
+    order: order,
+    subjectId: _canonicalCourseSubjectId(subjectId),
+    chapterId: chapterId,
+    examId: kGroupCPrelimsExamId,
+    targetGroup: 'groupC',
+  );
+
+  McqItem _normalizeGroupCQuestion(McqItem item) {
+    final normalizedExamId = item.examId.trim().toLowerCase();
+    final normalizedTarget = item.targetGroup.trim().toLowerCase().replaceAll(
+      RegExp(r'[\s_-]'),
+      '',
+    );
+    final isGroupC =
+        isGroupCPrelimsSubjectId(item.subjectId) ||
+        groupCCrashCourseSubjects.any(
+          (subject) =>
+              subject.id == item.subjectId ||
+              subject.pyqSubjectIds.contains(item.subjectId),
+        ) ||
+        const {
+          kGroupCPrelimsExamId,
+          'group_c_prelims',
+          'group_c',
+          'mpsc_group_c',
+          'mpsc_group_c_combined',
+        }.contains(normalizedExamId) ||
+        normalizedTarget == 'groupc';
+    return isGroupC
+        ? item.copyWith(examId: kGroupCPrelimsExamId, targetGroup: 'groupC')
+        : item;
+  }
+
+  String _canonicalCourseSubjectId(String courseSubjectId) {
+    for (final subject in groupCCrashCourseSubjects) {
+      if (subject.id == courseSubjectId) return subject.pyqSubjectIds.first;
+    }
+    return courseSubjectId;
   }
 
   Future<String> add(McqItem item) async {
@@ -166,7 +334,7 @@ class McqRepository {
     const transactionLimit = 400;
     var created = 0;
     for (var start = 0; start < eligible.length; start += transactionLimit) {
-      final end = (start + transactionLimit).clamp(0, eligible.length);
+      final end = (start + transactionLimit).clamp(0, eligible.length).toInt();
       final chunk = eligible.sublist(start, end);
       created += await _firestore.runTransaction<int>((transaction) async {
         final refs = [for (final item in chunk) _ref.doc(item.id)];

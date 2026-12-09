@@ -13,15 +13,19 @@ import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/note_item.dart';
 import 'package:mpsc_combine_ai/models/subject_item.dart';
 import 'package:mpsc_combine_ai/models/test_item.dart';
+import 'package:mpsc_combine_ai/screens/mock_tests_screen.dart';
 import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.dart';
+import 'package:mpsc_combine_ai/screens/subject_notes_screen.dart';
 import 'package:mpsc_combine_ai/services/ai_weakness_tracker.dart';
 import 'package:mpsc_combine_ai/services/daily_planner_service.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/group_c_revision_course_repository.dart';
+import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
+import 'package:mpsc_combine_ai/services/test_attempt_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/test_repository.dart';
 
 class _EmptySyllabus extends SyllabusProgressTracker {
@@ -155,10 +159,12 @@ void main() {
           .collection('exams')
           .doc(kGroupCPrelimsExamId)
           .set(ExamItem.groupCPrelims().toMap());
-      await firestore
-          .collection('subjects')
-          .doc(subject.id)
-          .set(subject.toMap());
+      final subjectData = subject.toMap()
+        ..remove('examId')
+        ..remove('stageId')
+        ..remove('paperId')
+        ..remove('published');
+      await firestore.collection('subjects').doc(subject.id).set(subjectData);
       final chapter = ChapterItem(
         id: 'legacy-geography-chapter',
         subjectId: subject.id,
@@ -169,12 +175,13 @@ void main() {
       await firestore
           .collection('chapters')
           .doc(chapter.id)
-          .set(chapter.toMap());
-      await firestore
-          .collection('notes')
-          .doc('legacy-geography-note')
           .set(
-            NoteItem(
+            chapter.toMap()
+              ..remove('examId')
+              ..remove('published'),
+          );
+      final note =
+          NoteItem(
               id: 'legacy-geography-note',
               subjectId: subject.id,
               chapterId: chapter.id,
@@ -183,8 +190,14 @@ void main() {
               examId: kGroupCPrelimsExamId,
               title: 'Existing Geography Note',
               contentMarkdown: 'Existing note content',
-            ).toMap(),
-          );
+            ).toMap()
+            ..remove('examId')
+            ..remove('published')
+            ..remove('status');
+      await firestore
+          .collection('notes')
+          .doc('legacy-geography-note')
+          .set(note);
       await firestore.collection('mcqs').doc('legacy-geography-mcq').set({
         'setTitle': 'Existing Geography MCQ Set',
         'subject': 'Geography',
@@ -195,9 +208,6 @@ void main() {
         'correctIndex': 1,
         'explanation': 'Existing answer',
         'order': 0,
-        'published': true,
-        'status': 'published',
-        'examId': kGroupCPrelimsExamId,
       });
       await TestRepository(firestore: firestore).add(
         TestItem(
@@ -262,6 +272,93 @@ void main() {
       expect(find.text('Existing Firestore Geography Chapter'), findsOneWidget);
     },
   );
+
+  testWidgets('course uploader content appears in Subject-Wise and tests', (
+    tester,
+  ) async {
+    final firestore = FakeFirebaseFirestore();
+    final crash = CrashCourseRepository(firestore: firestore);
+    await firestore
+        .collection('exams')
+        .doc(kGroupCPrelimsExamId)
+        .set(ExamItem.groupCPrelims().toMap());
+    const question = TestQuestion(
+      question: 'Course uploaded question?',
+      options: ['A', 'B'],
+      correctIndex: 1,
+      explanation: 'Course answer',
+      subjectId: 'group_c_prelims_bhugol',
+      subjectTitle: 'Geography',
+    );
+    await crash.saveNote(
+      subjectId: 'geography',
+      subjectTitle: 'Geography',
+      subjectOrder: 0,
+      title: 'Uploaded Geography Notes',
+      chapterTitle: 'Course-only Geography Chapter',
+      markdown: 'Course-only printable content',
+      pdfUrl: '',
+      pdfFileName: '',
+      isFreePreview: true,
+      practiceQuestions: const [question],
+    );
+    await crash.saveMcqTest(
+      id: 'course-geography-test',
+      subjectId: 'geography',
+      subjectTitle: 'Geography',
+      subjectOrder: 0,
+      test: const TestItem(
+        id: 'course-geography-test',
+        title: 'Course Geography Subject Test',
+        subtitle: '',
+        durationSeconds: 600,
+        correctMarks: 1,
+        negativeMarks: 0,
+        questions: [question],
+        order: 0,
+        examId: kGroupCPrelimsExamId,
+        subjectId: 'geography',
+      ),
+      isFreePreview: true,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SubjectNotesScreen(
+          examId: kGroupCPrelimsExamId,
+          stageId: kExamStagePrelims,
+          paperId: kGroupCPrelimsPaper,
+          repository: NotesRepository(firestore: firestore),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Geography'), findsOneWidget);
+    expect(find.textContaining('No published subjects yet'), findsNothing);
+    await tester.tap(find.text('Geography'));
+    await tester.pumpAndSettle();
+    expect(find.text('Course-only Geography Chapter'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('mock-tests'),
+        home: MockTestsScreen(
+          title: 'Subject & Mock Tests',
+          examId: kGroupCPrelimsExamId,
+          repository: TestRepository(firestore: firestore),
+          crashCourseRepository: crash,
+          includeAllCrashCourseSubjects: true,
+          attempts: TestAttemptProgressRepository(
+            firestore: firestore,
+            uid: 'student',
+          ),
+          uid: 'student',
+          canAccessPaidContent: (_) async => true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Course Geography Subject Test'), findsOneWidget);
+  });
 
   testWidgets(
     'permission-denied progress falls back to 0% without hiding a day card',
@@ -930,6 +1027,29 @@ void main() {
           )
           .first;
       expect(tests.map((test) => test.title), ['Group C Geography Test 1']);
+    },
+  );
+
+  test(
+    'legacy Group C tests without examId or published remain visible',
+    () async {
+      final firestore = FakeFirebaseFirestore();
+      await firestore.collection('tests').doc('legacy-geography-test').set({
+        'title': 'Legacy Geography Test',
+        'subtitle': '',
+        'durationSeconds': 600,
+        'correctMarks': 1,
+        'negativeMarks': 0,
+        'questions': [],
+        'order': 0,
+        'subjectId': 'group_c_prelims_bhugol',
+      });
+
+      final tests = await TestRepository(
+        firestore: firestore,
+      ).watchPublished(examId: kGroupCPrelimsExamId).first;
+
+      expect(tests.map((test) => test.title), ['Legacy Geography Test']);
     },
   );
 

@@ -7,7 +7,9 @@ import 'package:mpsc_combine_ai/models/pyq_item.dart';
 import 'package:mpsc_combine_ai/models/test_item.dart';
 import 'package:mpsc_combine_ai/models/test_result.dart';
 import 'package:mpsc_combine_ai/screens/free_pyq_batch_screen.dart';
+import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/mcq_repository.dart';
+import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/pyq_repository.dart';
 import 'package:mpsc_combine_ai/services/test_repository.dart';
 import 'package:mpsc_combine_ai/services/test_result_repository.dart';
@@ -15,8 +17,7 @@ import 'package:mpsc_combine_ai/widgets/free_pyq_batch_home_card.dart';
 import 'package:mpsc_combine_ai/widgets/home_featured_cards.dart';
 
 class _MemoryPyqRepository extends Fake implements PyqRepository {
-  _MemoryPyqRepository(this.items)
-    : _firestore = FakeFirebaseFirestore();
+  _MemoryPyqRepository(this.items) : _firestore = FakeFirebaseFirestore();
 
   final List<PyqItem> items;
   final FakeFirebaseFirestore _firestore;
@@ -279,10 +280,92 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Geography · Year not specified · Uploaded MCQ Set'), findsOneWidget);
+    expect(
+      find.text('Geography · Year not specified · Uploaded MCQ Set'),
+      findsOneWidget,
+    );
     expect(find.text('History · 2022 · Uploaded Chapter Test'), findsOneWidget);
-    expect(find.textContaining('Published PYQ sets will appear here'), findsNothing);
+    expect(
+      find.textContaining('Published PYQ sets will appear here'),
+      findsNothing,
+    );
   });
+
+  test(
+    'Free PYQ combines legacy MCQs and Crash Course practice without duplicates',
+    () async {
+      final firestore = FakeFirebaseFirestore();
+      final crash = CrashCourseRepository(firestore: firestore);
+      await crash.saveNote(
+        subjectId: 'geography',
+        subjectTitle: 'Geography',
+        subjectOrder: 0,
+        title: 'Uploaded Geography Notes',
+        chapterTitle: 'Uploaded Geography Chapter',
+        markdown: 'Course notes',
+        pdfUrl: '',
+        pdfFileName: '',
+        isFreePreview: true,
+        practiceQuestions: const [
+          TestQuestion(
+            question: 'Shared course question?',
+            options: ['A', 'B'],
+            correctIndex: 1,
+            explanation: 'Course answer',
+          ),
+        ],
+      );
+      await firestore.collection('mcqs').doc('legacy-polity-question').set({
+        'setTitle': 'Polity PYQ 2023',
+        'subject': 'Polity',
+        'subjectId': 'group_c_starter_polity',
+        'chapterId': 'polity-chapter',
+        'question': 'Legacy Polity question?',
+        'options': ['Incorrect', 'Correct'],
+        'correctIndex': 1,
+        'explanation': 'Legacy answer',
+        'order': 0,
+      });
+
+      final visibleMcqs =
+          await McqRepository(
+                firestore: firestore,
+                includeGroupCCourseContent: true,
+              )
+              .watchPublished()
+              .firstWhere(
+                (items) =>
+                    items.any(
+                      (item) => item.question == 'Shared course question?',
+                    ) &&
+                    items.any(
+                      (item) => item.question == 'Legacy Polity question?',
+                    ),
+              )
+              .timeout(const Duration(seconds: 5));
+      final visibleNotes = await NotesRepository(firestore: firestore)
+          .watchPublishedNotes()
+          .firstWhere(
+            (items) =>
+                items.any((item) => item.title == 'Uploaded Geography Notes'),
+          )
+          .timeout(const Duration(seconds: 5));
+      final practice = buildFreePyqPracticeItems(
+        pyqs: const [],
+        mcqs: visibleMcqs,
+        notes: visibleNotes,
+        tests: const [],
+      );
+      expect(
+        practice.where((item) => item.question == 'Shared course question?'),
+        hasLength(1),
+      );
+      expect(
+        practice.where((item) => item.question == 'Legacy Polity question?'),
+        hasLength(1),
+      );
+    },
+  );
 
   testWidgets('paired Home cards fit a phone-width layout', (tester) async {
     tester.view.physicalSize = const Size(390, 844);

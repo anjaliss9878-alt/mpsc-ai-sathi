@@ -149,7 +149,10 @@ class _GroupCRevisionCourseScreenState
       firestore: _repository.firestore,
     );
     _notesRepository = NotesRepository(firestore: _repository.firestore);
-    _mcqRepository = McqRepository(firestore: _repository.firestore);
+    _mcqRepository = McqRepository(
+      firestore: _repository.firestore,
+      includeGroupCCourseContent: true,
+    );
     _testRepository = TestRepository(firestore: _repository.firestore);
     final uid = _uid;
     _enrollment = uid == null ? null : _repository.watchEnrollment(uid);
@@ -343,6 +346,7 @@ class _GroupCRevisionCourseScreenState
           else if (day.activity == GroupCRevisionActivity.study)
             _GroupCRevisionStudyDayContent(
               day: day,
+              courseRepository: _crashCourseRepository,
               notesRepository: _notesRepository,
               mcqRepository: _mcqRepository,
               testRepository: _testRepository,
@@ -428,6 +432,8 @@ class _GroupCRevisionCourseScreenState
                   title: 'Subject & Mock Tests',
                   examId: kGroupCPrelimsExamId,
                   repository: _testRepository,
+                  crashCourseRepository: _crashCourseRepository,
+                  includeAllCrashCourseSubjects: true,
                   attempts: TestAttemptProgressRepository(
                     firestore: _repository.firestore,
                     uid: uid,
@@ -485,6 +491,7 @@ String _daySubtitle(GroupCRevisionDay day) {
 class _GroupCRevisionStudyDayContent extends StatelessWidget {
   const _GroupCRevisionStudyDayContent({
     required this.day,
+    required this.courseRepository,
     required this.notesRepository,
     required this.mcqRepository,
     required this.testRepository,
@@ -495,6 +502,7 @@ class _GroupCRevisionStudyDayContent extends StatelessWidget {
   });
 
   final GroupCRevisionDay day;
+  final CrashCourseRepository courseRepository;
   final NotesRepository notesRepository;
   final McqRepository mcqRepository;
   final TestRepository testRepository;
@@ -514,6 +522,7 @@ class _GroupCRevisionStudyDayContent extends StatelessWidget {
       return _LegacyGroupCRevisionStudyDayCard(
         day: day,
         chapters: chapters,
+        courseRepository: courseRepository,
         notesRepository: notesRepository,
         mcqRepository: mcqRepository,
         testRepository: testRepository,
@@ -529,6 +538,7 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
   const _LegacyGroupCRevisionStudyDayCard({
     required this.day,
     required this.chapters,
+    required this.courseRepository,
     required this.notesRepository,
     required this.mcqRepository,
     required this.testRepository,
@@ -539,6 +549,7 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
 
   final GroupCRevisionDay day;
   final List<ChapterItem> chapters;
+  final CrashCourseRepository courseRepository;
   final NotesRepository notesRepository;
   final McqRepository mcqRepository;
   final TestRepository testRepository;
@@ -568,11 +579,6 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
     }
   }
 
-  NoteItem? _noteForChapter(List<NoteItem> notes, ChapterItem chapter) =>
-      notes.where((note) {
-        return note.chapterId == chapter.id || note.topicId == chapter.id;
-      }).firstOrNull;
-
   @override
   Widget build(BuildContext context) {
     final assigned = groupCRevisionLegacyChaptersForDay(
@@ -592,110 +598,112 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
           day: day,
           orderedTests: testSnapshot.data ?? const <TestItem>[],
         );
-        return StreamBuilder<List<NoteItem>>(
-          stream: notesRepository.watchPublishedNotes(),
-          builder: (context, noteSnapshot) {
-            final notes = noteSnapshot.data ?? const <NoteItem>[];
-            return StreamBuilder<Set<String>>(
-              stream: enrollmentRepository.watchDayChecklist(
-                uid ?? '',
-                day.day,
-              ),
-              builder: (context, progressSnapshot) {
-                final completed = progressSnapshot.data ?? const <String>{};
-                final total =
-                    assigned.length + (day.testNumber == null ? 0 : 1);
-                final doneCount =
-                    assigned
-                        .where(
-                          (chapter) =>
-                              completed.contains('chapter:${chapter.id}'),
-                        )
-                        .length +
-                    (day.testNumber != null &&
-                            completed.contains('subject-test:${day.testNumber}')
-                        ? 1
-                        : 0);
-                final progress = total == 0 ? 0.0 : doneCount / total;
-                return Card(
-                  child: ExpansionTile(
-                    leading: CircleAvatar(child: Text('${day.day}')),
-                    title: Text(_dayTitle(day)),
-                    subtitle: Text(
-                      '$doneCount / $total complete · ${(progress * 100).round()}% · '
-                      '${assigned.length} chapters'
-                      '${day.testNumber == null ? '' : ' · Subject Test ${day.testNumber}'}',
-                    ),
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: LinearProgressIndicator(value: progress),
-                      ),
-                      if (assigned.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Text(
-                            'No uploaded chapters are assigned to this day yet.',
-                          ),
-                        ),
-                      for (var index = 0; index < assigned.length; index++)
-                        _legacyChapterTile(
-                          context,
-                          assigned[index],
-                          _noteForChapter(notes, assigned[index]),
-                          index + 1,
-                          completed.contains('chapter:${assigned[index].id}'),
-                        ),
-                      if (day.testNumber case final testNumber?)
-                        CheckboxListTile(
-                          value: completed.contains('subject-test:$testNumber'),
-                          controlAffinity: ListTileControlAffinity.leading,
-                          title: Text(
-                            '${groupCRevisionTestSubjectTitle(day)} · Subject Test '
-                            '$testNumber of 2',
-                          ),
-                          subtitle: const Text(
-                            'Open existing subject and mock tests',
-                          ),
-                          secondary: IconButton(
-                            tooltip: 'Open Subject Test $testNumber',
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => MockTestsScreen(
-                                  title:
-                                      '${groupCRevisionTestSubjectTitle(day)} · '
-                                      'Subject Test $testNumber',
-                                  examId: kGroupCPrelimsExamId,
-                                  subjectId: groupCRevisionSubjectIdForDay(day),
-                                  testIds: [
-                                    for (final test in assignedTests) test.id,
-                                  ],
-                                  repository: testRepository,
-                                  attempts: TestAttemptProgressRepository(
-                                    firestore: enrollmentRepository.firestore,
-                                    uid: uid,
-                                  ),
-                                  uid: uid,
-                                  canAccessPaidContent: canAccessPaidContent,
-                                  freePreview: day.day <= 2,
-                                ),
-                              ),
-                            ),
-                            icon: const Icon(Icons.open_in_new),
-                          ),
-                          onChanged: uid == null
-                              ? null
-                              : (value) => _toggleItem(
-                                  context,
-                                  'subject-test:$testNumber',
-                                  value ?? false,
-                                ),
-                        ),
-                      const SizedBox(height: 8),
-                    ],
+        return StreamBuilder<Set<String>>(
+          stream: enrollmentRepository.watchDayChecklist(uid ?? '', day.day),
+          builder: (context, progressSnapshot) {
+            final completed = progressSnapshot.data ?? const <String>{};
+            final total = assigned.length + (day.testNumber == null ? 0 : 1);
+            final doneCount =
+                assigned
+                    .where(
+                      (chapter) => completed.contains('chapter:${chapter.id}'),
+                    )
+                    .length +
+                (day.testNumber != null &&
+                        completed.contains('subject-test:${day.testNumber}')
+                    ? 1
+                    : 0);
+            final progress = total == 0 ? 0.0 : doneCount / total;
+            return Card(
+              child: ExpansionTile(
+                leading: CircleAvatar(child: Text('${day.day}')),
+                title: Text(_dayTitle(day)),
+                subtitle: Text(
+                  '$doneCount / $total complete · ${(progress * 100).round()}% · '
+                  '${assigned.length} chapters'
+                  '${day.testNumber == null ? '' : ' · Subject Test ${day.testNumber}'}',
+                ),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: LinearProgressIndicator(value: progress),
                   ),
-                );
-              },
+                  if (assigned.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        'No uploaded chapters are assigned to this day yet.',
+                      ),
+                    ),
+                  for (var index = 0; index < assigned.length; index++)
+                    StreamBuilder<NoteItem?>(
+                      stream: notesRepository.watchPublishedNoteForChapter(
+                        assigned[index].id,
+                        chapterTitle: assigned[index].title,
+                        subjectId: assigned[index].subjectId,
+                      ),
+                      builder: (context, noteSnapshot) => _legacyChapterTile(
+                        context,
+                        assigned[index],
+                        noteSnapshot.data,
+                        index + 1,
+                        completed.contains('chapter:${assigned[index].id}'),
+                        noteError: noteSnapshot.hasError
+                            ? '${noteSnapshot.error}'
+                            : null,
+                      ),
+                    ),
+                  if (day.testNumber case final testNumber?)
+                    CheckboxListTile(
+                      value: completed.contains('subject-test:$testNumber'),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text(
+                        '${groupCRevisionTestSubjectTitle(day)} · Subject Test '
+                        '$testNumber of 2',
+                      ),
+                      subtitle: const Text(
+                        'Open existing subject and mock tests',
+                      ),
+                      secondary: IconButton(
+                        tooltip: 'Open Subject Test $testNumber',
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => MockTestsScreen(
+                              title:
+                                  '${groupCRevisionTestSubjectTitle(day)} · '
+                                  'Subject Test $testNumber',
+                              examId: kGroupCPrelimsExamId,
+                              subjectId: groupCRevisionSubjectIdForDay(day),
+                              testIds: [
+                                for (final test in assignedTests) test.id,
+                              ],
+                              repository: testRepository,
+                              crashCourseRepository: courseRepository,
+                              crashCourseSubjectId:
+                                  day.subject?.courseSubjectId,
+                              attempts: TestAttemptProgressRepository(
+                                firestore: enrollmentRepository.firestore,
+                                uid: uid,
+                              ),
+                              uid: uid,
+                              canAccessPaidContent: canAccessPaidContent,
+                              freePreview: day.day <= 2,
+                            ),
+                          ),
+                        ),
+                        icon: const Icon(Icons.open_in_new),
+                      ),
+                      onChanged: uid == null
+                          ? null
+                          : (value) => _toggleItem(
+                              context,
+                              'subject-test:$testNumber',
+                              value ?? false,
+                            ),
+                    ),
+                  const SizedBox(height: 8),
+                ],
+              ),
             );
           },
         );
@@ -708,8 +716,9 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
     ChapterItem chapter,
     NoteItem? note,
     int topicNumber,
-    bool completed,
-  ) {
+    bool completed, {
+    String? noteError,
+  }) {
     final subjectId = chapter.subjectId;
     final canOpenNotes =
         note != null ||
@@ -731,14 +740,25 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
                 onPressed: canOpenNotes
                     ? () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) => NotesDetailScreen(
-                            subjectTitle: day.subject!.title,
-                            chapter: chapter,
-                            topicNumber: topicNumber,
-                            inheritedFreeDemo: day.day <= 2,
-                            repository: notesRepository,
-                            mcqRepository: mcqRepository,
-                          ),
+                          builder: (_) =>
+                              note?.source ==
+                                  'crashCourses/$groupCCrashCourseId'
+                              ? GroupCCrashCourseNoteScreen(
+                                  subjectId: day.subject!.courseSubjectId,
+                                  noteId: note!.id,
+                                  repository: courseRepository,
+                                  uid: uid,
+                                  canAccessPaidContent: canAccessPaidContent,
+                                  forceFreePreview: day.day <= 2,
+                                )
+                              : NotesDetailScreen(
+                                  subjectTitle: day.subject!.title,
+                                  chapter: chapter,
+                                  topicNumber: topicNumber,
+                                  inheritedFreeDemo: day.day <= 2,
+                                  repository: notesRepository,
+                                  mcqRepository: mcqRepository,
+                                ),
                         ),
                       )
                     : null,
@@ -787,6 +807,8 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
             const Text(
               'Printable notes have not been uploaded for this chapter.',
             ),
+          if (noteError != null)
+            Text('Could not load chapter notes: $noteError'),
         ],
       ),
       onChanged: uid == null

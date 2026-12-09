@@ -14,6 +14,8 @@ import 'package:mpsc_combine_ai/data/subject_notes_data.dart';
 import 'package:mpsc_combine_ai/data/student_curriculum.dart';
 import 'package:mpsc_combine_ai/utils/firestore_payload.dart';
 import 'package:mpsc_combine_ai/utils/json_list.dart';
+import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
+import 'package:mpsc_combine_ai/utils/stream_combine.dart';
 
 class GroupCPrelimsStructureResult {
   const GroupCPrelimsStructureResult({
@@ -36,9 +38,15 @@ class GroupCPrelimsStructureResult {
 /// picked up instantly by any open student screen via `.snapshots()`.
 class NotesRepository {
   NotesRepository({FirebaseFirestore? firestore})
-    : _firestore = firestore ?? FirebaseFirestore.instance;
+    : _firestore = firestore ?? FirebaseFirestore.instance,
+      _groupCCourse = CrashCourseRepository(
+        firestore: firestore ?? FirebaseFirestore.instance,
+      );
 
   final FirebaseFirestore _firestore;
+  final CrashCourseRepository _groupCCourse;
+
+  FirebaseFirestore get firestore => _firestore;
 
   static const String subjectsCollection = 'subjects';
   static const String chaptersCollection = 'chapters';
@@ -348,6 +356,7 @@ class NotesRepository {
   ///    `published == true`), fall back to an equality query that satisfies
   ///    those rules. Admin writes always set `published` as a bool.
   Stream<List<SubjectItem>> watchPublishedSubjects({String? examId}) {
+    if (examId == kGroupCPrelimsExamId) return _watchGroupCSubjects();
     return Stream.multi((controller) {
       StreamSubscription<List<SubjectItem>>? sub;
       var usingFallback = false;
@@ -391,6 +400,60 @@ class NotesRepository {
       };
     });
   }
+
+  Stream<List<SubjectItem>> _watchGroupCSubjects() => combineLatest2(
+    _subjectsRef.snapshots(),
+    _groupCCourse.subjects(),
+    (rootSnapshot, courseSubjects) {
+      final subjects = <String, SubjectItem>{};
+      for (final document in rootSnapshot.docs) {
+        final data = document.data();
+        if (data['published'] == false ||
+            !_isGroupCSubjectData(document.id, data)) {
+          continue;
+        }
+        final parsed = SubjectItem.fromMap(data, document.id);
+        final courseSubject = _groupCCourseSubjectFor(
+          document.id,
+          data['title'] as String? ?? data['nameMr'] as String? ?? '',
+        );
+        final id = courseSubject?.pyqSubjectIds.first ?? document.id;
+        subjects[id] = _groupCSubject(
+          id: id,
+          title: parsed.title,
+          subtitle: parsed.subtitle,
+          iconName: parsed.iconName,
+          order: parsed.order,
+          imageUrl: parsed.imageUrl,
+          slug: parsed.slug,
+          nameEn: parsed.nameEn,
+          isFreeDemo: parsed.isFreeDemo,
+          stageId: parsed.stageId,
+          paperId: parsed.paperId,
+        );
+      }
+      for (final uploaded in courseSubjects) {
+        final source = _groupCCourseSubjectFor(uploaded.id, uploaded.title);
+        if (source == null) continue;
+        final id = source.pyqSubjectIds.first;
+        subjects.putIfAbsent(
+          id,
+          () => _groupCSubject(
+            id: id,
+            title: uploaded.title,
+            iconName: 'menu_book',
+            order: uploaded.order,
+          ),
+        );
+      }
+      final result = subjects.values.toList()
+        ..sort((a, b) {
+          final byOrder = a.order.compareTo(b.order);
+          return byOrder != 0 ? byOrder : a.title.compareTo(b.title);
+        });
+      return result;
+    },
+  );
 
   List<SubjectItem> _mapSubjectsSnapshot(
     QuerySnapshot<Map<String, dynamic>> snap,
@@ -519,7 +582,86 @@ class NotesRepository {
   /// Published topics stay first when they exist. If the subject only has
   /// grouping `nodeType=chapter` documents (Group B Phase 2), those are shown.
   Stream<List<ChapterItem>> watchPublishedChapters(String subjectId) {
+    if (_groupCCourseSubjectFor(subjectId, '') != null) {
+      return _watchGroupCChapters(subjectId);
+    }
     return watchChapters(subjectId).map(selectStudentCurriculumChapters);
+  }
+
+  Stream<List<ChapterItem>> _watchGroupCChapters(String subjectId) {
+    final courseSubject = _groupCCourseSubjectFor(subjectId, '');
+    final sourceIds = <String>{
+      subjectId,
+      if (courseSubject != null) courseSubject.id,
+      if (courseSubject != null && courseSubject.id != 'aptitude')
+        ...courseSubject.pyqSubjectIds,
+    };
+    final root = _chaptersRef.snapshots().map((snapshot) {
+      final chapters = <ChapterItem>[];
+      for (final document in snapshot.docs) {
+        final data = document.data();
+        if (!sourceIds.contains(data['subjectId']) ||
+            data['published'] == false ||
+            data['isPublished'] == false) {
+          continue;
+        }
+        final chapter = ChapterItem.fromMap(data, document.id);
+        chapters.add(
+          chapter.copyWith(
+            subjectId: subjectId,
+            examId: kGroupCPrelimsExamId,
+            published: true,
+          ),
+        );
+      }
+      return chapters;
+    });
+    final course = courseSubject == null
+        ? Stream.value(const <CrashCourseItem>[])
+        : _groupCCourse.chapters(courseSubject.id);
+    return combineLatest2(root, course, (rootChapters, courseChapters) {
+      final chapters = [...rootChapters];
+      for (final chapter in courseChapters) {
+        if (!chapter.isStudentVisible ||
+            !_courseChapterBelongsToCurriculumSubject(
+              courseSubject!.id,
+              subjectId,
+              chapter,
+            )) {
+          continue;
+        }
+        final converted = ChapterItem(
+          id: chapter.id,
+          subjectId: subjectId,
+          title: chapter.title,
+          titleEn: chapter.title,
+          order: chapter.order,
+          examId: kGroupCPrelimsExamId,
+          nodeType: 'topic',
+          published: true,
+          isFreeDemo: chapter.isFreeDemo,
+          tags: [
+            if (chapter.section?.trim().isNotEmpty == true)
+              chapter.section!.trim(),
+          ],
+        );
+        if (chapters.any(
+          (existing) =>
+              existing.id == converted.id ||
+              (existing.title.trim().toLowerCase() ==
+                      converted.title.trim().toLowerCase() &&
+                  existing.order == converted.order),
+        )) {
+          continue;
+        }
+        chapters.add(converted);
+      }
+      chapters.sort((a, b) {
+        final byOrder = a.order.compareTo(b.order);
+        return byOrder != 0 ? byOrder : a.title.compareTo(b.title);
+      });
+      return selectStudentCurriculumChapters(chapters);
+    });
   }
 
   /// Admin: root chapters for a subject (`parentChapterId` empty).
@@ -691,7 +833,62 @@ class NotesRepository {
   }
 
   Stream<List<NoteItem>> watchPublishedNotes() {
-    return _watchStudentVisibleNotes((all) => all);
+    final root = withInitialValue(
+      _watchStudentVisibleNotes((all) => all),
+      const <NoteItem>[],
+    );
+    final course = withInitialValue(
+      _groupCCourse.watchAllPublishedNotes().map(
+        (notes) => notes.map(_asNoteItem).toList(),
+      ),
+      const <NoteItem>[],
+    );
+    return combineLatest2(root, course, (rootNotes, courseNotes) {
+      final byId = <String, NoteItem>{};
+      for (final note in [...rootNotes, ...courseNotes]) {
+        byId.putIfAbsent(note.id, () => note);
+      }
+      return byId.values.toList()..sort((a, b) => a.title.compareTo(b.title));
+    });
+  }
+
+  NoteItem _asNoteItem(GroupCCrashCourseNote note) {
+    final courseSubject = _groupCCourseSubjectFor(note.subjectId, '');
+    final subjectId = courseSubject?.pyqSubjectIds.first ?? note.subjectId;
+    final chapterId = note.chapterId.trim().isNotEmpty
+        ? note.chapterId
+        : note.id;
+    return NoteItem(
+      id: note.id,
+      examId: kGroupCPrelimsExamId,
+      subjectId: subjectId,
+      chapterId: chapterId,
+      topicId: note.chapterId,
+      title: note.title,
+      description: note.chapterTitle,
+      source: 'crashCourses/$groupCCrashCourseId',
+      importantPoints: const [],
+      revisionSummary: const [],
+      contentMarkdown: note.markdown,
+      pdfUrl: note.pdfUrl,
+      pdfFileName: note.pdfFileName,
+      mcqs: [
+        for (final question in note.practiceQuestions)
+          NoteMcq(
+            question: question.question,
+            options: question.options,
+            correctIndex: question.correctIndex,
+            explanation: question.explanation,
+          ),
+      ],
+      published: note.isStudentVisible,
+      status: note.isStudentVisible
+          ? NoteWorkflowStatus.published
+          : NoteWorkflowStatus.unpublished,
+      isFreePreview: note.isFreePreview,
+      isFreeDemo: note.isFreeDemo,
+      tags: [if (note.section?.trim().isNotEmpty == true) note.section!.trim()],
+    );
   }
 
   Stream<List<NoteItem>> _watchStudentVisibleNotes(
@@ -736,7 +933,26 @@ class NotesRepository {
             );
       }
 
-      listenPublished(requirePublishedStatus: false);
+      sub = _notesRef
+          .snapshots()
+          .map(
+            (snap) => visible(
+              snap.docs.map((d) => NoteItem.fromMap(d.data(), d.id)).toList(),
+            ),
+          )
+          .listen(
+            controller.add,
+            onError: (Object error, StackTrace stackTrace) {
+              if (!usingFallback && _isPermissionDenied(error)) {
+                usingFallback = true;
+                sub?.cancel();
+                listenPublished(requirePublishedStatus: false);
+                return;
+              }
+              controller.addError(error, stackTrace);
+            },
+            onDone: controller.close,
+          );
       controller.onCancel = () async {
         await sub?.cancel();
       };
@@ -760,11 +976,47 @@ class NotesRepository {
   }
 
   /// Student-facing note stream — hides unpublished / draft notes.
-  Stream<NoteItem?> watchPublishedNoteForChapter(String chapterId) {
-    return _watchStudentVisibleNotes((visible) {
-      final note = _pickNoteForNode(visible, chapterId);
-      return note == null ? const <NoteItem>[] : [note];
-    }).map((list) => list.isEmpty ? null : list.first);
+  Stream<NoteItem?> watchPublishedNoteForChapter(
+    String chapterId, {
+    String? chapterTitle,
+    String? subjectId,
+  }) {
+    final root = _watchStudentVisibleNotes((all) => all).map((visible) {
+      final linked = _pickNoteForNode(visible, chapterId);
+      if (linked != null || chapterTitle == null || chapterTitle.isEmpty) {
+        return linked;
+      }
+      final title = chapterTitle.trim().toLowerCase();
+      return visible.where((note) {
+        final sameSubject =
+            subjectId == null ||
+            subjectId.isEmpty ||
+            note.subjectId == subjectId;
+        return sameSubject &&
+            (note.title.trim().toLowerCase() == title ||
+                note.description.trim().toLowerCase() == title);
+      }).firstOrNull;
+    });
+    final courseSubject = _groupCCourseSubjectFor(subjectId ?? '', '');
+    final course = courseSubject == null
+        ? Stream<NoteItem?>.value(null)
+        : _groupCCourse.notes(courseSubject.id).map((items) {
+            final title = chapterTitle?.trim().toLowerCase() ?? '';
+            final note = items.where((item) {
+              return item.isStudentVisible &&
+                  (item.chapterId == chapterId ||
+                      item.id == chapterId ||
+                      (title.isNotEmpty &&
+                          (item.chapterTitle.trim().toLowerCase() == title ||
+                              item.title.trim().toLowerCase() == title)));
+            }).firstOrNull;
+            return note == null ? null : _asNoteItem(note);
+          });
+    return combineLatest2(
+      withInitialValue(root, null),
+      withInitialValue(course, null),
+      (rootNote, courseNote) => rootNote ?? courseNote,
+    );
   }
 
   Future<NoteItem?> getNoteForChapter(String chapterId) async {
@@ -1084,6 +1336,120 @@ class NotesRepository {
       'updatedAt': DateTime.now().toIso8601String(),
     }, SetOptions(merge: true));
   }
+}
+
+SubjectItem _groupCSubject({
+  required String id,
+  required String title,
+  String subtitle = '',
+  String iconName = 'menu_book',
+  int order = 0,
+  String imageUrl = '',
+  String slug = '',
+  String nameEn = '',
+  bool isFreeDemo = false,
+  String stageId = '',
+  String paperId = '',
+}) => SubjectItem(
+  id: id,
+  title: title,
+  subtitle: subtitle,
+  iconName: iconName,
+  order: order,
+  imageUrl: imageUrl,
+  slug: slug,
+  nameEn: nameEn,
+  examId: kGroupCPrelimsExamId,
+  stageId: stageId.isEmpty ? kExamStagePrelims : stageId,
+  paperId: paperId.isEmpty ? kGroupCPrelimsPaper : paperId,
+  isFreeDemo: isFreeDemo,
+);
+
+bool _isGroupCSubjectData(String id, Map<String, dynamic> data) {
+  final examId = (data['examId'] as String? ?? '').trim().toLowerCase();
+  const groupCExamIds = {
+    kGroupCPrelimsExamId,
+    'group_c_prelims',
+    'group_c',
+    'mpsc_group_c',
+    'mpsc_group_c_combined',
+  };
+  if (groupCExamIds.contains(examId) ||
+      isGroupCPrelimsSubjectId(id) ||
+      id == 'group_c_prelims') {
+    return true;
+  }
+  final target =
+      (data['targetGroup'] as String? ?? data['groupId'] as String? ?? '')
+          .toLowerCase()
+          .replaceAll(RegExp(r'[\s_-]'), '');
+  if (target == 'groupc' || target == 'both' || target == 'groupbandc') {
+    return true;
+  }
+  final title =
+      data['title'] as String? ??
+      data['nameMr'] as String? ??
+      data['name'] as String? ??
+      '';
+  return _groupCCourseSubjectFor(id, title) != null;
+}
+
+bool _courseChapterBelongsToCurriculumSubject(
+  String courseSubjectId,
+  String curriculumSubjectId,
+  CrashCourseItem chapter,
+) {
+  if (courseSubjectId != 'aptitude') return true;
+  final text = '${chapter.section ?? ''} ${chapter.id} ${chapter.title}'
+      .toLowerCase();
+  final isReasoning =
+      text.contains('reasoning') ||
+      text.contains('buddhi') ||
+      text.contains('बुद्धिमत्ता') ||
+      text.contains('तर्क');
+  final isMaths =
+      text.contains('math') ||
+      text.contains('arithmetic') ||
+      text.contains('ankganit') ||
+      text.contains('अंकगणित') ||
+      text.contains('गणित');
+  if (isReasoning) return curriculumSubjectId == 'group_c_prelims_buddhibatta';
+  if (isMaths) return curriculumSubjectId == 'group_c_prelims_ankganit';
+  return curriculumSubjectId == 'group_c_prelims_ankganit';
+}
+
+GroupCCrashCourseSubject? _groupCCourseSubjectFor(String id, String title) {
+  final value = '$id $title'.toLowerCase();
+  const aliases = <String, List<String>>{
+    'polity': ['polity', 'rajyashastra', 'राज्यशास्त्र'],
+    'economy': ['economy', 'economics', 'arthavyavastha', 'अर्थव्यवस्था'],
+    'history': ['history', 'itihas', 'इतिहास'],
+    'geography': ['geography', 'bhugol', 'भूगोल'],
+    'science': ['general science', 'science', 'samanya_vigyan', 'विज्ञान'],
+    'aptitude': [
+      'aptitude',
+      'math',
+      'ankganit',
+      'अंकगणित',
+      'reasoning',
+      'buddhimatta',
+      'बुद्धिमत्ता',
+    ],
+    'current_affairs': [
+      'current affairs',
+      'current_affairs',
+      'chalu_ghadamodi',
+      'चालू घडामोडी',
+    ],
+  };
+  for (final subject in groupCCrashCourseSubjects) {
+    if (subject.id == id || subject.pyqSubjectIds.contains(id)) {
+      return subject;
+    }
+    final terms = aliases[subject.id] ?? const <String>[];
+    if (terms.any((term) => value.contains(term))) return subject;
+  }
+  return null;
 }
 
 String _firstAttachmentUrl(List<NoteAttachment> attachments, String type) {

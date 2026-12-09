@@ -89,7 +89,28 @@ class PyqRepository {
             );
       }
 
-      listenPublished(requirePublishedStatus: false);
+      sub = _ref
+          .snapshots()
+          .map((snap) {
+            final items =
+                snap.docs.map((d) => PyqItem.fromMap(d.data(), d.id)).toList()
+                  ..sort((a, b) => a.order.compareTo(b.order));
+            return filter(items);
+          })
+          .listen(
+            controller.add,
+            onError: (Object error, StackTrace stackTrace) {
+              if (!usingFallback &&
+                  error.toString().contains('permission-denied')) {
+                usingFallback = true;
+                sub?.cancel();
+                listenPublished(requirePublishedStatus: false);
+                return;
+              }
+              controller.addError(error, stackTrace);
+            },
+            onDone: controller.close,
+          );
       controller.onCancel = () async {
         await sub?.cancel();
       };

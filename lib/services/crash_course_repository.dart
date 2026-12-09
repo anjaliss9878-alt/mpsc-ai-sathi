@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mpsc_combine_ai/models/test_item.dart';
+import 'package:mpsc_combine_ai/utils/stream_combine.dart';
 
 const groupCCrashCourseId = 'group_c';
 
@@ -109,6 +110,7 @@ class CrashCourseItem {
     required this.id,
     required this.title,
     this.isFreeDemo = false,
+    this.isStudentVisible = true,
     this.order = 0,
     this.section,
   });
@@ -116,6 +118,7 @@ class CrashCourseItem {
   final String id;
   final String title;
   final bool isFreeDemo;
+  final bool isStudentVisible;
   final int order;
   final String? section;
 
@@ -132,6 +135,9 @@ class CrashCourseItem {
       id: document.id,
       title: title.trim(),
       isFreeDemo: document.data()['isFreeDemo'] == true,
+      isStudentVisible:
+          document.data()['published'] != false &&
+          document.data()['isPublished'] != false,
       order: (document.data()['order'] as num?)?.toInt() ?? 0,
       section: document.data()['section'] as String?,
     );
@@ -206,6 +212,8 @@ class GroupCCrashCourseNote {
     this.chapterTitle = '',
     this.practiceQuestions = const [],
     this.order = 0,
+    this.section,
+    this.isStudentVisible = true,
   });
 
   final String id;
@@ -224,6 +232,8 @@ class GroupCCrashCourseNote {
 
   /// "Chapter Quick Practice" MCQs extracted from Section 6 of a notes file.
   final List<TestQuestion> practiceQuestions;
+  final String? section;
+  final bool isStudentVisible;
 
   factory GroupCCrashCourseNote.fromDocument(
     QueryDocumentSnapshot<Map<String, dynamic>> document,
@@ -252,6 +262,9 @@ class GroupCCrashCourseNote {
       chapterId: data['chapterId'] as String? ?? '',
       chapterTitle: data['chapterTitle'] as String? ?? '',
       order: (data['order'] as num?)?.toInt() ?? 0,
+      section: data['section'] as String?,
+      isStudentVisible:
+          data['published'] != false && data['isPublished'] != false,
       practiceQuestions: [
         for (final q in (data['practiceQuestions'] as List? ?? const []))
           if (q is Map) TestQuestion.fromMap(Map<String, dynamic>.from(q)),
@@ -387,6 +400,20 @@ class CrashCourseRepository {
         return items;
       });
 
+  Stream<List<GroupCCrashCourseNote>> watchAllPublishedNotes() =>
+      combineLatestLists([
+        for (final subject in groupCCrashCourseSubjects)
+          notes(subject.id).map(
+            (items) => items.where((item) => item.isStudentVisible).toList(),
+          ),
+      ]).map((groups) => [for (final group in groups) ...group]);
+
+  Stream<List<GroupCMcqTest>> watchAllPublishedMcqTests() =>
+      combineLatestLists([
+        for (final subject in groupCCrashCourseSubjects)
+          watchPublishedMcqTests(subject.id),
+      ]).map((groups) => [for (final group in groups) ...group]);
+
   Future<String> saveVideo({
     String? id,
     required String subjectId,
@@ -474,9 +501,46 @@ class CrashCourseRepository {
   Future<void> deleteNote(String subjectId, String id) =>
       revisionNotes(subjectId).doc(id).delete();
 
-  Stream<List<CrashCourseItem>> chapters(String subjectId) => _watch(
-    course.collection('subjects').doc(subjectId).collection('chapters'),
-  );
+  Stream<List<CrashCourseItem>> chapters(String subjectId) {
+    final uploaded = _watch(
+      course.collection('subjects').doc(subjectId).collection('chapters'),
+    );
+    final uploadedNotes = notes(subjectId).map(
+      (items) => items.where((item) => item.isStudentVisible).toList(),
+    );
+    return combineLatest2(uploaded, uploadedNotes, (chapters, notes) {
+      final result = [
+        ...chapters.where((chapter) => chapter.isStudentVisible),
+      ];
+      for (final note in notes) {
+        final title = note.chapterTitle.trim().isNotEmpty
+            ? note.chapterTitle.trim()
+            : note.title.trim();
+        final id = note.chapterId.trim().isNotEmpty ? note.chapterId : note.id;
+        if (result.any(
+          (chapter) =>
+              chapter.id == id ||
+              chapter.title.trim().toLowerCase() == title.toLowerCase(),
+        )) {
+          continue;
+        }
+        result.add(
+          CrashCourseItem(
+            id: id,
+            title: title,
+            order: note.order,
+            section: note.section,
+            isFreeDemo: note.isFreeDemo,
+          ),
+        );
+      }
+      result.sort((a, b) {
+        final byOrder = a.order.compareTo(b.order);
+        return byOrder != 0 ? byOrder : a.title.compareTo(b.title);
+      });
+      return result;
+    });
+  }
 
   Future<void> _ensureSubject(String subjectId, String title, int order) async {
     final reference = course.collection('subjects').doc(subjectId);
@@ -502,10 +566,14 @@ class CrashCourseRepository {
 
   Stream<List<CrashCourseItem>> _watch(
     CollectionReference<Map<String, dynamic>> collection,
-  ) => collection
-      .orderBy('order')
-      .snapshots()
-      .map(
-        (snapshot) => snapshot.docs.map(CrashCourseItem.fromDocument).toList(),
-      );
+  ) => collection.snapshots().map((snapshot) {
+    final items = snapshot.docs
+        .map(CrashCourseItem.fromDocument)
+        .toList()
+      ..sort((a, b) {
+        final byOrder = a.order.compareTo(b.order);
+        return byOrder != 0 ? byOrder : a.title.compareTo(b.title);
+      });
+    return items;
+  });
 }

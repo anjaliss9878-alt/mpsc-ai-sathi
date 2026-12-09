@@ -276,7 +276,11 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
         ],
       ),
       body: StreamBuilder<NoteItem?>(
-        stream: _notesRepository.watchPublishedNoteForChapter(widget.chapter.id),
+        stream: _notesRepository.watchPublishedNoteForChapter(
+          widget.chapter.id,
+          chapterTitle: widget.chapter.title,
+          subjectId: widget.chapter.subjectId,
+        ),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const ErrorState(
