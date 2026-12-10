@@ -302,7 +302,7 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
       hint: 'विषय शोधा… / Search subjects',
       emptyAll:
           'अजून प्रकाशित विषय नाहीत.\n'
-          'Admin Panel मधून Subject तयार करा आणि Published करा — '
+          'Published subjects येथे दिसतील — '
           'ते येथे लगेच दिसतील.\n'
           '(No published subjects yet.)',
       tiles: filtered.map((subject) {

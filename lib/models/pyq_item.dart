@@ -22,8 +22,10 @@ class PyqItem {
     this.year,
     this.examName = '',
     this.question = '',
+    this.questionEn = '',
     this.answer = '',
     this.explanation = '',
+    this.explanationEn = '',
     this.videoUrl = '',
     this.subjectId = '',
     this.chapterId = '',
@@ -34,6 +36,7 @@ class PyqItem {
     this.targetGroup = 'groupB',
     this.topicId = '',
     this.options = const [],
+    this.optionsEn = const [],
     this.correctIndex = 0,
     this.difficulty = 'Medium',
     this.source = '',
@@ -52,8 +55,10 @@ class PyqItem {
   final int? year;
   final String examName;
   final String question;
+  final String questionEn;
   final String answer;
   final String explanation;
+  final String explanationEn;
   final String videoUrl;
 
   final String subjectId;
@@ -66,6 +71,7 @@ class PyqItem {
   final String targetGroup;
   final String topicId;
   final List<String> options;
+  final List<String> optionsEn;
   final int correctIndex;
   final String difficulty;
   final String source;
@@ -125,8 +131,10 @@ class PyqItem {
       year: (map['year'] as num?)?.toInt(),
       examName: map['examName'] as String? ?? '',
       question: map['question'] as String? ?? '',
+      questionEn: map['questionEn'] as String? ?? '',
       answer: map['answer'] as String? ?? '',
       explanation: map['explanation'] as String? ?? '',
+      explanationEn: map['explanationEn'] as String? ?? '',
       videoUrl: map['videoUrl'] as String? ?? '',
       subjectId: map['subjectId'] as String? ?? '',
       chapterId: map['chapterId'] as String? ?? '',
@@ -139,6 +147,7 @@ class PyqItem {
       targetGroup: targetGroupToString(targetGroupFromString(target)),
       topicId: map['topicId'] as String? ?? '',
       options: asStringList(map['options']),
+      optionsEn: asStringList(map['optionsEn']),
       correctIndex: asInt(map['correctIndex']),
       difficulty: map['difficulty'] as String? ?? 'Medium',
       source: map['source'] as String? ?? '',
@@ -224,8 +233,10 @@ class PyqItem {
       year: year ?? this.year,
       examName: examName ?? this.examName,
       question: question ?? this.question,
+      questionEn: questionEn,
       answer: answer ?? this.answer,
       explanation: explanation ?? this.explanation,
+      explanationEn: explanationEn,
       videoUrl: videoUrl ?? this.videoUrl,
       subjectId: subjectId ?? this.subjectId,
       chapterId: chapterId ?? this.chapterId,
@@ -236,6 +247,7 @@ class PyqItem {
       targetGroup: targetGroup ?? this.targetGroup,
       topicId: topicId ?? this.topicId,
       options: options ?? this.options,
+      optionsEn: optionsEn,
       correctIndex: correctIndex ?? this.correctIndex,
       difficulty: difficulty ?? this.difficulty,
       source: source ?? this.source,

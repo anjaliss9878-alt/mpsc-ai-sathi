@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
 import 'package:mpsc_combine_ai/admin/seed/group_c_word_parsers.dart';
+import 'package:mpsc_combine_ai/admin/seed/group_c_pyq_explanation_parser.dart';
 import 'package:mpsc_combine_ai/admin/seed/group_c_year_pyq_parser.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/pyq_item.dart';
@@ -20,6 +21,16 @@ class _MergedYearQuestion {
   final List<String> options;
   final String explanation;
   final String videoUrl;
+}
+
+class PyqExplanationImportResult {
+  const PyqExplanationImportResult({
+    required this.updatedDocuments,
+    required this.unmatchedNumbers,
+  });
+
+  final int updatedDocuments;
+  final List<int> unmatchedNumbers;
 }
 
 /// Idempotent Firestore writers for the Group C Word importer. Every document
@@ -55,6 +66,67 @@ class GroupCWordImporter {
   static String mcqTestDocId(String subjectId, String bankName, int part) =>
       'grpc_mcq_${subjectId}_'
       '${stableDigest(bankName.trim().toLowerCase(), length: 12)}_p$part';
+
+  Future<PyqExplanationImportResult> importPyqExplanations(
+    PyqExplanationPaper paper, {
+    required int year,
+    required bool english,
+  }) async {
+    if (year < 1900 || year > DateTime.now().year + 1 || paper.items.isEmpty) {
+      throw ArgumentError('Select a valid year and a non-empty explanation file.');
+    }
+    final incoming = {for (final item in paper.items) item.questionNumber: item};
+    if (incoming.length != paper.items.length ||
+        incoming.keys.any((number) => number < 1 || number > 100) ||
+        paper.items.any((item) => item.correctIndex != null &&
+            (item.correctIndex! < 0 || item.correctIndex! > 3))) {
+      throw ArgumentError('Question numbers must be unique and between 1 and 100.');
+    }
+    final snapshot = await _firestore.collection('pyqs').where('year', isEqualTo: year).get();
+    final matches = <int>{};
+    var updated = 0;
+    var pending = 0;
+    var batch = _firestore.batch();
+    for (final doc in snapshot.docs) {
+      final data = doc.data();
+      final explicit = data['questionNumber'];
+      final int? number;
+      if (explicit != null) {
+        number = explicit is num
+            ? explicit.toInt()
+            : int.tryParse(normalizeDigits('$explicit').trim());
+      } else {
+        final order = data['order'];
+        final orderNumber = order is num ? order.toInt() : null;
+        number = orderNumber != null && orderNumber >= year * 1000 + 1 &&
+                orderNumber <= year * 1000 + 100
+            ? orderNumber - year * 1000
+            : orderNumber;
+      }
+      final item = incoming[number];
+      if (item == null) continue;
+      final changes = <String, dynamic>{
+        if (item.explanation.trim().isNotEmpty)
+          english ? 'explanationEn' : 'explanation': item.explanation,
+        if (item.correctIndex != null) 'correctIndex': item.correctIndex,
+      };
+      if (changes.isEmpty) continue;
+      batch.update(doc.reference, changes);
+      matches.add(number!);
+      updated++;
+      pending++;
+      if (pending == 400) {
+        await batch.commit();
+        batch = _firestore.batch();
+        pending = 0;
+      }
+    }
+    if (pending > 0) await batch.commit();
+    return PyqExplanationImportResult(
+      updatedDocuments: updated,
+      unmatchedNumbers: incoming.keys.where((n) => !matches.contains(n)).toList()..sort(),
+    );
+  }
 
   Future<int> importYearPyq(
     YearPyqPaper paper, {

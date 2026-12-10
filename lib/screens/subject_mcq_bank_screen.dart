@@ -9,6 +9,7 @@ import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/mcq_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
+import 'package:mpsc_combine_ai/widgets/course_language.dart';
 
 class SubjectMcqSet {
   const SubjectMcqSet({required this.number, required this.questions});
@@ -180,7 +181,13 @@ class SubjectMcqBankScreen extends StatelessWidget {
           includeGroupCCourseContent: examId == kGroupCPrelimsExamId,
         );
     return Scaffold(
-      appBar: AppBar(title: Text('${subject.title} · MCQ सराव बँक')),
+      appBar: AppBar(
+        title: Text('${subject.title} · MCQ सराव बँक'),
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(48),
+          child: CourseLanguageToggle(),
+        ),
+      ),
       body: StreamBuilder<List<McqItem>>(
         stream: source.watchPublished(),
         builder: (context, snapshot) {

@@ -29,6 +29,7 @@ import 'package:mpsc_combine_ai/widgets/storage_image.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:mpsc_combine_ai/widgets/teaching_slide_viewer.dart';
 import 'package:mpsc_combine_ai/widgets/topic_pdf_viewer.dart';
+import 'package:mpsc_combine_ai/widgets/course_language.dart';
 
 class NotesDetailScreen extends StatefulWidget {
   const NotesDetailScreen({
@@ -389,14 +390,25 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
           final revisionExtra = chapter.revisionNotes.trim();
           final updatedAt = notes?.updatedAt ?? chapter.updatedAt;
 
-          return ResponsiveScrollView(
+          return CourseTranslatedContent(
+            id: 'notes:${notes?.id ?? chapter.id}',
+            original: {
+              'title': notes?.title.trim().isNotEmpty == true
+                  ? notes!.title.trim() : chapter.title,
+              'contentMarkdown': notes?.contentMarkdown ?? '',
+            },
+            english: {
+              'title': notes?.titleEn ?? '',
+              'contentMarkdown': notes?.contentMarkdownEn ?? '',
+            },
+            builder: (context, translated, translating) => ResponsiveScrollView(
             children: [
+              const Align(alignment: Alignment.centerLeft, child: CourseLanguageToggle()),
+              if (translating) const TranslatingIndicator(),
               _ChapterHero(
                 chapter: widget.chapter,
                 topicNumber: widget.topicNumber,
-                title: (notes?.title.trim().isNotEmpty == true)
-                    ? notes!.title.trim()
-                    : widget.chapter.title,
+                title: translated['title']!,
                 subtitle: widget.subjectTitle,
                 updatedAt: updatedAt,
               ),
@@ -533,10 +545,10 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                   const SizedBox(height: 16),
                 ],
                 // 2. Rich text notes (optional secondary)
-                if (notes != null && notes.contentMarkdown.trim().isNotEmpty)
-                  _MarkdownSection(markdown: notes.contentMarkdown),
+                if (notes != null && translated['contentMarkdown']!.trim().isNotEmpty)
+                  _MarkdownSection(markdown: translated['contentMarkdown']!),
                 if (notes != null && notes.importantPoints.isNotEmpty) ...[
-                  if (notes.contentMarkdown.trim().isNotEmpty)
+                  if (translated['contentMarkdown']!.trim().isNotEmpty)
                     const SizedBox(height: 16),
                   _ContentSection(
                     title: 'महत्त्वाचे मुद्दे',
@@ -600,7 +612,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                 // Chapter-authored MCQs
                 if (notes != null && notes.mcqs.isNotEmpty) ...[
                   const SizedBox(height: 16),
-                  _ChapterMcqsSection(mcqs: notes.mcqs),
+                  _ChapterMcqsSection(noteId: notes.id, mcqs: notes.mcqs),
                 ],
               ],
               // Related subject MCQs (from MCQ Practice sets)
@@ -643,6 +655,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                 },
               ),
             ],
+            ),
           );
         },
       ),
@@ -902,8 +915,9 @@ class _OtherFilesSection extends StatelessWidget {
 }
 
 class _ChapterMcqsSection extends StatefulWidget {
-  const _ChapterMcqsSection({required this.mcqs});
+  const _ChapterMcqsSection({required this.noteId, required this.mcqs});
 
+  final String noteId;
   final List<NoteMcq> mcqs;
 
   @override
@@ -934,18 +948,23 @@ class _ChapterMcqsSectionState extends State<_ChapterMcqsSection> {
               final mcq = widget.mcqs[qi];
               final selected = _selected[qi];
               final revealed = _revealed.contains(qi);
-              return Padding(
+              return CourseTranslatedContent(
+                id: 'notes:${widget.noteId}:mcq:$qi',
+                original: courseQuestionFields(mcq.question, mcq.options, mcq.explanation),
+                english: courseQuestionEnglish(mcq.questionEn, mcq.optionsEn, mcq.explanationEn, mcq.options.length),
+                builder: (context, translated, translating) => Padding(
                 padding: const EdgeInsets.only(bottom: 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${qi + 1}. ${mcq.question}',
+                      '${qi + 1}. ${translated['question']}',
                       style: const TextStyle(
                         fontWeight: FontWeight.w600,
                         height: 1.35,
                       ),
                     ),
+                    if (translating) const TranslatingIndicator(),
                     const SizedBox(height: 8),
                     RadioGroup<int>(
                       groupValue: selected,
@@ -970,7 +989,7 @@ class _ChapterMcqsSectionState extends State<_ChapterMcqsSection> {
                             contentPadding: EdgeInsets.zero,
                             value: oi,
                             title: Text(
-                              mcq.options[oi],
+                              translated['option$oi']!,
                               style: TextStyle(
                                 color: color,
                                 fontWeight: revealed && isCorrect
@@ -982,11 +1001,11 @@ class _ChapterMcqsSectionState extends State<_ChapterMcqsSection> {
                         }),
                       ),
                     ),
-                    if (revealed && mcq.explanation.isNotEmpty)
+                    if (revealed && translated['explanation']!.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
-                          mcq.explanation,
+                          translated['explanation']!,
                           style: const TextStyle(
                             color: AppColors.textSecondary,
                             fontSize: 13,
@@ -994,6 +1013,7 @@ class _ChapterMcqsSectionState extends State<_ChapterMcqsSection> {
                         ),
                       ),
                   ],
+                ),
                 ),
               );
             }),

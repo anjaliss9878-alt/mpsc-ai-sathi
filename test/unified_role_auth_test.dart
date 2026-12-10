@@ -67,7 +67,6 @@ void main() {
         home: AuthGate(
           loggedInChild: const Text('Student Home'),
           authStateChanges: auth.stream,
-          isAdmin: (_) async => false,
         ),
       ),
     );
@@ -77,26 +76,27 @@ void main() {
     expect(find.text('Student Home'), findsNothing);
   });
 
-  testWidgets('admin accounts route to the admin portal and logout to login', (
+  testWidgets('admin accounts remain in the student app and logout to login', (
     tester,
   ) async {
     final auth = _AuthEvents(_User('admin-uid'));
     addTearDown(auth.close);
+    final firestore = FakeFirebaseFirestore();
+    await firestore.doc('students/admin-uid').set({'name': 'Student'});
 
     await tester.pumpWidget(
       MaterialApp(
         home: AuthGate(
           loggedInChild: const Text('Student Home'),
-          adminChild: const Text('Admin Dashboard'),
           authStateChanges: auth.stream,
-          isAdmin: (uid) async => uid == 'admin-uid',
+          profiles: ProfileRepository(firestore: firestore),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Admin Dashboard'), findsOneWidget);
-    expect(find.text('Student Home'), findsNothing);
+    expect(find.text('Admin Dashboard'), findsNothing);
+    expect(find.text('Student Home'), findsOneWidget);
 
     auth.emit(null);
     await tester.pumpAndSettle();
@@ -121,7 +121,6 @@ void main() {
         home: AuthGate(
           loggedInChild: const Text('Student Home'),
           authStateChanges: auth.stream,
-          isAdmin: (_) async => false,
           profiles: ProfileRepository(firestore: firestore),
         ),
       ),
@@ -132,7 +131,7 @@ void main() {
     expect(find.text('Admin Dashboard'), findsNothing);
   });
 
-  testWidgets('role lookup errors fail closed and can be retried', (
+  testWidgets('student routing does not perform an admin role lookup', (
     tester,
   ) async {
     final auth = _AuthEvents(_User('student-uid'));
@@ -142,29 +141,16 @@ void main() {
       'name': 'Student',
       'email': 'student@example.test',
     });
-    var attempts = 0;
 
     await tester.pumpWidget(
       MaterialApp(
         home: AuthGate(
           loggedInChild: const Text('Student Home'),
           authStateChanges: auth.stream,
-          isAdmin: (_) async {
-            if (attempts++ == 0) throw StateError('offline');
-            return false;
-          },
           profiles: ProfileRepository(firestore: firestore),
         ),
       ),
     );
-    await tester.pumpAndSettle();
-
-    expect(
-      find.textContaining('Could not verify the account role'),
-      findsOneWidget,
-    );
-    expect(find.text('Student Home'), findsNothing);
-    await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
 
     expect(find.text('Student Home'), findsOneWidget);
@@ -186,7 +172,6 @@ void main() {
         home: AuthGate(
           loggedInChild: const Text('Student Home'),
           authStateChanges: auth.stream,
-          isAdmin: (_) async => false,
           profiles: profiles,
         ),
       ),

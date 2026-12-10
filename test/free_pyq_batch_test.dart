@@ -431,6 +431,8 @@ void main() {
       expect(find.text('Score: 1 / 2'), findsOneWidget);
       expect(find.text('Accuracy: 50.0%'), findsOneWidget);
       expect(find.text('Answer Key'), findsOneWidget);
+      await tester.drag(find.byType(ListView), const Offset(0, -250));
+      await tester.pumpAndSettle();
       expect(find.text('Your answer: Incorrect'), findsOneWidget);
       expect(find.text('Correct answer: Correct'), findsNWidgets(2));
       expect(

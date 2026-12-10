@@ -24,7 +24,7 @@ class JobAlertsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const description =
-        'Official MPSC recruitment, vacancy, and exam-related updates published by administrators.';
+        'Official MPSC recruitment, vacancy, and exam-related updates.';
     final stream = _stream();
     if (stream == null) {
       return const FeatureScreenScaffold(
@@ -63,7 +63,7 @@ class JobAlertsScreen extends StatelessWidget {
                   : '${alerts.length} published alert${alerts.length == 1 ? '' : 's'}',
           emptyMessage: loading
               ? 'Loading published alerts…'
-              : 'No published job alerts yet. Administrators add recruitment notices from the Admin Panel. Automatic external job feeds are not enabled.',
+              : 'No published job alerts yet. Automatic external job feeds are not enabled.',
           isLoading: loading,
           items: [
             for (final alert in alerts)

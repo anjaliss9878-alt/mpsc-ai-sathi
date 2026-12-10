@@ -21,6 +21,7 @@ import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/test_attempt_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/test_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/widgets/course_language.dart';
 
 class GroupCRevisionCourseHeroCard extends StatelessWidget {
   const GroupCRevisionCourseHeroCard({super.key});
@@ -166,7 +167,7 @@ class _GroupCRevisionCourseScreenState
         content: const Text(
           'Secure payment verification is not configured yet. Do not make a '
           'payment outside the app. Paid access will be enabled after an '
-          'administrator verifies enrollment.',
+          'your enrollment is verified.',
         ),
         actions: [
           TextButton(
@@ -233,12 +234,18 @@ class _GroupCRevisionCourseScreenState
       child: Scaffold(
         appBar: AppBar(
           title: const Text(kGroupCRevisionCourseTitle),
-          bottom: const TabBar(
-            isScrollable: true,
-            tabs: [
-              Tab(text: '३०-दिवस प्लॅन (30-Day Plan)'),
-              Tab(text: 'विषयनिहाय (Subject-Wise)'),
-            ],
+          bottom: const PreferredSize(
+            preferredSize: Size.fromHeight(94),
+            child: Column(children: [
+              CourseLanguageToggle(),
+              TabBar(
+                isScrollable: true,
+                tabs: [
+                  Tab(text: '३०-दिवस प्लॅन (30-Day Plan)'),
+                  Tab(text: 'विषयनिहाय (Subject-Wise)'),
+                ],
+              ),
+            ]),
           ),
         ),
         body: TabBarView(
@@ -728,7 +735,15 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
     return CheckboxListTile(
       value: completed,
       controlAffinity: ListTileControlAffinity.leading,
-      title: Text(chapter.title),
+      title: CourseTranslatedContent(
+        id: 'chapter:${chapter.id}',
+        original: {'title': chapter.title},
+        english: {'title': chapter.titleEn},
+        builder: (context, text, translating) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [Text(text['title']!), if (translating) const TranslatingIndicator()],
+        ),
+      ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1016,7 +1031,15 @@ class _GroupCRevisionStudyDayCard extends StatelessWidget {
   }) => CheckboxListTile(
     value: completed,
     controlAffinity: ListTileControlAffinity.leading,
-    title: Text(chapter.title),
+    title: CourseTranslatedContent(
+      id: 'course-chapter:${day.subject!.courseSubjectId}:${chapter.id}',
+      original: {'title': chapter.title},
+      english: {'title': chapter.nameEn},
+      builder: (context, text, translating) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [Text(text['title']!), if (translating) const TranslatingIndicator()],
+      ),
+    ),
     subtitle: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

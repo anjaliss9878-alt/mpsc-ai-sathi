@@ -41,7 +41,6 @@ class _StudyContentScreenState extends State<StudyContentScreen> {
   _StudyTab _tab = _StudyTab.notes;
   bool _loading = false;
   bool _followUpBusy = false;
-  bool _submitting = false;
   String? _error;
 
   List<SubjectItem> _subjects = const [];
@@ -181,28 +180,6 @@ class _StudyContentScreenState extends State<StudyContentScreen> {
       }
     } finally {
       if (mounted) setState(() => _followUpBusy = false);
-    }
-  }
-
-  Future<void> _submitDraft() async {
-    final session = _session;
-    if (session == null || session.insufficient) return;
-    setState(() => _submitting = true);
-    try {
-      await studyContentSessionService.submitForAdminReview(session);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Submitted for admin review as a draft. It is not published.',
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-    } finally {
-      if (mounted) setState(() => _submitting = false);
     }
   }
 
@@ -393,23 +370,6 @@ class _StudyContentScreenState extends State<StudyContentScreen> {
                   ),
                 ),
             ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: _submitting ? null : _submitDraft,
-              icon: _submitting
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.rate_review_outlined),
-              label: const Text('Submit for admin review (draft)'),
-            ),
           ),
         ),
         if (_followUpBusy) const LinearProgressIndicator(minHeight: 2),

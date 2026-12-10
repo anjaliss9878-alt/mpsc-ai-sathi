@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mpsc_combine_ai/admin/seed/group_c_word_importer.dart';
+import 'package:mpsc_combine_ai/admin/seed/group_c_pyq_explanation_parser.dart';
 import 'package:mpsc_combine_ai/admin/seed/group_c_word_parsers.dart';
 import 'package:mpsc_combine_ai/admin/seed/group_c_year_pyq_parser.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
@@ -22,6 +23,60 @@ Uint8List docx(List<String> lines) {
 }
 
 void main() {
+  test('parses separate numbered explanations and Word tables', () {
+    final paper = parsePyqExplanationDocx(
+      docx([
+        'Q.१ Ans: B Explanation: पहिले कारण.',
+        'अधिक माहिती.',
+        '२) Spashtikaran: दुसरे कारण.',
+        'Ans: ४',
+      ]),
+      fileName: 'answers-2023.docx',
+    );
+    expect(paper.detectedYear, 2023);
+    expect(paper.items.map((e) => e.questionNumber), [1, 2]);
+    expect(paper.items.first.correctIndex, 1);
+    expect(paper.items.first.explanation, 'पहिले कारण.\nअधिक माहिती.');
+    expect(paper.items.last.correctIndex, 3);
+    final table = parsePyqExplanationBlocks([
+      const DocxTable([
+        ['Q No', 'Answer', 'Explanation'],
+        ['१', 'B', 'पहिले कारण'],
+        ['२', '४', 'दुसरे कारण'],
+      ]),
+    ], fileName: '2023.docx');
+    expect(table.items.map((e) => e.correctIndex), [1, 3]);
+    expect(table.items.last.explanation, 'दुसरे कारण');
+  });
+
+  test('merges explanations by year and number without replacing stems', () async {
+    final firestore = FakeFirebaseFirestore();
+    await firestore.collection('pyqs').doc('one').set({
+      'year': 2023, 'questionNumber': '१', 'question': 'Original',
+      'options': ['a', 'b', 'c', 'd'], 'correctIndex': 0,
+    });
+    await firestore.collection('pyqs').doc('duplicate').set({
+      'year': 2023, 'order': 2023001, 'question': 'Another',
+    });
+    await firestore.collection('pyqs').doc('other-year').set({
+      'year': 2022, 'questionNumber': 1, 'explanation': 'unchanged',
+    });
+    final paper = parsePyqExplanationDocx(
+      docx(['१) Ans: C Explanation: Translated reason', '२) Explanation: Missing']),
+      fileName: '2023.docx',
+    );
+    final result = await GroupCWordImporter(firestore: firestore)
+        .importPyqExplanations(paper, year: 2023, english: true);
+    expect(result.updatedDocuments, 2);
+    expect(result.unmatchedNumbers, [2]);
+    final data = (await firestore.collection('pyqs').doc('one').get()).data()!;
+    expect(data['question'], 'Original');
+    expect(data['options'], ['a', 'b', 'c', 'd']);
+    expect(data['correctIndex'], 2);
+    expect(data['explanationEn'], 'Translated reason');
+    expect((await firestore.collection('pyqs').doc('other-year').get()).data()!['explanation'], 'unchanged');
+  });
+
   final bytes = docx([
     'Group C 2024',
     'प्र. १. भारतीय राज्यघटना कोणी तयार केली?',

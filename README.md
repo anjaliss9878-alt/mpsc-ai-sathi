@@ -106,9 +106,9 @@ For Chrome's Flutter debug integration instead, use:
 ```
 
 Chrome debug mode can time out on low-memory machines; use the web-server
-command above in that case. Admin and Student users now share
-`lib\main.dart`; sign-in routes admins to the portal and all other accounts
-to the Student app. `lib\admin_main.dart` is a compatibility alias only.
+command above in that case. The student app uses `lib\main.dart`; open `/admin`
+directly for the allow-list-protected admin portal. `lib\admin_main.dart` is a
+compatibility alias only.
 
 Build the Web app, or analyze the library:
 

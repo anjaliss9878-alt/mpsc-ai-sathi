@@ -13,6 +13,7 @@ import 'package:mpsc_combine_ai/services/test_result_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/utils/pyq_subjects.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
+import 'package:mpsc_combine_ai/widgets/course_language.dart';
 import 'package:mpsc_combine_ai/models/video_item.dart'
     show youtubeThumbnailFor;
 
@@ -61,12 +62,18 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('PYQ बॅच FREE'),
-          bottom: const TabBar(
-            isScrollable: true,
-            tabs: [
-              Tab(text: 'PYQ सराव व स्पष्टीकरण'),
-              Tab(text: 'PYQ व्हिडिओ'),
-            ],
+          bottom: const PreferredSize(
+            preferredSize: Size.fromHeight(94),
+            child: Column(children: [
+              CourseLanguageToggle(),
+              TabBar(
+                isScrollable: true,
+                tabs: [
+                  Tab(text: 'PYQ सराव व स्पष्टीकरण'),
+                  Tab(text: 'PYQ व्हिडिओ'),
+                ],
+              ),
+            ]),
           ),
         ),
         body: StreamBuilder<List<PyqItem>>(
@@ -610,7 +617,13 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Free PYQ Practice')),
+      appBar: AppBar(
+        title: const Text('Free PYQ Practice'),
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(48),
+          child: CourseLanguageToggle(),
+        ),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -638,7 +651,11 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
     );
   }
 
-  Widget _questionCard(PyqItem item, int questionIndex) => Card(
+  Widget _questionCard(PyqItem item, int questionIndex) => CourseTranslatedContent(
+    id: 'pyqs:${item.id}',
+    original: courseQuestionFields(item.question, item.options, item.explanation),
+    english: courseQuestionEnglish(item.questionEn, item.optionsEn, item.explanationEn, item.options.length),
+    builder: (context, translated, translating) => Card(
     margin: const EdgeInsets.only(bottom: 12),
     child: Padding(
       padding: const EdgeInsets.all(12),
@@ -646,9 +663,10 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '${questionIndex + 1}. ${item.question}',
+            '${questionIndex + 1}. ${translated['question']}',
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
+          if (translating) const TranslatingIndicator(),
           if (item.isCancelled)
             const Padding(
               padding: EdgeInsets.only(top: 6),
@@ -672,7 +690,7 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
                     enabled: !_submitting && !item.isCancelled,
                     value: optionIndex,
                     title: Text(
-                      '${String.fromCharCode(65 + optionIndex)}. ${item.options[optionIndex]}',
+                      '${String.fromCharCode(65 + optionIndex)}. ${translated['option$optionIndex']}',
                     ),
                   ),
               ],
@@ -680,6 +698,7 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
           ),
         ],
       ),
+    ),
     ),
   );
 }
@@ -718,7 +737,13 @@ class FreePyqResultScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('PYQ Result')),
+      appBar: AppBar(
+        title: const Text('PYQ Result'),
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(48),
+          child: CourseLanguageToggle(),
+        ),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -796,9 +821,12 @@ class FreePyqResultScreen extends StatelessWidget {
 
   Widget _answerCard(BuildContext context, int number, FreePyqAnswer answer) {
     final item = answer.item;
-    final correctAnswer = item.options[item.correctIndex];
     final selected = answer.selectedIndex;
-    return Card(
+    return CourseTranslatedContent(
+      id: 'pyqs:${item.id}',
+      original: courseQuestionFields(item.question, item.options, item.explanation),
+      english: courseQuestionEnglish(item.questionEn, item.optionsEn, item.explanationEn, item.options.length),
+      builder: (context, translated, translating) => Card(
       margin: const EdgeInsets.only(top: 8),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -806,9 +834,10 @@ class FreePyqResultScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '$number. ${item.question}',
+              '$number. ${translated['question']}',
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
+            if (translating) const TranslatingIndicator(),
             const SizedBox(height: 6),
             Text(
               item.isCancelled
@@ -820,10 +849,10 @@ class FreePyqResultScreen extends StatelessWidget {
                   : 'Wrong',
             ),
             if (selected != null)
-              Text('Your answer: ${item.options[selected]}'),
-            Text('Correct answer: $correctAnswer'),
-            if (item.explanation.trim().isNotEmpty)
-              Text('स्पष्टीकरण: ${item.explanation}'),
+              Text('Your answer: ${translated['option$selected']}'),
+            Text('Correct answer: ${translated['option${item.correctIndex}']}'),
+            if (translated['explanation']!.trim().isNotEmpty)
+              Text('स्पष्टीकरण: ${translated['explanation']}'),
             if (item.videoUrl.trim().isNotEmpty) ...[
               const SizedBox(height: 8),
               OutlinedButton.icon(
@@ -850,6 +879,7 @@ class FreePyqResultScreen extends StatelessWidget {
             ],
           ],
         ),
+      ),
       ),
     );
   }

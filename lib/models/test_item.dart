@@ -9,6 +9,9 @@ class TestQuestion {
     required this.options,
     required this.correctIndex,
     required this.explanation,
+    this.questionEn = '',
+    this.optionsEn = const [],
+    this.explanationEn = '',
     this.subjectId = '',
     this.subjectTitle = '',
     this.chapterId = '',
@@ -19,6 +22,9 @@ class TestQuestion {
   final List<String> options;
   final int correctIndex;
   final String explanation;
+  final String questionEn;
+  final List<String> optionsEn;
+  final String explanationEn;
   final String subjectId;
   final String subjectTitle;
   final String chapterId;
@@ -27,9 +33,12 @@ class TestQuestion {
   factory TestQuestion.fromMap(Map<String, dynamic> map) {
     return TestQuestion(
       question: map['question'] as String? ?? '',
+      questionEn: map['questionEn'] as String? ?? '',
       options: asStringList(map['options']),
+      optionsEn: asStringList(map['optionsEn']),
       correctIndex: asInt(map['correctIndex']),
       explanation: map['explanation'] as String? ?? '',
+      explanationEn: map['explanationEn'] as String? ?? '',
       subjectId: map['subjectId'] as String? ?? '',
       subjectTitle: map['subjectTitle'] as String? ?? '',
       chapterId: map['chapterId'] as String? ?? '',
@@ -43,6 +52,9 @@ class TestQuestion {
       'options': options,
       'correctIndex': correctIndex,
       'explanation': explanation,
+      if (questionEn.isNotEmpty) 'questionEn': questionEn,
+      if (optionsEn.isNotEmpty) 'optionsEn': optionsEn,
+      if (explanationEn.isNotEmpty) 'explanationEn': explanationEn,
       'subjectId': subjectId,
       'subjectTitle': subjectTitle,
       'chapterId': chapterId,

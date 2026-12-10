@@ -236,6 +236,8 @@ class GroupCCrashCourseNote {
     required this.subjectId,
     required this.title,
     required this.markdown,
+    this.titleEn = '',
+    this.markdownEn = '',
     required this.pdfUrl,
     required this.pdfFileName,
     required this.isFreePreview,
@@ -252,6 +254,8 @@ class GroupCCrashCourseNote {
   final String subjectId;
   final String title;
   final String markdown;
+  final String titleEn;
+  final String markdownEn;
   final String pdfUrl;
   final String pdfFileName;
   final bool isFreePreview;
@@ -287,6 +291,8 @@ class GroupCCrashCourseNote {
       subjectId: data['subjectId'] as String? ?? '',
       title: title.trim(),
       markdown: markdown,
+      titleEn: data['titleEn'] as String? ?? '',
+      markdownEn: data['contentMarkdownEn'] as String? ?? data['markdownEn'] as String? ?? '',
       pdfUrl: pdfUrl,
       pdfFileName: data['pdfFileName'] as String? ?? '',
       isFreePreview: data['isFreePreview'] == true,

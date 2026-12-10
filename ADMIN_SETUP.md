@@ -1,17 +1,20 @@
 # Admin Panel — Setup Guide
 
 MPSC COMBINE AI has a Firestore-backed content layer and an **Admin Panel**
-managed from the same app and login. This doc covers the one-time setup needed
+managed through a dedicated route and the same login. This doc covers the one-time setup needed
 to use it.
 
 ## 1. Architecture at a glance
 
 - **Firebase project**: `mpsc-3f4ef` (already wired into `lib/firebase_options.dart`).
-- **App entry point**: `lib/main.dart`. All users sign in through one login;
-  the app checks the authenticated UID against `admin/{uid}` (then legacy
-  `admins/{uid}`) and routes allow-listed users to the Admin Dashboard.
-  Other authenticated users go to the Student app. Admin routes retain a
-  separate allow-list guard, and Firestore rules continue to enforce access.
+- **App entry point**: `lib/main.dart`. The student app never routes users to
+  the dashboard. Open `/admin` directly for the Admin Dashboard; its existing
+  UID allow-list guard and Firestore rules continue to enforce access.
+- The course language toggle stores its selection and translated text on the
+  device. Existing English fields take priority; missing Marathi text is sent
+  to the configured AI backend for translation. If it is unavailable, the
+  original text remains visible. Student devices do not write translations to
+  Firestore.
 - **Legacy web launcher**: `lib/admin_main.dart` forwards to `lib/main.dart`;
   new builds should use the shared entry point directly.
 - Admin content and student screens share Firestore models/repositories, so
@@ -115,8 +118,7 @@ appropriate user consent and explain potential SMS charges before use.
      tab, next to the user you just created).
    - Fields: add `email` (string) with their email — used only for your
      own reference, not by the security rules.
-3. That's it — this user can sign in through the common login and will be
-   routed to the Admin Dashboard.
+3. Open `/admin` and sign in through the common login to access the dashboard.
 
 ## 4. Run the app
 
@@ -126,8 +128,8 @@ flutter run -d chrome -t lib/main.dart
 
 (Or build it for web hosting: `flutter build web -t lib/main.dart`.)
 
-Sign in with the admin email/password from step 3. Other accounts are routed
-to the Student app. Mobile-password login accepts a 10-digit Indian number
+Open `/admin` and sign in with the admin email/password from step 3. The normal
+entry point opens the Student app. Mobile-password login accepts a 10-digit Indian number
 with or without the `91` or `+91` country prefix. An admin account with a
 different email must still use that email to sign in. On first admin login, use:
 
@@ -180,6 +182,15 @@ retaining their publication status. A different or edited question at an
 already-used year and number is rejected instead of overwriting it; review the
 existing PYQ before importing another paper for that year. New questions are
 published immediately, as in the existing Group C Word importer.
+
+To update existing questions from a separate answer key, choose **PYQ Answer
+Key & Explanation (.docx)** in Group C Content Upload. Use numbered
+paragraphs such as `Q.१ Ans: B Explanation: ...`, or a Word table with
+question number, answer and explanation columns. Review the detected year,
+choose Marathi or English, and import. Matching uses the root PYQ document's
+year and `questionNumber` or `order`; the result lists unmatched numbers.
+Only the explanation and any supplied correct answer index are changed. Images
+and equations are not supported in this importer.
 
 In **Group C Course Upload → Content Upload**, select Polity and choose
 multiple chapter notes named `P 1.docx`, `P1.docx`, or `Polity 1.docx`

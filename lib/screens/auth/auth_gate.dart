@@ -1,20 +1,14 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:mpsc_combine_ai/admin/admin_dashboard_screen.dart';
-import 'package:mpsc_combine_ai/admin/auth/admin_auth_gate.dart';
 import 'package:mpsc_combine_ai/models/student_profile.dart';
 import 'package:mpsc_combine_ai/screens/auth/login_screen.dart';
 import 'package:mpsc_combine_ai/screens/onboarding/diagnostic_flow_screen.dart';
 import 'package:mpsc_combine_ai/screens/onboarding/student_onboarding_screen.dart';
-import 'package:mpsc_combine_ai/services/admin_repository.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 
-/// Routes the shared Firebase login to the admin portal or student app.
-///
-/// Admin status is determined by the UID allow-list (`admin/{uid}`, with the
-/// legacy `admins/{uid}` collection accepted by [AdminRepository]).
+/// Routes the shared Firebase login to the student app.
 /// Sign-in, sign-up and logout all flow back through the auth-state stream.
 ///
 /// Also watches the student's own profile in real time so that an admin
@@ -26,18 +20,14 @@ class AuthGate extends StatelessWidget {
     super.key,
     required this.loggedInChild,
     this.authStateChanges,
-    this.isAdmin,
     this.signOut,
     this.profiles,
-    this.adminChild,
   });
 
   final Widget loggedInChild;
   final Stream<User?>? authStateChanges;
-  final Future<bool> Function(String uid)? isAdmin;
   final Future<void> Function()? signOut;
   final ProfileRepository? profiles;
-  final Widget? adminChild;
 
   @override
   Widget build(BuildContext context) {
@@ -57,16 +47,13 @@ class AuthGate extends StatelessWidget {
         if (user == null) {
           return const LoginScreen();
         }
-        Widget route() => _RoleBasedRoute(
+        Widget route() => _StudentRoute(
           key: ValueKey(user.uid),
           uid: user.uid,
           phoneNumber: user.phoneNumber,
-          authStateChanges: authStateChanges,
-          isAdmin: isAdmin ?? adminRepository.isAdmin,
           signOut: signOut,
           profiles: profiles,
           studentChild: loggedInChild,
-          adminChild: adminChild ?? const AdminDashboardScreen(),
         );
         if (authStateChanges != null) return route();
         return ValueListenableBuilder<bool>(
@@ -79,80 +66,40 @@ class AuthGate extends StatelessWidget {
   }
 }
 
-class _RoleBasedRoute extends StatefulWidget {
-  const _RoleBasedRoute({
+class _StudentRoute extends StatelessWidget {
+  const _StudentRoute({
     super.key,
     required this.uid,
     required this.phoneNumber,
-    required this.authStateChanges,
-    required this.isAdmin,
     required this.signOut,
     required this.profiles,
     required this.studentChild,
-    required this.adminChild,
   });
 
   final String uid;
   final String? phoneNumber;
-  final Stream<User?>? authStateChanges;
-  final Future<bool> Function(String uid) isAdmin;
   final Future<void> Function()? signOut;
   final ProfileRepository? profiles;
   final Widget studentChild;
-  final Widget adminChild;
-
-  @override
-  State<_RoleBasedRoute> createState() => _RoleBasedRouteState();
-}
-
-class _RoleBasedRouteState extends State<_RoleBasedRoute> {
-  late Future<bool> _adminCheck = widget.isAdmin(widget.uid);
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<bool>(
-      future: _adminCheck,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const _AuthLoadingScaffold();
-        }
-        if (snapshot.hasError) {
-          return _AuthRouteErrorScreen(
-            message: 'Could not verify the account role: ${snapshot.error}',
-            signOut: widget.signOut ?? _signOutCurrentUser,
-            retry: () => setState(() {
-              _adminCheck = widget.isAdmin(widget.uid);
-            }),
+        final destination = _BlockedStudentGate(
+            uid: uid,
+            profiles: profiles ?? profileRepository,
+            child: studentChild,
           );
-        }
-        final Widget destination;
-        if (snapshot.data == true) {
-          destination = AdminAuthGate(
-            authStateChanges: widget.authStateChanges,
-            isAdmin: widget.isAdmin,
-            signOut: widget.signOut,
-            child: widget.adminChild,
-          );
-        } else {
-          destination = _BlockedStudentGate(
-            uid: widget.uid,
-            profiles: widget.profiles ?? profileRepository,
-            child: widget.studentChild,
-          );
-        }
-        final phoneNumber = widget.phoneNumber;
-        if (phoneNumber == null || phoneNumber.isEmpty) {
+        final phone = phoneNumber;
+        if (phone == null || phone.isEmpty) {
           return destination;
         }
         return _PhoneProfileGate(
-          uid: widget.uid,
-          phoneNumber: phoneNumber,
-          profiles: widget.profiles ?? profileRepository,
-          signOut: widget.signOut ?? _signOutCurrentUser,
+          uid: uid,
+          phoneNumber: phone,
+          profiles: profiles ?? profileRepository,
+          signOut: signOut ?? _signOutCurrentUser,
           child: destination,
         );
-      },
-    );
   }
 }
 

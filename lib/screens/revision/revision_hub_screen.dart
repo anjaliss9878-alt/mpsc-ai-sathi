@@ -178,7 +178,7 @@ class _SmartCardsScreen extends StatelessWidget {
               child: Padding(
                 padding: EdgeInsets.all(24),
                 child: Text(
-                  'No revision summaries yet.\nAsk admin to add notes with revision points.',
+                  'No revision summaries yet.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: AppColors.textSecondary),
                 ),
@@ -281,7 +281,7 @@ class _FlashcardsScreenState extends State<_FlashcardsScreen> {
           if (cards.isEmpty) {
             return const Center(
               child: Text(
-                'No flashcards yet. Add keywords/points to notes in Admin.',
+                'No flashcards yet.',
                 textAlign: TextAlign.center,
               ),
             );

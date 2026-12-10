@@ -17,6 +17,9 @@ class McqItem {
     required this.options,
     required this.correctIndex,
     required this.explanation,
+    this.questionEn = '',
+    this.optionsEn = const [],
+    this.explanationEn = '',
     required this.order,
     this.tags = const [],
     this.subjectId = '',
@@ -38,6 +41,9 @@ class McqItem {
   final List<String> options;
   final int correctIndex;
   final String explanation;
+  final String questionEn;
+  final List<String> optionsEn;
+  final String explanationEn;
   final int order;
 
   /// Free-form labels (e.g. topic, exam year) used for search/filtering in
@@ -91,9 +97,12 @@ class McqItem {
       subject: map['subject'] as String? ?? '',
       difficulty: map['difficulty'] as String? ?? 'Medium',
       question: map['question'] as String? ?? '',
+      questionEn: map['questionEn'] as String? ?? '',
       options: asStringList(map['options']),
+      optionsEn: asStringList(map['optionsEn']),
       correctIndex: asInt(map['correctIndex']),
       explanation: map['explanation'] as String? ?? '',
+      explanationEn: map['explanationEn'] as String? ?? '',
       order: asInt(map['order']),
       tags: asStringList(map['tags']),
       subjectId: map['subjectId'] as String? ?? '',
@@ -160,6 +169,9 @@ class McqItem {
       options: options ?? this.options,
       correctIndex: correctIndex ?? this.correctIndex,
       explanation: explanation ?? this.explanation,
+      questionEn: questionEn,
+      optionsEn: optionsEn,
+      explanationEn: explanationEn,
       order: order ?? this.order,
       tags: tags ?? this.tags,
       subjectId: subjectId ?? this.subjectId,

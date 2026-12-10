@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:mpsc_combine_ai/admin/admin_dashboard_screen.dart';
+import 'package:mpsc_combine_ai/admin/auth/admin_auth_gate.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/daily_study_plan.dart';
 import 'package:mpsc_combine_ai/models/student_profile.dart';
@@ -126,11 +129,24 @@ class _MpscCombineAppState extends State<MpscCombineApp> {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: _themeController.themeMode,
-      home: const FirebaseInitializer(
-        child: AuthGate(loggedInChild: MainShell()),
-      ),
+      initialRoute: kIsWeb && (Uri.base.path == '/admin' || Uri.base.path == '/admin/')
+          ? '/admin'
+          : null,
+      home: const AuthGate(loggedInChild: MainShell()),
+      routes: {
+        '/admin': (_) => AdminAuthGate(
+            child: Navigator(
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                builder: (_) => const AdminDashboardScreen(),
+              ),
+            ),
+        ),
+      },
       builder: (context, child) =>
-          AppThemeScope(controller: _themeController, child: child!),
+          AppThemeScope(
+            controller: _themeController,
+            child: FirebaseInitializer(child: child!),
+          ),
     );
   }
 }
@@ -707,7 +723,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             0,
                           ),
                           child: Text(
-                            'No published subjects yet. Publish them from the Admin Panel.',
+                            'No published subjects yet.',
                             style: Theme.of(context).textTheme.bodyMedium
                                 ?.copyWith(color: AppColors.textSecondary),
                           ),

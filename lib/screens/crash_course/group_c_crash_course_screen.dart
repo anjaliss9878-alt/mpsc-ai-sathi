@@ -18,6 +18,7 @@ import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 import 'package:mpsc_combine_ai/utils/mcq_option_shuffle.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 import 'package:mpsc_combine_ai/widgets/notes_markdown.dart';
+import 'package:mpsc_combine_ai/widgets/course_language.dart';
 
 class GroupCCrashCourseCard extends StatelessWidget {
   const GroupCCrashCourseCard({
@@ -1018,12 +1019,23 @@ class _GroupCNoteDetailScreen extends StatelessWidget {
   final StudentProgressRepository? progress;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(note.title)),
+  Widget build(BuildContext context) => CourseTranslatedContent(
+    id: 'course-note:${note.subjectId}:${note.id}',
+    original: {'title': note.title, 'markdown': note.markdown},
+    english: {'title': note.titleEn, 'markdown': note.markdownEn},
+    builder: (context, translated, translating) => Scaffold(
+    appBar: AppBar(
+      title: Text(translated['title']!),
+      bottom: const PreferredSize(
+        preferredSize: Size.fromHeight(48),
+        child: CourseLanguageToggle(),
+      ),
+    ),
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (note.markdown.isNotEmpty)
+        if (translating) const TranslatingIndicator(),
+        if (translated['markdown']!.isNotEmpty)
           Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 800),
@@ -1031,7 +1043,7 @@ class _GroupCNoteDetailScreen extends StatelessWidget {
                 color: Theme.of(context).colorScheme.surface,
                 child: Padding(
                   padding: const EdgeInsets.all(20),
-                  child: _NoteMarkdown(data: note.markdown),
+                  child: _NoteMarkdown(data: translated['markdown']!),
                 ),
               ),
             ),
@@ -1049,6 +1061,7 @@ class _GroupCNoteDetailScreen extends StatelessWidget {
           _ChapterQuickPractice(note: note, uid: uid, progress: progress),
         ],
       ],
+    ),
     ),
   );
 }
@@ -1259,48 +1272,55 @@ class _ChapterQuickPracticeState extends State<_ChapterQuickPractice> {
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
-        for (var i = 0; i < questions.length; i++) ...[
-          const SizedBox(height: 12),
-          _NoteMarkdown(
-            data: '${i + 1}. ${questions[i].question}',
-            textStyle: const TextStyle(
-              fontWeight: FontWeight.w600,
-              height: 1.4,
-            ),
-          ),
-          RadioGroup<int>(
-            groupValue: _selected[i],
-            onChanged: (v) {
-              if (!_submitted && v != null) setState(() => _selected[i] = v);
-            },
-            child: Column(
+        for (var i = 0; i < questions.length; i++)
+          CourseTranslatedContent(
+            id: 'course-note:${widget.note.subjectId}:${widget.note.id}:mcq:$i',
+            original: courseQuestionFields(questions[i].question, questions[i].options, questions[i].explanation),
+            english: courseQuestionEnglish(questions[i].questionEn, questions[i].optionsEn, questions[i].explanationEn, questions[i].options.length),
+            builder: (context, translated, translating) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final o in shuffledMcqOptionIndices(
-                  questions[i].options,
-                  seed: 'student-view-v1:${questions[i].question}',
-                ))
-                  RadioListTile<int>(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    value: o,
-                    enabled: !_submitted,
-                    title: _NoteMarkdown(
-                      data: questions[i].options[o],
-                      textStyle: TextStyle(
-                        color: !_submitted
-                            ? null
-                            : o == questions[i].correctIndex
-                            ? Colors.green.shade800
-                            : (_selected[i] == o ? Colors.red.shade700 : null),
-                      ),
-                    ),
+                const SizedBox(height: 12),
+                _NoteMarkdown(
+                  data: '${i + 1}. ${translated['question']}',
+                  textStyle: const TextStyle(fontWeight: FontWeight.w600, height: 1.4),
+                ),
+                if (translating) const TranslatingIndicator(),
+                RadioGroup<int>(
+                  groupValue: _selected[i],
+                  onChanged: (v) {
+                    if (!_submitted && v != null) setState(() => _selected[i] = v);
+                  },
+                  child: Column(
+                    children: [
+                      for (final o in shuffledMcqOptionIndices(
+                        questions[i].options,
+                        seed: 'student-view-v1:${questions[i].question}',
+                      ))
+                        RadioListTile<int>(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          value: o,
+                          enabled: !_submitted,
+                          title: _NoteMarkdown(
+                            data: translated['option$o']!,
+                            textStyle: TextStyle(
+                              color: !_submitted
+                                  ? null
+                                  : o == questions[i].correctIndex
+                                  ? Colors.green.shade800
+                                  : (_selected[i] == o ? Colors.red.shade700 : null),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
+                ),
+                if (_submitted && translated['explanation']!.isNotEmpty)
+                  _NoteMarkdown(data: 'स्पष्टीकरण: ${translated['explanation']}'),
               ],
             ),
           ),
-          if (_submitted && questions[i].explanation.isNotEmpty)
-            _NoteMarkdown(data: 'स्पष्टीकरण: ${questions[i].explanation}'),
-        ],
         const SizedBox(height: 16),
         FilledButton(
           onPressed: _saving ? null : _submit,

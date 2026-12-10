@@ -84,7 +84,7 @@ class _SyllabusTrackerScreenState extends State<SyllabusTrackerScreen> {
                         icon: Icons.menu_book_outlined,
                         message:
                             'अजून प्रकाशित अभ्यासक्रम नाही.\n'
-                            'Admin Panel मधून विषय व टॉपिक Published करा.',
+                            'विषय व टॉपिक लवकरच उपलब्ध होतील.',
                       );
                     }
                     final exam = profileSnap.data?.targetExam.trim();

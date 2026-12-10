@@ -79,6 +79,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Marathi'), findsOneWidget);
+    expect(find.text('English'), findsOneWidget);
+    expect(find.textContaining('Admin'), findsNothing);
     expect(find.text('500 MCQs · 20 practice sets'), findsOneWidget);
     expect(find.text('MCQ Set 1'), findsOneWidget);
     await tester.scrollUntilVisible(

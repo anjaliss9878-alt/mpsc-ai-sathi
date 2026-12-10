@@ -74,6 +74,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Marathi'), findsOneWidget);
+    expect(find.text('English'), findsOneWidget);
+    expect(find.textContaining('Admin'), findsNothing);
     expect(find.text('Unlock for ₹99'), findsOneWidget);
     await tester.tap(find.text('Unlock for ₹99'));
     await tester.pumpAndSettle();

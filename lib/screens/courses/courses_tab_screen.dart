@@ -184,7 +184,7 @@ class CoursesTabScreen extends StatelessWidget {
                           const EmptyState(
                             message:
                                 'अजून प्रकाशित विषय नाहीत.\n'
-                                'Admin ने Published केलेले Subjects येथे दिसतील.\n'
+                                'Published Subjects येथे दिसतील.\n'
                                 '(No published subjects yet.)',
                             icon: Icons.menu_book_outlined,
                           )

@@ -8,6 +8,7 @@ import 'package:mpsc_combine_ai/services/ai_teacher_service.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/widgets/course_language.dart';
 
 /// Topic-wise MCQ practice: timer, explanation, bookmark, retry wrong,
 /// and optional Gemini AI explanation.
@@ -328,26 +329,29 @@ class _McqSetScreenState extends State<McqSetScreen> {
                         final qi = wrong[i];
                         final q = _questions[qi];
                         final sel = _selected[qi];
-                        final your =
-                            (sel != null && sel >= 0 && sel < q.options.length)
-                            ? q.options[sel]
-                            : '(no answer)';
-                        return Card(
+                        return CourseTranslatedContent(
+                          id: 'mcqs:${q.id}',
+                          original: courseQuestionFields(q.question, q.options, q.explanation),
+                          english: courseQuestionEnglish(q.questionEn, q.optionsEn, q.explanationEn, q.options.length),
+                          builder: (context, translated, translating) => Card(
                           child: ListTile(
                             title: Text(
-                              q.question,
+                              translated['question']!,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
                             subtitle: Text(
-                              'Your: $your\nCorrect: ${q.options[q.correctIndex]}'
-                              '${q.explanation.isNotEmpty ? '\n${q.explanation}' : ''}',
+                              'Your: ${sel != null && sel >= 0 && sel < q.options.length ? translated['option$sel'] : '(no answer)'}'
+                              '\nCorrect: ${translated['option${q.correctIndex}']}'
+                              '${translated['explanation']!.isNotEmpty ? '\n${translated['explanation']}' : ''}'
+                              '${translating ? '\nTranslating…' : ''}',
                             ),
                             isThreeLine: true,
                             onTap: () {
                               Navigator.pop(ctx);
                               _goTo(qi);
                             },
+                          ),
                           ),
                         );
                       },
@@ -410,9 +414,17 @@ class _McqSetScreenState extends State<McqSetScreen> {
     final mm = (_secondsLeft ~/ 60).toString().padLeft(2, '0');
     final ss = (_secondsLeft % 60).toString().padLeft(2, '0');
 
-    return Scaffold(
+    return CourseTranslatedContent(
+      id: 'mcqs:${question.id}',
+      original: courseQuestionFields(question.question, question.options, question.explanation),
+      english: courseQuestionEnglish(question.questionEn, question.optionsEn, question.explanationEn, question.options.length),
+      builder: (context, translated, translating) => Scaffold(
       appBar: AppBar(
         title: Text(widget.setTitle, overflow: TextOverflow.ellipsis),
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(48),
+          child: CourseLanguageToggle(),
+        ),
         actions: [
           IconButton(
             tooltip: _timerEnabled ? 'Disable timer' : 'Enable timer',
@@ -510,13 +522,14 @@ class _McqSetScreenState extends State<McqSetScreen> {
                       ),
                     ),
                   Text(
-                    question.question,
+                    translated['question']!,
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                       color: AppColors.textPrimary,
                       height: 1.35,
                     ),
                   ),
+                  if (translating) const TranslatingIndicator(),
                   const SizedBox(height: 16),
                   ...List.generate(question.options.length, (i) {
                     final isCorrectOption = i == question.correctIndex;
@@ -555,7 +568,7 @@ class _McqSetScreenState extends State<McqSetScreen> {
                             ),
                             child: Row(
                               children: [
-                                Expanded(child: Text(question.options[i])),
+                                Expanded(child: Text(translated['option$i']!)),
                                 if (hasAnswered && isCorrectOption)
                                   const Icon(
                                     Icons.check_circle_rounded,
@@ -575,7 +588,7 @@ class _McqSetScreenState extends State<McqSetScreen> {
                       ),
                     );
                   }),
-                  if (hasAnswered && question.explanation.isNotEmpty) ...[
+                  if (hasAnswered && translated['explanation']!.isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Container(
                       width: double.infinity,
@@ -607,7 +620,7 @@ class _McqSetScreenState extends State<McqSetScreen> {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            question.explanation,
+                            translated['explanation']!,
                             style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(
                                   color: AppColors.textSecondary,
@@ -675,6 +688,7 @@ class _McqSetScreenState extends State<McqSetScreen> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

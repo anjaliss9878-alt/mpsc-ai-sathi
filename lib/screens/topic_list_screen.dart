@@ -223,7 +223,7 @@ class _TopicListScreenState extends State<TopicListScreen> {
                 const EmptyState(
                   message:
                       'या विषयासाठी अजून प्रकाशित अध्याय नाहीत.\n'
-                      'Admin ने Published केलेले Chapters येथे दिसतील '
+                      'Published Chapters येथे दिसतील '
                       '(Draft दिसणार नाहीत).\n'
                       '(No published chapters for this subject yet.)',
                   icon: Icons.menu_book_outlined,

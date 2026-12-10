@@ -32,19 +32,28 @@ class NoteMcq {
     required this.options,
     required this.correctIndex,
     this.explanation = '',
+    this.questionEn = '',
+    this.optionsEn = const [],
+    this.explanationEn = '',
   });
 
   final String question;
   final List<String> options;
   final int correctIndex;
   final String explanation;
+  final String questionEn;
+  final List<String> optionsEn;
+  final String explanationEn;
 
   factory NoteMcq.fromMap(Map<String, dynamic> map) {
     return NoteMcq(
       question: map['question'] as String? ?? '',
+      questionEn: map['questionEn'] as String? ?? '',
       options: asStringList(map['options']),
+      optionsEn: asStringList(map['optionsEn']),
       correctIndex: (map['correctIndex'] as num?)?.toInt() ?? 0,
       explanation: map['explanation'] as String? ?? '',
+      explanationEn: map['explanationEn'] as String? ?? '',
     );
   }
 
@@ -53,6 +62,9 @@ class NoteMcq {
         'options': asStringList(options),
         'correctIndex': correctIndex,
         'explanation': explanation,
+        if (questionEn.isNotEmpty) 'questionEn': questionEn,
+        if (optionsEn.isNotEmpty) 'optionsEn': optionsEn,
+        if (explanationEn.isNotEmpty) 'explanationEn': explanationEn,
       };
 }
 
@@ -83,11 +95,13 @@ class NoteItem {
     this.topicId = '',
     this.subTopicId = '',
     this.title = '',
+    this.titleEn = '',
     this.description = '',
     this.language = '',
     this.difficulty = '',
     this.source = '',
     this.contentMarkdown = '',
+    this.contentMarkdownEn = '',
     this.attachments = const [],
     this.pdfStructuredBlocks = const [],
     this.pdfUrl = '',
@@ -121,6 +135,7 @@ class NoteItem {
 
   /// Display title for this note package (falls back to topic title in UI).
   final String title;
+  final String titleEn;
   final String description;
   final String language;
   final String difficulty;
@@ -130,6 +145,7 @@ class NoteItem {
   final List<String> importantPoints;
   final List<String> revisionSummary;
   final String contentMarkdown;
+  final String contentMarkdownEn;
   final List<NoteAttachment> attachments;
 
   /// Structure-preserving extraction of the Topic PDF for AI Classroom slides.
@@ -199,6 +215,7 @@ class NoteItem {
       topicId: map['topicId'] as String? ?? '',
       subTopicId: map['subTopicId'] as String? ?? '',
       title: map['title'] as String? ?? '',
+      titleEn: map['titleEn'] as String? ?? '',
       description: map['description'] as String? ?? '',
       language: map['language'] as String? ?? '',
       difficulty: map['difficulty'] as String? ?? '',
@@ -206,6 +223,7 @@ class NoteItem {
       importantPoints: asStringList(map['importantPoints']),
       revisionSummary: asStringList(map['revisionSummary']),
       contentMarkdown: map['contentMarkdown'] as String? ?? '',
+      contentMarkdownEn: map['contentMarkdownEn'] as String? ?? '',
       attachments: attachments,
       pdfStructuredBlocks: asMapList(
         map['pdfStructuredBlocks'] ?? map['pdfBlocks'],
