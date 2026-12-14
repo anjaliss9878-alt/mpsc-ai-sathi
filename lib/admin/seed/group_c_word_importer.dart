@@ -109,6 +109,7 @@ class GroupCWordImporter {
         if (item.explanation.trim().isNotEmpty)
           english ? 'explanationEn' : 'explanation': item.explanation,
         if (item.correctIndex != null) 'correctIndex': item.correctIndex,
+        if (item.isCancelled) 'isCancelled': true,
       };
       if (changes.isEmpty) continue;
       batch.update(doc.reference, changes);

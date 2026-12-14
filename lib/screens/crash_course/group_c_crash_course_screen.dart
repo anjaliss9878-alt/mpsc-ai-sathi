@@ -1034,7 +1034,7 @@ class _GroupCNoteDetailScreen extends StatelessWidget {
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (translating) const TranslatingIndicator(),
+        const TranslatingIndicator(),
         if (translated['markdown']!.isNotEmpty)
           Center(
             child: ConstrainedBox(
@@ -1285,7 +1285,7 @@ class _ChapterQuickPracticeState extends State<_ChapterQuickPractice> {
                   data: '${i + 1}. ${translated['question']}',
                   textStyle: const TextStyle(fontWeight: FontWeight.w600, height: 1.4),
                 ),
-                if (translating) const TranslatingIndicator(),
+                const TranslatingIndicator(),
                 RadioGroup<int>(
                   groupValue: _selected[i],
                   onChanged: (v) {

@@ -2,35 +2,70 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mpsc_combine_ai/services/course_language_controller.dart';
 
-Map<String, String> courseQuestionFields(
-  String question,
-  List<String> options,
-  String explanation,
-) => {
-  'question': question,
-  for (var i = 0; i < options.length; i++) 'option$i': options[i],
-  'explanation': explanation,
-};
+export 'package:mpsc_combine_ai/services/content_translator_service.dart'
+    show courseQuestionFields, courseQuestionEnglish;
 
-Map<String, String> courseQuestionEnglish(
-  String question,
-  List<String> options,
-  String explanation,
-  int optionCount,
-) => {
-  'question': question,
-  if (options.length == optionCount)
-    for (var i = 0; i < options.length; i++) 'option$i': options[i],
-  'explanation': explanation,
-};
+/// Translation progress for the nearest [CourseTranslatedContent].
+class CourseTranslationScope extends InheritedWidget {
+  const CourseTranslationScope({
+    super.key,
+    required this.loading,
+    required this.failed,
+    required this.onRetry,
+    required super.child,
+  });
 
+  final bool loading;
+  final bool failed;
+  final VoidCallback onRetry;
+
+  static CourseTranslationScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<CourseTranslationScope>();
+
+  @override
+  bool updateShouldNotify(CourseTranslationScope old) =>
+      loading != old.loading || failed != old.failed;
+}
+
+/// Compact status line: "Translating to English..." while the AI translates,
+/// and a "Retry English" button when it is unavailable (Marathi is shown).
 class TranslatingIndicator extends StatelessWidget {
   const TranslatingIndicator({super.key});
+
   @override
-  Widget build(BuildContext context) => Text(
-    'Translating…',
-    style: Theme.of(context).textTheme.labelSmall,
-  );
+  Widget build(BuildContext context) {
+    final scope = CourseTranslationScope.maybeOf(context);
+    final style = Theme.of(context).textTheme.labelSmall;
+    if (scope == null || scope.loading) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.translate_rounded, size: 14),
+            const SizedBox(width: 8),
+            Flexible(child: Text('Translating to English...', style: style)),
+          ],
+        ),
+      );
+    }
+    if (!scope.failed) return const SizedBox.shrink();
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text('English unavailable · showing Marathi', style: style),
+        TextButton(
+          onPressed: scope.onRetry,
+          style: TextButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            minimumSize: Size.zero,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+          ),
+          child: const Text('Retry English'),
+        ),
+      ],
+    );
+  }
 }
 
 class CourseLanguageToggle extends StatelessWidget {
@@ -85,6 +120,7 @@ class _CourseTranslatedContentState extends State<CourseTranslatedContent> {
   CourseLanguageController get controller => widget.controller ?? courseLanguageController;
   Map<String, String>? _translated;
   bool _loading = false;
+  bool _failed = false;
   int _generation = 0;
 
   @override
@@ -113,6 +149,7 @@ class _CourseTranslatedContentState extends State<CourseTranslatedContent> {
     final generation = ++_generation;
     _translated = null;
     _loading = false;
+    _failed = false;
     if (!controller.isEnglish) {
       if (mounted) setState(() {});
       return;
@@ -133,14 +170,17 @@ class _CourseTranslatedContentState extends State<CourseTranslatedContent> {
     }
     _loading = true;
     if (mounted) setState(() {});
-    controller.resolve(id: widget.id, original: widget.original, english: widget.english)
+    controller
+        .translate(id: widget.id, original: widget.original, english: widget.english)
+        .catchError((_) => ContentTranslation(fields: immediate, failed: true))
         .then((value) {
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        _translated = value;
-        _loading = false;
-      });
-    });
+          if (!mounted || generation != _generation) return;
+          setState(() {
+            _translated = value.fields;
+            _loading = false;
+            _failed = value.failed;
+          });
+        });
   }
 
   @override
@@ -151,9 +191,14 @@ class _CourseTranslatedContentState extends State<CourseTranslatedContent> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(
-        context,
-        controller.isEnglish ? (_translated ?? widget.original) : widget.original,
-        _loading,
-      );
+  Widget build(BuildContext context) => CourseTranslationScope(
+    loading: _loading,
+    failed: _failed,
+    onRetry: _refresh,
+    child: widget.builder(
+      context,
+      controller.isEnglish ? (_translated ?? widget.original) : widget.original,
+      _loading,
+    ),
+  );
 }

@@ -9,6 +9,7 @@ import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
+import 'package:mpsc_combine_ai/utils/course_labels.dart';
 
 /// Topic-wise MCQ practice: timer, explanation, bookmark, retry wrong,
 /// and optional Gemini AI explanation.
@@ -344,7 +345,7 @@ class _McqSetScreenState extends State<McqSetScreen> {
                               'Your: ${sel != null && sel >= 0 && sel < q.options.length ? translated['option$sel'] : '(no answer)'}'
                               '\nCorrect: ${translated['option${q.correctIndex}']}'
                               '${translated['explanation']!.isNotEmpty ? '\n${translated['explanation']}' : ''}'
-                              '${translating ? '\nTranslating…' : ''}',
+                              '${translating ? '\nTranslating to English...' : ''}',
                             ),
                             isThreeLine: true,
                             onTap: () {
@@ -420,7 +421,7 @@ class _McqSetScreenState extends State<McqSetScreen> {
       english: courseQuestionEnglish(question.questionEn, question.optionsEn, question.explanationEn, question.options.length),
       builder: (context, translated, translating) => Scaffold(
       appBar: AppBar(
-        title: Text(widget.setTitle, overflow: TextOverflow.ellipsis),
+        title: Text(courseText(widget.setTitle), overflow: TextOverflow.ellipsis),
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(48),
           child: CourseLanguageToggle(),
@@ -529,7 +530,7 @@ class _McqSetScreenState extends State<McqSetScreen> {
                       height: 1.35,
                     ),
                   ),
-                  if (translating) const TranslatingIndicator(),
+                  const TranslatingIndicator(),
                   const SizedBox(height: 16),
                   ...List.generate(question.options.length, (i) {
                     final isCorrectOption = i == question.correctIndex;

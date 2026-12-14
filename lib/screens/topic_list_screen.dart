@@ -116,8 +116,11 @@ class _TopicListScreenState extends State<TopicListScreen> {
         : (widget.syllabusAreaId.isNotEmpty
               ? syllabusAreaTitle(widget.syllabusAreaId)
               : subject.title);
+    final titleEn = parent != null
+        ? parent.titleEn
+        : (widget.syllabusAreaId.isNotEmpty ? '' : subject.nameEn);
     return Scaffold(
-      appBar: NotesAppBar(title: title),
+      appBar: NotesAppBar(title: title, titleEn: titleEn),
       body: StreamBuilder<List<ChapterItem>>(
         stream: parent != null
             ? _repository.watchChildChapters(parent.id)
@@ -161,6 +164,7 @@ class _TopicListScreenState extends State<TopicListScreen> {
               NotesHeaderCard(
                 icon: subject.icon,
                 title: title,
+                titleEn: titleEn,
                 description: parent != null
                     ? 'Topics in this chapter'
                     : (widget.syllabusAreaId.isNotEmpty
@@ -323,9 +327,13 @@ class _TopicListScreenState extends State<TopicListScreen> {
             padding: const EdgeInsets.only(bottom: 12),
             child: NotesListTile(
               title: chapter.title,
+              titleEn: chapter.titleEn,
               subtitle: minutes > 0
                   ? 'अध्याय $topicNumber · ~$minutes मिनिटे'
                   : 'अध्याय $topicNumber',
+              subtitleEn: minutes > 0
+                  ? 'Chapter $topicNumber · ~$minutes min'
+                  : 'Chapter $topicNumber',
               leading: _numBox(topicNumber),
               onTap: () => _openChapter(chapter, topicNumber),
             ),

@@ -30,6 +30,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:mpsc_combine_ai/widgets/teaching_slide_viewer.dart';
 import 'package:mpsc_combine_ai/widgets/topic_pdf_viewer.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
+import 'package:mpsc_combine_ai/utils/course_labels.dart';
 
 class NotesDetailScreen extends StatefulWidget {
   const NotesDetailScreen({
@@ -404,12 +405,12 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
             builder: (context, translated, translating) => ResponsiveScrollView(
             children: [
               const Align(alignment: Alignment.centerLeft, child: CourseLanguageToggle()),
-              if (translating) const TranslatingIndicator(),
+              const TranslatingIndicator(),
               _ChapterHero(
                 chapter: widget.chapter,
                 topicNumber: widget.topicNumber,
                 title: translated['title']!,
-                subtitle: widget.subjectTitle,
+                subtitle: courseText(widget.subjectTitle),
                 updatedAt: updatedAt,
               ),
               if (isDemo) ...[
@@ -964,7 +965,7 @@ class _ChapterMcqsSectionState extends State<_ChapterMcqsSection> {
                         height: 1.35,
                       ),
                     ),
-                    if (translating) const TranslatingIndicator(),
+                    const TranslatingIndicator(),
                     const SizedBox(height: 8),
                     RadioGroup<int>(
                       groupValue: selected,

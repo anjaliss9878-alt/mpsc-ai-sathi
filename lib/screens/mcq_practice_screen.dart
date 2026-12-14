@@ -3,6 +3,7 @@ import 'package:mpsc_combine_ai/models/mcq_item.dart';
 import 'package:mpsc_combine_ai/screens/mcq_set_screen.dart';
 import 'package:mpsc_combine_ai/services/mcq_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/course_labels.dart';
 import 'package:mpsc_combine_ai/widgets/feature_screen_scaffold.dart';
 
 /// A group of [McqItem]s sharing the same [McqItem.setTitle] — computed
@@ -89,9 +90,9 @@ class McqPracticeScreen extends StatelessWidget {
                   : sets
                       .map(
                         (set) => PlaceholderListItem(
-                          title: set.title,
+                          title: courseText(set.title),
                           subtitle:
-                              '${set.questions.length} questions · ${set.subject}'
+                              '${set.questions.length} questions · ${courseText(set.subject)}'
                               '${set.difficulty.isNotEmpty ? ' · ${set.difficulty}' : ''}',
                           icon: Icons.gavel_rounded,
                           onTap: () {

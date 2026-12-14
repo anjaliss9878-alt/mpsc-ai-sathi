@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/course_labels.dart';
 
 class ResponsiveScrollView extends StatelessWidget {
   const ResponsiveScrollView({
@@ -38,9 +39,15 @@ class ResponsiveScrollView extends StatelessWidget {
 }
 
 class NotesAppBar extends StatelessWidget implements PreferredSizeWidget {
-  const NotesAppBar({super.key, required this.title, this.actions});
+  const NotesAppBar({
+    super.key,
+    required this.title,
+    this.titleEn = '',
+    this.actions,
+  });
 
   final String title;
+  final String titleEn;
   final List<Widget>? actions;
 
   @override
@@ -53,8 +60,9 @@ class NotesAppBar extends StatelessWidget implements PreferredSizeWidget {
       foregroundColor: Colors.white,
       elevation: 0,
       scrolledUnderElevation: 0,
-      title: Text(
+      title: CourseText(
         title,
+        english: titleEn,
         style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
@@ -78,12 +86,14 @@ class NotesHeaderCard extends StatelessWidget {
     super.key,
     required this.icon,
     required this.title,
+    this.titleEn = '',
     required this.description,
     this.trailing,
   });
 
   final IconData icon;
   final String title;
+  final String titleEn;
   final String description;
   final Widget? trailing;
 
@@ -111,8 +121,9 @@ class NotesHeaderCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      CourseText(
                         title,
+                        english: titleEn,
                         style:
                             Theme.of(context).textTheme.titleLarge?.copyWith(
                                   fontWeight: FontWeight.w700,
@@ -120,7 +131,7 @@ class NotesHeaderCard extends StatelessWidget {
                                 ),
                       ),
                       const SizedBox(height: 6),
-                      Text(
+                      CourseText(
                         description,
                         style:
                             Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -163,7 +174,7 @@ class NotesSectionTitle extends StatelessWidget {
         ),
         const SizedBox(width: 10),
         Expanded(
-          child: Text(
+          child: CourseText(
             title,
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
@@ -180,13 +191,17 @@ class NotesListTile extends StatelessWidget {
   const NotesListTile({
     super.key,
     required this.title,
+    this.titleEn = '',
     this.subtitle,
+    this.subtitleEn = '',
     this.leading,
     required this.onTap,
   });
 
   final String title;
+  final String titleEn;
   final String? subtitle;
+  final String subtitleEn;
   final Widget? leading;
   final VoidCallback onTap;
 
@@ -196,8 +211,9 @@ class NotesListTile extends StatelessWidget {
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         leading: leading,
-        title: Text(
+        title: CourseText(
           title,
+          english: titleEn,
           style: const TextStyle(
             fontWeight: FontWeight.w600,
             color: AppColors.textPrimary,
@@ -207,8 +223,9 @@ class NotesListTile extends StatelessWidget {
         ),
         subtitle: subtitle == null
             ? null
-            : Text(
+            : CourseText(
                 subtitle!,
+                english: subtitleEn,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),

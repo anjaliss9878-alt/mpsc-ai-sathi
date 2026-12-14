@@ -8,6 +8,7 @@ import 'package:mpsc_combine_ai/screens/mcq_set_screen.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/mcq_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/course_labels.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
 
@@ -131,7 +132,7 @@ class SubjectMcqBankCard extends StatelessWidget {
               backgroundColor: AppColors.gold,
               child: Icon(Icons.quiz_rounded, color: AppColors.navy),
             ),
-            title: const Text(
+            title: const CourseText(
               'MCQ सराव बँक (Subject MCQ Bank)',
               style: TextStyle(
                 color: Colors.white,
@@ -180,9 +181,13 @@ class SubjectMcqBankScreen extends StatelessWidget {
         McqRepository(
           includeGroupCCourseContent: examId == kGroupCPrelimsExamId,
         );
-    return Scaffold(
+    return CourseLanguageBuilder(
+      builder: (context) => Scaffold(
       appBar: AppBar(
-        title: Text('${subject.title} · MCQ सराव बँक'),
+        title: Text(
+          '${courseText(subject.title, english: subject.nameEn)} · '
+          '${courseText('MCQ सराव बँक')}',
+        ),
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(48),
           child: CourseLanguageToggle(),
@@ -193,7 +198,8 @@ class SubjectMcqBankScreen extends StatelessWidget {
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return ErrorState(
-              message: 'MCQ बँक लोड करता आली नाही.\n${snapshot.error}',
+              message:
+                  '${courseText('MCQ बँक लोड करता आली नाही.')}\n${snapshot.error}',
             );
           }
           if (!snapshot.hasData) return const LoadingState();
@@ -205,9 +211,11 @@ class SubjectMcqBankScreen extends StatelessWidget {
             examId: examId,
           );
           if (questions.isEmpty) {
-            return const EmptyState(
+            return EmptyState(
               icon: Icons.quiz_outlined,
-              message: 'या विषयासाठी MCQ सराव संच लवकरच उपलब्ध होतील.',
+              message: courseText(
+                'या विषयासाठी MCQ सराव संच लवकरच उपलब्ध होतील.',
+              ),
             );
           }
           final sets = buildSubjectMcqSets(questions);
@@ -265,6 +273,7 @@ class SubjectMcqBankScreen extends StatelessWidget {
             ],
           );
         },
+      ),
       ),
     );
   }

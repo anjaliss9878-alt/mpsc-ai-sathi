@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -22,7 +23,227 @@ Uint8List docx(List<String> lines) {
   );
 }
 
+String _para(String text) => '<w:p><w:r><w:t>$text</w:t></w:r></w:p>';
+
+String _cell(List<String> paragraphs) => '<w:tc>${paragraphs.map(_para).join()}</w:tc>';
+
+String _table(List<List<List<String>>> rows) =>
+    '<w:tbl>${rows.map((r) => '<w:tr>${r.map(_cell).join()}</w:tr>').join()}</w:tbl>';
+
+Uint8List _docxBody(String body) {
+  final xml = utf8.encode(
+    '<w:document xmlns:w="urn:test"><w:body>$body</w:body></w:document>',
+  );
+  return Uint8List.fromList(
+    ZipEncoder().encode(
+      Archive()..addFile(ArchiveFile('word/document.xml', xml.length, xml)),
+    ),
+  );
+}
+
+const _devanagariDigits = '०१२३४५६७८९';
+
+String _digits(int n, {required bool devanagari}) => devanagari
+    ? '$n'.split('').map((d) => _devanagariDigits[int.parse(d)]).join()
+    : '$n';
+
+bool _isCancelledQuestion(int n) => n % 17 == 0;
+
+/// Mirrors the real "Explanation Part N" files: one 3-row table per question,
+/// section-divider tables between questions, Marathi labels, bulleted analysis.
+Uint8List explanationTablesDocx(int from, int to) {
+  final body = StringBuffer(
+    _table([
+      [
+        [
+          'एमपीएससी संयुक्त गट क पूर्व परीक्षा — वर्ष २०१८ प्रश्नपत्रिका',
+          '(भाग: प्रश्न ${_digits(from, devanagari: true)} ते ${_digits(to, devanagari: true)})',
+        ],
+      ],
+    ]),
+  );
+  for (var n = from; n <= to; n++) {
+    if ((n - 1) % 15 == 0) {
+      body.write(
+        _table([
+          [
+            ['विभाग ${_digits((n - 1) ~/ 15 + 1, devanagari: true)}: इतिहास — प्रश्न १ ते १५'],
+          ],
+        ]),
+      );
+    }
+    final correct = (n - 1) % 4;
+    final marathiNumber = n.isEven;
+    body.write(
+      _table([
+        [
+          [
+            'प्र. ${_digits(n, devanagari: marathiNumber)}. [विषय] प्रश्न मजकूर $n',
+            '(१) पहिला    (२) दुसरा(३) तिसरा    (४) चौथा',
+          ],
+        ],
+        [
+          [
+            _isCancelledQuestion(n)
+                ? 'अंतिम अचूक उत्तर: रद्द प्रश्न (Cancelled # — MPSC अंतिम उत्तरतालिका)'
+                : 'अंतिम अचूक उत्तर: पर्याय (${_digits(correct + 1, devanagari: true)}) पर्याय मजकूर',
+            'अचूक उत्तराचे स्पष्टीकरण: कारण $n',
+            '26 जुलै 1876 रोजी घटना घडली.',
+          ],
+        ],
+        [
+          [
+            'इतर पर्यायांचे सखोल विश्लेषण (३६०° तयारी):',
+            '• पर्याय (२) दुसरा: चुकीचा $n',
+            '• पर्याय (३) तिसरा: चुकीचा $n',
+          ],
+        ],
+      ]),
+    );
+    body.write('<w:p/>');
+  }
+  return _docxBody(body.toString());
+}
+
 void main() {
+  test('parses real-format Devanagari explanation tables Q1–Q50 and Q51–Q100', () {
+    for (final (from, to, name) in [
+      (1, 50, 'MPSC_Combine_GroupC_2018_PYQ_360_Explanation_Part1_Q1_to_Q50_Devanagari.docx'),
+      (51, 100, 'MPSC_Combine_GroupC_2018_PYQ_360_Explanation_Part2_Q51_to_Q100_Devanagari.docx'),
+    ]) {
+      final paper = parsePyqExplanationDocx(
+        explanationTablesDocx(from, to),
+        fileName: name,
+      );
+      expect(paper.detectedYear, 2018);
+      expect(paper.warnings, isEmpty);
+      expect(paper.items.map((e) => e.questionNumber), [for (var n = from; n <= to; n++) n]);
+      for (final item in paper.items) {
+        final n = item.questionNumber;
+        expect(item.isCancelled, _isCancelledQuestion(n), reason: 'Q$n');
+        expect(item.correctIndex, _isCancelledQuestion(n) ? isNull : (n - 1) % 4, reason: 'Q$n');
+        expect(item.explanation, startsWith('कारण $n\n26 जुलै 1876 रोजी घटना घडली.'));
+        expect(item.explanation, contains('इतर पर्यायांचे सखोल विश्लेषण (३६०° तयारी):\n• पर्याय (२) दुसरा: चुकीचा $n'));
+        expect(item.explanation, isNot(contains('प्रश्न मजकूर')));
+        expect(item.explanation, isNot(contains('अंतिम अचूक उत्तर')));
+        expect(item.explanation, isNot(contains('विभाग')));
+      }
+    }
+  });
+
+  test('year comes from the document title when the file name has none', () {
+    final paper = parsePyqExplanationDocx(
+      explanationTablesDocx(1, 3),
+      fileName: 'explanation.docx',
+    );
+    expect(paper.detectedYear, 2018);
+  });
+
+  test('parses Marathi/Devanagari paragraph variants of number, answer and label', () {
+    final paper = parsePyqExplanationDocx(
+      docx([
+        'प्रश्न क्र. १ अचूक उत्तर: (ब)',
+        'सविस्तर स्पष्टीकरण:',
+        '• पहिला मुद्दा',
+        '26 जुलै 1876 रोजी घटना.',
+        '• दुसरा मुद्दा',
+        'प्रश्न २ Correct Option: C',
+        'Explanation: Two',
+        'Q.३ उत्तर: ४ विश्लेषण: तीन',
+        '४) Ans: D',
+        'स्पष्टीकरण: चार',
+        'प्र. ५. उत्तर: अ',
+        'विश्लेषण: पाच',
+      ]),
+      fileName: '2018.docx',
+    );
+    expect(paper.items.map((e) => e.questionNumber), [1, 2, 3, 4, 5]);
+    expect(paper.items.map((e) => e.correctIndex), [1, 2, 3, 3, 0]);
+    expect(paper.items.first.explanation, '• पहिला मुद्दा\n26 जुलै 1876 रोजी घटना.\n• दुसरा मुद्दा');
+    expect(paper.items.map((e) => e.explanation).skip(1), ['Two', 'तीन', 'चार', 'पाच']);
+  });
+
+  test('Part 1 and Part 2 explanation files merge onto existing PYQs by year and number', () async {
+    final firestore = FakeFirebaseFirestore();
+    for (var n = 1; n <= 100; n++) {
+      await firestore.collection('pyqs').doc('grpc_year_pyq_2018_$n').set({
+        'year': 2018,
+        'order': 2018000 + n,
+        'question': 'Stem $n',
+        'options': ['a$n', 'b$n', 'c$n', 'd$n'],
+        'correctIndex': 3,
+        'explanation': 'old $n',
+      });
+    }
+    await firestore.collection('pyqs').doc('other-year').set({
+      'year': 2019, 'order': 2019001, 'question': 'Other', 'explanation': 'unchanged',
+    });
+    final importer = GroupCWordImporter(firestore: firestore);
+    // Upload order must not matter.
+    for (final (from, to) in [(51, 100), (1, 50)]) {
+      final paper = parsePyqExplanationDocx(
+        explanationTablesDocx(from, to),
+        fileName: 'Explanation_Part_${from}_to_$to.docx',
+      );
+      final result = await importer.importPyqExplanations(
+        paper,
+        year: 2018,
+        english: false,
+      );
+      expect(result.updatedDocuments, 50);
+      expect(result.unmatchedNumbers, isEmpty);
+    }
+    for (var n = 1; n <= 100; n++) {
+      final data = (await firestore.collection('pyqs').doc('grpc_year_pyq_2018_$n').get()).data()!;
+      expect(data['question'], 'Stem $n');
+      expect(data['options'], ['a$n', 'b$n', 'c$n', 'd$n']);
+      expect(data['explanation'], startsWith('कारण $n\n'));
+      if (_isCancelledQuestion(n)) {
+        expect(data['isCancelled'], isTrue);
+        expect(data['correctIndex'], 3);
+      } else {
+        expect(data['correctIndex'], (n - 1) % 4);
+        expect(data.containsKey('isCancelled'), isFalse);
+      }
+    }
+    final other = (await firestore.collection('pyqs').doc('other-year').get()).data()!;
+    expect(other['explanation'], 'unchanged');
+  });
+
+  final localExplanationDir = '${Platform.environment['USERPROFILE'] ?? ''}\\Downloads';
+  final localParts = [
+    File('$localExplanationDir\\MPSC_Combine_GroupC_2018_PYQ_360_Explanation_Part1_Q1_to_Q50_Devanagari.docx'),
+    File('$localExplanationDir\\MPSC_Combine_GroupC_2018_PYQ_360_Explanation_Part2_Q51_to_Q100_Devanagari.docx'),
+  ];
+  test(
+    'parses the real local 2018 Devanagari explanation files when present',
+    () {
+      final numbers = <int>[];
+      for (final file in localParts) {
+        final paper = parsePyqExplanationDocx(
+          file.readAsBytesSync(),
+          fileName: file.uri.pathSegments.last,
+        );
+        expect(paper.detectedYear, 2018);
+        expect(paper.warnings, isEmpty);
+        for (final item in paper.items) {
+          expect(item.explanation.trim(), isNotEmpty, reason: 'Q${item.questionNumber}');
+          expect(
+            item.explanation,
+            isNot(matches(RegExp(r'^\s*प्र\.\s*[0-9०-९]+\.', multiLine: true))),
+            reason: 'stem leaked into Q${item.questionNumber}',
+          );
+          expect(item.explanation, isNot(contains('अंतिम अचूक उत्तर')));
+          expect(item.explanation, contains('इतर पर्यायांचे सखोल विश्लेषण'));
+          expect(item.correctIndex != null || item.isCancelled, isTrue);
+        }
+        numbers.addAll(paper.items.map((e) => e.questionNumber));
+      }
+      expect(numbers, [for (var n = 1; n <= 100; n++) n]);
+    },
+    skip: localParts.every((f) => f.existsSync()) ? false : 'local files not present',
+  );
+
   test('parses separate numbered explanations and Word tables', () {
     final paper = parsePyqExplanationDocx(
       docx([

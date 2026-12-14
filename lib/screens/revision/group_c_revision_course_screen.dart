@@ -21,6 +21,7 @@ import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/test_attempt_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/test_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/course_labels.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
 
 class GroupCRevisionCourseHeroCard extends StatelessWidget {
@@ -241,8 +242,8 @@ class _GroupCRevisionCourseScreenState
               TabBar(
                 isScrollable: true,
                 tabs: [
-                  Tab(text: '३०-दिवस प्लॅन (30-Day Plan)'),
-                  Tab(text: 'विषयनिहाय (Subject-Wise)'),
+                  Tab(child: CourseText('३०-दिवस प्लॅन (30-Day Plan)')),
+                  Tab(child: CourseText('विषयनिहाय (Subject-Wise)')),
                 ],
               ),
             ]),
@@ -262,7 +263,7 @@ class _GroupCRevisionCourseScreenState
         child: Card(
           child: ListTile(
             leading: const Icon(Icons.lock_open_rounded),
-            title: const Text('Free Demo / मोफत डेमो चाचणी'),
+            title: const CourseText('Free Demo / मोफत डेमो चाचणी'),
             subtitle: const Text('FREE DEMO · Practice note and mini test'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => Navigator.of(context).push(

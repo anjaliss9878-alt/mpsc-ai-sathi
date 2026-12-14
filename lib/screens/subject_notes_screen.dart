@@ -310,6 +310,7 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
           children: [
             NotesListTile(
               title: subject.title,
+              titleEn: subject.nameEn,
               subtitle: subject.subtitle,
               leading: _iconBox(subject.icon),
               onTap: () => _open(

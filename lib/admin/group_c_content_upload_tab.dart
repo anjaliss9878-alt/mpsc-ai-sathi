@@ -465,6 +465,8 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
             for (final w in warnings.take(3))
               Text(w, style: TextStyle(color: theme.colorScheme.error)),
             if (item.explanationPaper != null) ...[
+              for (final w in item.explanationPaper!.warnings)
+                Text(w, style: TextStyle(color: theme.colorScheme.error)),
               DropdownButtonFormField<int>(
                 key: ValueKey('explanation-year-${item.fileName}'),
                 initialValue: item.year,

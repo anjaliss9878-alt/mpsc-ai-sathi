@@ -5,12 +5,14 @@ import 'package:mpsc_combine_ai/models/test_result.dart';
 import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/pyq_video_player_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
+import 'package:mpsc_combine_ai/services/course_language_controller.dart';
 import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/link_launcher.dart';
 import 'package:mpsc_combine_ai/services/pyq_repository.dart';
 import 'package:mpsc_combine_ai/services/pyq_video_repository.dart';
 import 'package:mpsc_combine_ai/services/test_result_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/course_labels.dart';
 import 'package:mpsc_combine_ai/utils/pyq_subjects.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
@@ -61,7 +63,7 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('PYQ बॅच FREE'),
+          title: const CourseText('PYQ बॅच FREE'),
           bottom: const PreferredSize(
             preferredSize: Size.fromHeight(94),
             child: Column(children: [
@@ -69,22 +71,24 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
               TabBar(
                 isScrollable: true,
                 tabs: [
-                  Tab(text: 'PYQ सराव व स्पष्टीकरण'),
-                  Tab(text: 'PYQ व्हिडिओ'),
+                  Tab(child: CourseText('PYQ सराव व स्पष्टीकरण')),
+                  Tab(child: CourseText('PYQ व्हिडिओ')),
                 ],
               ),
             ]),
           ),
         ),
-        body: StreamBuilder<List<PyqItem>>(
-          stream: _publishedPyqs,
-          builder: (context, pyqSnapshot) => StreamBuilder<List<PyqVideoItem>>(
-            stream: _publishedVideos,
-            builder: (context, videoSnapshot) => TabBarView(
-              children: [
-                _buildPyqTab(context, pyqSnapshot),
-                _buildVideoTab(context, videoSnapshot),
-              ],
+        body: CourseLanguageBuilder(
+          builder: (context) => StreamBuilder<List<PyqItem>>(
+            stream: _publishedPyqs,
+            builder: (context, pyqSnapshot) => StreamBuilder<List<PyqVideoItem>>(
+              stream: _publishedVideos,
+              builder: (context, videoSnapshot) => TabBarView(
+                children: [
+                  _buildPyqTab(context, pyqSnapshot),
+                  _buildVideoTab(context, videoSnapshot),
+                ],
+              ),
             ),
           ),
         ),
@@ -104,9 +108,9 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
         .where((item) => item.isStudentVisible)
         .toList();
     if (visible.isEmpty) {
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.history_edu_outlined,
-        message: 'PYQ संच लवकरच अपलोड केले जातील',
+        message: courseText('PYQ संच लवकरच अपलोड केले जातील'),
       );
     }
     final papers = groupFreePyqYearPapers(visible, subjectId: _pyqSubject);
@@ -158,7 +162,7 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
         if (papers.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text(
-            'वर्षनिहाय PYQ पेपर',
+            courseText('वर्षनिहाय PYQ पेपर'),
             style: Theme.of(
               context,
             ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
@@ -207,10 +211,10 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
             ),
         ],
         if (papers.isEmpty && linkedPapers.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(20),
+          Padding(
+            padding: const EdgeInsets.all(20),
             child: Text(
-              'निवडलेल्या विषयासाठी PYQ उपलब्ध नाहीत.',
+              courseText('निवडलेल्या विषयासाठी PYQ उपलब्ध नाहीत.'),
               textAlign: TextAlign.center,
             ),
           ),
@@ -232,9 +236,9 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
         .where((item) => item.isStudentVisible)
         .toList();
     if (videos.isEmpty) {
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.ondemand_video_outlined,
-        message: 'PYQ स्पष्टीकरण व्हिडिओ लवकरच अपलोड केले जातील',
+        message: courseText('PYQ स्पष्टीकरण व्हिडिओ लवकरच अपलोड केले जातील'),
       );
     }
     final sections = groupPyqVideosByYearAndSubject(
@@ -250,10 +254,10 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
         ),
         const SizedBox(height: 12),
         if (sections.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(20),
+          Padding(
+            padding: const EdgeInsets.all(20),
             child: Text(
-              'निवडलेल्या विषयासाठी व्हिडिओ उपलब्ध नाहीत.',
+              courseText('निवडलेल्या विषयासाठी व्हिडिओ उपलब्ध नाहीत.'),
               textAlign: TextAlign.center,
             ),
           ),
@@ -347,7 +351,7 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
     children: [
       ChoiceChip(
         key: const ValueKey('pyq-subject-chip-all'),
-        label: const Text('सर्व विषय'),
+        label: Text(courseText('सर्व विषय')),
         selected: selected.isEmpty,
         onSelected: (_) => onSelected(''),
       ),
@@ -627,7 +631,7 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text(
+          CourseText(
             widget.set.title,
             style: Theme.of(
               context,
@@ -666,7 +670,7 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
             '${questionIndex + 1}. ${translated['question']}',
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
-          if (translating) const TranslatingIndicator(),
+          const TranslatingIndicator(),
           if (item.isCancelled)
             const Padding(
               padding: EdgeInsets.only(top: 6),
@@ -779,11 +783,15 @@ class FreePyqResultScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'तुमचे $_wrongCount प्रश्न चुकले आहेत — हे सर्व प्रश्न ऑटो मिस्टेक बुकमध्ये सेव्ह करण्यासाठी आणि ३० दिवसांचा स्मार्ट प्लॅनर, प्रिंटेबल नोट्स व वीकनेस ट्रॅकर अनलॉक करण्यासाठी फक्त ₹99 मध्ये जॉईन करा.',
-                      style: const TextStyle(
-                        color: AppColors.navy,
-                        fontWeight: FontWeight.w600,
+                    CourseLanguageBuilder(
+                      builder: (_) => Text(
+                        courseLanguageController.isEnglish
+                            ? 'You missed $_wrongCount questions — join for just ₹99 to save all of them in the Auto Mistake Book and unlock the 30-day smart planner, printable notes and weakness tracker.'
+                            : 'तुमचे $_wrongCount प्रश्न चुकले आहेत — हे सर्व प्रश्न ऑटो मिस्टेक बुकमध्ये सेव्ह करण्यासाठी आणि ३० दिवसांचा स्मार्ट प्लॅनर, प्रिंटेबल नोट्स व वीकनेस ट्रॅकर अनलॉक करण्यासाठी फक्त ₹99 मध्ये जॉईन करा.',
+                        style: const TextStyle(
+                          color: AppColors.navy,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -837,7 +845,7 @@ class FreePyqResultScreen extends StatelessWidget {
               '$number. ${translated['question']}',
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
-            if (translating) const TranslatingIndicator(),
+            const TranslatingIndicator(),
             const SizedBox(height: 6),
             Text(
               item.isCancelled
@@ -852,7 +860,7 @@ class FreePyqResultScreen extends StatelessWidget {
               Text('Your answer: ${translated['option$selected']}'),
             Text('Correct answer: ${translated['option${item.correctIndex}']}'),
             if (translated['explanation']!.trim().isNotEmpty)
-              Text('स्पष्टीकरण: ${translated['explanation']}'),
+              Text('${courseText('स्पष्टीकरण')}: ${translated['explanation']}'),
             if (item.videoUrl.trim().isNotEmpty) ...[
               const SizedBox(height: 8),
               OutlinedButton.icon(
