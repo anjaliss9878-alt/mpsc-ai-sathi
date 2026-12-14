@@ -1,14 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-/// Checks Admin Panel access against the Firestore allow-list.
+/// Identifies admin users for app routing.
 ///
 /// Accepts either `admin/{uid}` (singular — current production) or
-/// `admins/{uid}` (plural — older docs/rules) so login and security rules
-/// stay in sync regardless of which collection the project owner created.
+/// `admins/{uid}` (plural — older docs/rules), or an admin role in
+/// `users/{uid}`.
 ///
-/// These collections are intentionally NOT writable by any client (see
-/// `firestore.rules`) — an admin must be added manually from the Firebase
-/// Console by the project owner.
+/// Firestore and Storage permissions still require an allow-list document;
+/// a role on `users/{uid}` alone does not grant privileged backend access.
 class AdminRepository {
   AdminRepository({FirebaseFirestore? firestore})
     : _firestore = firestore ?? FirebaseFirestore.instance;
@@ -29,7 +28,9 @@ class AdminRepository {
         .collection(legacyCollection)
         .doc(uid)
         .get(server);
-    return legacy.exists;
+    if (legacy.exists) return true;
+    final user = await _firestore.collection('users').doc(uid).get(server);
+    return user.data()?['role'] == 'admin';
   }
 
   /// Reads the optional `role` field off the admin's allow-list document

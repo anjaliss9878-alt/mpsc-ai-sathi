@@ -40,7 +40,16 @@ import 'package:mpsc_combine_ai/utils/date_format.dart';
 import 'package:mpsc_combine_ai/widgets/app_brand_logo.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
-  const AdminDashboardScreen({super.key});
+  const AdminDashboardScreen({
+    super.key,
+    this.signedInEmail,
+    this.loadStats,
+    this.watchActivity,
+  });
+
+  final String? signedInEmail;
+  final Future<DashboardStats> Function()? loadStats;
+  final Stream<List<AuditLogItem>> Function()? watchActivity;
 
   @override
   State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
@@ -118,7 +127,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final email = authService.currentUser?.email ?? '';
+    final email = widget.signedInEmail ?? authService.currentUser?.email ?? '';
 
     return AdminScaffold(
       title: 'Admin Dashboard',
@@ -228,8 +237,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
           const SizedBox(height: 16),
           FutureBuilder<DashboardStats>(
-            future: adminDashboardStatsRepository.load(),
+            future: (widget.loadStats ?? adminDashboardStatsRepository.load)(),
             builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Text('Could not load dashboard statistics: ${snapshot.error}');
+              }
               final stats = snapshot.data ?? DashboardStats.empty;
               return Wrap(
                 spacing: 10,
@@ -276,8 +288,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
           const SizedBox(height: 8),
           StreamBuilder<List<AuditLogItem>>(
-            stream: auditLogRepository.watchRecent(limit: 6),
+            stream: widget.watchActivity?.call() ??
+                auditLogRepository.watchRecent(limit: 6),
             builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Text('Could not load admin activity: ${snapshot.error}');
+              }
               final items = snapshot.data ?? const <AuditLogItem>[];
               if (items.isEmpty) {
                 return const Padding(

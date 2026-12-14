@@ -7,9 +7,9 @@ to use it.
 ## 1. Architecture at a glance
 
 - **Firebase project**: `mpsc-3f4ef` (already wired into `lib/firebase_options.dart`).
-- **App entry point**: `lib/main.dart`. The student app never routes users to
-  the dashboard. Open `/admin` directly for the Admin Dashboard; its existing
-  UID allow-list guard and Firestore rules continue to enforce access.
+- **App entry point**: `lib/main.dart`. Open `/admin` directly for the Admin
+  Dashboard. Signed-in admin users also reach it from the normal entry point
+  without student onboarding.
 - The course language toggle stores its selection and translated text on the
   device. Existing English fields take priority; missing Marathi text is sent
   to the configured AI backend for translation. If it is unavailable, the
@@ -30,17 +30,19 @@ The dashboard's **Clear Old Dummy/Starter Data** action deletes only
 unchanged, identifiable Group C starter MCQs. It preserves shared syllabus
 IDs and edited records; older unmarked samples must be reviewed and deleted
 individually in the relevant admin content list.
-- **Admin allow-list**: `admin/{uid}` — a Firebase Auth user can open the
-  Admin Panel only if a document with their UID exists in this collection.
+- **Admin allow-list**: `admin/{uid}` — a Firebase Auth user needs an
+  allow-list document for privileged Firestore and Storage operations.
   This collection is **not writable by any client** (see `firestore.rules`),
   so it must be managed from the Firebase Console only.
 
   > Both the app (`AdminRepository`) and `firestore.rules` / `storage.rules`
   > accept **either** `admin/{uid}` (singular) **or** `admins/{uid}` (plural).
-  > Firebase Authentication verifies the email and password; authorization
-  > uses the authenticated UID, not the document's email or a `role` field
-  > on a student profile. The optional email in the allow-list is informational.
-  > The app checks the allow-list from the server and requires connectivity.
+  > Firebase Authentication verifies the email and password. The app routes
+  > users with an allow-list document or `users/{uid}.role == 'admin'` to the
+  > dashboard. A role alone does **not** grant Firestore or Storage privileges:
+  > an allow-list document is still required. A role on a student profile or
+  > an email address does not grant admin access. The app checks these records
+  > from the server and requires connectivity.
   > Rules enforce access independently, including after an admin is removed.
   > An open admin screen is not automatically closed on allow-list removal;
   > Firestore and Storage reject subsequent privileged operations. All
@@ -98,7 +100,8 @@ Before using it:
    users are routed only after their verified number is synced to `users/{uid}`
    and a missing `students/{uid}` profile is created. Existing profile fields
    and roles are preserved; a sync failure displays a retry option. The `role`
-   field does not grant admin access; the UID allow-list remains authoritative.
+   field alone does not grant backend admin privileges; the UID allow-list
+   remains authoritative for Firestore and Storage.
 
 Use Firebase Authentication's fictional test phone numbers for development,
 and verify actual SMS and reCAPTCHA on the deployed web domain and physical
@@ -129,7 +132,7 @@ flutter run -d chrome -t lib/main.dart
 (Or build it for web hosting: `flutter build web -t lib/main.dart`.)
 
 Open `/admin` and sign in with the admin email/password from step 3. The normal
-entry point opens the Student app. Mobile-password login accepts a 10-digit Indian number
+entry point opens the Student app for non-admin users. Mobile-password login accepts a 10-digit Indian number
 with or without the `91` or `+91` country prefix. An admin account with a
 different email must still use that email to sign in. On first admin login, use:
 

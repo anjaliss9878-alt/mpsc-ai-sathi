@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:mpsc_combine_ai/admin/admin_dashboard_screen.dart';
 import 'package:mpsc_combine_ai/admin/auth/admin_auth_gate.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/daily_study_plan.dart';
@@ -129,19 +128,12 @@ class _MpscCombineAppState extends State<MpscCombineApp> {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: _themeController.themeMode,
-      initialRoute: kIsWeb && (Uri.base.path == '/admin' || Uri.base.path == '/admin/')
+      initialRoute: kIsWeb && Uri.base.path.startsWith('/admin')
           ? '/admin'
           : null,
       home: const AuthGate(loggedInChild: MainShell()),
-      routes: {
-        '/admin': (_) => AdminAuthGate(
-            child: Navigator(
-              onGenerateRoute: (_) => MaterialPageRoute<void>(
-                builder: (_) => const AdminDashboardScreen(),
-              ),
-            ),
-        ),
-      },
+      onGenerateInitialRoutes: appInitialRoutes,
+      onGenerateRoute: appRoute,
       builder: (context, child) =>
           AppThemeScope(
             controller: _themeController,
@@ -149,6 +141,30 @@ class _MpscCombineAppState extends State<MpscCombineApp> {
           ),
     );
   }
+}
+
+Route<dynamic>? appRoute(RouteSettings settings, {Widget? adminPage}) {
+  if (settings.name?.startsWith('/admin') ?? false) {
+    return MaterialPageRoute<void>(
+      settings: settings,
+      builder: (_) => adminPage ?? const AdminAuthGate(child: AdminNavigator()),
+    );
+  }
+  return null;
+}
+
+List<Route<dynamic>> appInitialRoutes(String initialRoute, {Widget? adminPage}) {
+  final route = appRoute(
+    RouteSettings(name: initialRoute),
+    adminPage: adminPage,
+  );
+  return [
+    route ??
+        MaterialPageRoute<void>(
+          settings: const RouteSettings(name: '/'),
+          builder: (_) => const AuthGate(loggedInChild: MainShell()),
+        ),
+  ];
 }
 
 // ─── Main Shell with Bottom Navigation ────────────────────────────────────────

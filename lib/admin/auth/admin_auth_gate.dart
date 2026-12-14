@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:mpsc_combine_ai/admin/admin_dashboard_screen.dart';
 import 'package:mpsc_combine_ai/screens/auth/login_screen.dart';
 import 'package:mpsc_combine_ai/services/admin_repository.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
@@ -8,7 +9,7 @@ import 'package:mpsc_combine_ai/widgets/app_brand_logo.dart';
 
 /// Gatekeeper for the Admin Panel:
 /// 1. Signed out -> the shared [LoginScreen].
-/// 2. Signed in -> checks the UID allow-list on the Firestore server.
+/// 2. Signed in -> checks the admin identity on the Firestore server.
 /// The gate wraps the navigator so account changes remove all admin routes.
 class AdminAuthGate extends StatefulWidget {
   const AdminAuthGate({
@@ -58,6 +59,24 @@ class _AdminAuthGateState extends State<AdminAuthGate> {
           child: widget.child,
         );
       },
+    );
+  }
+}
+
+class AdminNavigator extends StatelessWidget {
+  const AdminNavigator({
+    super.key,
+    this.dashboard = const AdminDashboardScreen(),
+  });
+
+  final Widget dashboard;
+
+  @override
+  Widget build(BuildContext context) {
+    return Navigator(
+      onGenerateRoute: (_) => MaterialPageRoute<void>(
+        builder: (_) => dashboard,
+      ),
     );
   }
 }

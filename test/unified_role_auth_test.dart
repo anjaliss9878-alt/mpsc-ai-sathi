@@ -76,7 +76,7 @@ void main() {
     expect(find.text('Student Home'), findsNothing);
   });
 
-  testWidgets('admin accounts remain in the student app and logout to login', (
+  testWidgets('student accounts route home and logout to login', (
     tester,
   ) async {
     final auth = _AuthEvents(_User('admin-uid'));
@@ -89,6 +89,7 @@ void main() {
         home: AuthGate(
           loggedInChild: const Text('Student Home'),
           authStateChanges: auth.stream,
+          isAdmin: (_) async => false,
           profiles: ProfileRepository(firestore: firestore),
         ),
       ),
@@ -121,6 +122,7 @@ void main() {
         home: AuthGate(
           loggedInChild: const Text('Student Home'),
           authStateChanges: auth.stream,
+          isAdmin: (_) async => false,
           profiles: ProfileRepository(firestore: firestore),
         ),
       ),
@@ -131,7 +133,7 @@ void main() {
     expect(find.text('Admin Dashboard'), findsNothing);
   });
 
-  testWidgets('student routing does not perform an admin role lookup', (
+  testWidgets('student routing checks the account role', (
     tester,
   ) async {
     final auth = _AuthEvents(_User('student-uid'));
@@ -147,6 +149,7 @@ void main() {
         home: AuthGate(
           loggedInChild: const Text('Student Home'),
           authStateChanges: auth.stream,
+          isAdmin: (_) async => false,
           profiles: ProfileRepository(firestore: firestore),
         ),
       ),
@@ -172,6 +175,7 @@ void main() {
         home: AuthGate(
           loggedInChild: const Text('Student Home'),
           authStateChanges: auth.stream,
+          isAdmin: (_) async => false,
           profiles: profiles,
         ),
       ),

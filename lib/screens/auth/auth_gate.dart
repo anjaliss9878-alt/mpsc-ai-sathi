@@ -1,14 +1,16 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:mpsc_combine_ai/admin/auth/admin_auth_gate.dart';
 import 'package:mpsc_combine_ai/models/student_profile.dart';
 import 'package:mpsc_combine_ai/screens/auth/login_screen.dart';
 import 'package:mpsc_combine_ai/screens/onboarding/diagnostic_flow_screen.dart';
 import 'package:mpsc_combine_ai/screens/onboarding/student_onboarding_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
+import 'package:mpsc_combine_ai/services/admin_repository.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 
-/// Routes the shared Firebase login to the student app.
+/// Routes the shared Firebase login to the appropriate app.
 /// Sign-in, sign-up and logout all flow back through the auth-state stream.
 ///
 /// Also watches the student's own profile in real time so that an admin
@@ -22,12 +24,16 @@ class AuthGate extends StatelessWidget {
     this.authStateChanges,
     this.signOut,
     this.profiles,
+    this.isAdmin,
+    this.adminChild = const AdminNavigator(),
   });
 
   final Widget loggedInChild;
   final Stream<User?>? authStateChanges;
   final Future<void> Function()? signOut;
   final ProfileRepository? profiles;
+  final Future<bool> Function(String uid)? isAdmin;
+  final Widget adminChild;
 
   @override
   Widget build(BuildContext context) {
@@ -47,13 +53,19 @@ class AuthGate extends StatelessWidget {
         if (user == null) {
           return const LoginScreen();
         }
-        Widget route() => _StudentRoute(
+        Widget route() => _RoleRoute(
           key: ValueKey(user.uid),
           uid: user.uid,
-          phoneNumber: user.phoneNumber,
-          signOut: signOut,
-          profiles: profiles,
-          studentChild: loggedInChild,
+          isAdmin: isAdmin ?? adminRepository.isAdmin,
+          signOut: signOut ?? _signOutCurrentUser,
+          adminChild: adminChild,
+          studentChild: _StudentRoute(
+            uid: user.uid,
+            phoneNumber: user.phoneNumber,
+            signOut: signOut,
+            profiles: profiles,
+            studentChild: loggedInChild,
+          ),
         );
         if (authStateChanges != null) return route();
         return ValueListenableBuilder<bool>(
@@ -66,9 +78,54 @@ class AuthGate extends StatelessWidget {
   }
 }
 
+class _RoleRoute extends StatefulWidget {
+  const _RoleRoute({
+    super.key,
+    required this.uid,
+    required this.isAdmin,
+    required this.signOut,
+    required this.adminChild,
+    required this.studentChild,
+  });
+
+  final String uid;
+  final Future<bool> Function(String uid) isAdmin;
+  final Future<void> Function() signOut;
+  final Widget adminChild;
+  final Widget studentChild;
+
+  @override
+  State<_RoleRoute> createState() => _RoleRouteState();
+}
+
+class _RoleRouteState extends State<_RoleRoute> {
+  late Future<bool> _check = widget.isAdmin(widget.uid);
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: _check,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const _AuthLoadingScaffold();
+        }
+        if (snapshot.hasError) {
+          return _AuthRouteErrorScreen(
+            message: 'Could not verify account role: ${snapshot.error}',
+            signOut: widget.signOut,
+            retry: () => setState(() {
+              _check = widget.isAdmin(widget.uid);
+            }),
+          );
+        }
+        return snapshot.data == true ? widget.adminChild : widget.studentChild;
+      },
+    );
+  }
+}
+
 class _StudentRoute extends StatelessWidget {
   const _StudentRoute({
-    super.key,
     required this.uid,
     required this.phoneNumber,
     required this.signOut,
