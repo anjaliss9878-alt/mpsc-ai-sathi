@@ -32,7 +32,7 @@ class PyqExplanationPaper {
 
 const _labelChars = r'[1-4१-४a-dA-Dअबकड]';
 const _answerWords =
-    r'(?:(?:अंतिम|अचूक|योग्य|बरोबर|final)\s+)*(?:correct\s+(?:answer|option|ans)|answer|ans|उत्तर)';
+    r'(?:(?:अंतिम|अचूक|योग्य|बरोबर|official|final)\s+)*(?:correct\s+(?:answer|option|ans)|answer|ans|उत्तर)';
 
 final _markedQuestion = RegExp(
   r'^\s*(?:प्रश्न\s*क्र(?:मांक)?|प्रश्न|प्र|question|ques|qn|q)\s*\.?\s*[\(\[]?\s*([0-9०-९]{1,3})(?![0-9०-९])\s*[\)\]]?\s*[.:\-–]?\s*(.*)$',
@@ -59,7 +59,12 @@ final _answerLine = RegExp(
   caseSensitive: false,
 );
 final _cancelledLine = RegExp(
-  '^\\s*$_answerWords\\s*[:：\\-–.]?\\s*(?:पर्याय\\s*)?(?:रद्द|cancel)',
+  '^\\s*(?:'
+  '$_answerWords\\s*[:：\\-–.]?\\s*(?:पर्याय\\s*|option\\s*)?'
+  '(?:रद्द|cancel(?:led|ed)?|withdrawn|#)'
+  '|(?:पर्याय\\s*|option\\s*|question\\s+|प्रश्न\\s*)?'
+  '(?:रद्द|cancel(?:led|ed)|withdrawn)'
+  ')(?=\\s|[.:,;(#\\-–—]|\$)',
   caseSensitive: false,
 );
 final _answerWordOnly = RegExp(
@@ -71,13 +76,13 @@ final _bareLabel = RegExp('^[\\(\\[]?$_labelChars[\\)\\]]?\$');
 /// "स्पष्टीकरण:", "अचूक उत्तराचे स्पष्टीकरण:", "इतर पर्यायांचे सखोल विश्लेषण (…):",
 /// "Explanation:" … The heading must start the line (not a bullet).
 final _explanationLine = RegExp(
-  r'^\s*(?<head>(?:[^\s•\-*·–—\d\(\[:：][^\n:：•]{0,48}\s+)?(?:स्पष्टीकरण|विश्लेषण|explanation|analysis|solution|spashtikaran)(?:\s*[\(\[][^\)\]\n]{0,40}[\)\]])?)\s*(?:[:：\-–]\s*|$)(?<rest>.*)$',
+  r'^\s*(?<head>(?:[^\s•\-*·–—\d\(\[:：][^\n:：•]{0,48}\s+)?(?:स्पष्टीकरण|विश्लेषण|explanation|analysis|solution|spashtikaran)(?:\s+(?:of|for)\s+(?:the\s+)?(?:correct|official|final)\s+(?:answer|option))?(?:\s*[\(\[][^\)\]\n]{0,40}[\)\]])?)\s*(?:[:：\-–]\s*|$)(?<rest>.*)$',
   caseSensitive: false,
 );
 
 /// Plain label words; anything more descriptive is kept as a sub-heading.
 final _plainHeading = RegExp(
-  r'^(?:(?:अचूक\s+उत्तराचे|सविस्तर|सखोल|detailed)\s+)*(?:स्पष्टीकरण|विश्लेषण|explanation|analysis|solution|spashtikaran)$',
+  r'^(?:(?:अचूक\s+उत्तराचे|सविस्तर|सखोल|detailed)\s+)*(?:स्पष्टीकरण|विश्लेषण|explanation|analysis|solution|spashtikaran)(?:\s+(?:of|for)\s+(?:the\s+)?(?:correct|official|final)\s+(?:answer|option))?$',
   caseSensitive: false,
 );
 

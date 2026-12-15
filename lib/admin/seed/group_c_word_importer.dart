@@ -10,6 +10,9 @@ import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/storage_service.dart';
 import 'package:mpsc_combine_ai/utils/bilingual_text.dart';
 
+bool isEnglishExplanationFileName(String fileName) =>
+    fileName.toLowerCase().contains('english');
+
 class _MergedYearQuestion {
   const _MergedYearQuestion({
     required this.question,

@@ -180,6 +180,7 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
           case GroupCUploadType.pyqExplanation:
             final paper = parsePyqExplanationDocx(bytes, fileName: file.name);
             item.explanationPaper = paper;
+            item.explanationEnglish = isEnglishExplanationFileName(file.name);
             if (paper.detectedYear != null &&
                 paper.detectedYear! >= 1900 &&
                 paper.detectedYear! <= DateTime.now().year + 1) {
@@ -480,6 +481,7 @@ class _GroupCContentUploadTabState extends State<GroupCContentUploadTab> {
               if (item.year == null)
                 Text('Select the exam year.', style: TextStyle(color: theme.colorScheme.error)),
               DropdownButtonFormField<bool>(
+                key: ValueKey('explanation-language-${item.fileName}'),
                 initialValue: item.explanationEnglish,
                 decoration: const InputDecoration(labelText: 'Language'),
                 items: const [

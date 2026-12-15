@@ -4,7 +4,10 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mpsc_combine_ai/admin/group_c_content_upload_tab.dart';
 import 'package:mpsc_combine_ai/admin/seed/group_c_word_importer.dart';
 import 'package:mpsc_combine_ai/admin/seed/group_c_pyq_explanation_parser.dart';
 import 'package:mpsc_combine_ai/admin/seed/group_c_word_parsers.dart';
@@ -48,6 +51,28 @@ String _digits(int n, {required bool devanagari}) => devanagari
     : '$n';
 
 bool _isCancelledQuestion(int n) => n % 17 == 0;
+
+class _ExplanationPicker extends FilePicker {
+  _ExplanationPicker(this.files);
+
+  final List<PlatformFile> files;
+
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = false,
+    int compressionQuality = 0,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async => FilePickerResult(files);
+}
 
 /// Mirrors the real "Explanation Part N" files: one 3-row table per question,
 /// section-divider tables between questions, Marathi labels, bulleted analysis.
@@ -106,6 +131,89 @@ Uint8List explanationTablesDocx(int from, int to) {
 }
 
 void main() {
+  test('parses English answer labels, explanations and cancellations', () {
+    final paper = parsePyqExplanationDocx(
+      docx([
+        'Q.1. Stem (1) A (2) B (3) C (4) D',
+        'Final Correct Answer: Option (1) First',
+        'Detailed Explanation: First reason.',
+        'Cancel 100 on both sides.',
+        'Q.2. Stem (1) A (2) B (3) C (4) D',
+        'Official Final Answer: Option (A) First',
+        'Explanation of the Correct Answer: Second reason.',
+        'Q.3. Stem (1) A (2) B (3) C (4) D',
+        'Answer: B',
+        'Explanation: Third reason.',
+        'Q.4. Stem (1) A (2) B (3) C (4) D',
+        'Official Final Answer: Cancelled (# — MPSC Final Answer Key)',
+        'Detailed Explanation: Fourth reason.',
+        'Q.5. Stem (1) A (2) B (3) C (4) D',
+        'Question Cancelled',
+        'Explanation: Fifth reason.',
+        'Q.6. Stem (1) A (2) B (3) C (4) D',
+        'Answer: #',
+        'Explanation: Sixth reason.',
+        'Q.7. Stem (1) A (2) B (3) C (4) D',
+        'Answer: cancel',
+        'Explanation: Seventh reason.',
+      ]),
+      fileName: '2023_English.docx',
+    );
+    expect(paper.warnings, isEmpty);
+    expect(paper.items.map((item) => item.correctIndex), [0, 0, 1, null, null, null, null]);
+    expect(paper.items.map((item) => item.isCancelled), [false, false, false, true, true, true, true]);
+    expect(paper.items.map((item) => item.explanation), [
+      'First reason.\nCancel 100 on both sides.', 'Second reason.', 'Third reason.',
+      'Fourth reason.', 'Fifth reason.', 'Sixth reason.', 'Seventh reason.',
+    ]);
+  });
+
+  testWidgets('English filename defaults upload to English despite Marathi text',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1100, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final firestore = FakeFirebaseFirestore();
+    final repository = CrashCourseRepository(firestore: firestore);
+    await firestore.collection('pyqs').doc('one').set({
+      'year': 2023,
+      'questionNumber': 1,
+      'explanation': 'मूळ स्पष्टीकरण',
+      'correctIndex': 0,
+    });
+    final bytes = docx([
+      'Q.1. Stem (1) A (2) B (3) C (4) D',
+      'Official Final Answer: Option (2) Second',
+      'Detailed Explanation: The Marathi term राज्य is quoted here.',
+    ]);
+    const name = 'MPSC_2023_Explanation_Part1_English.docx';
+    FilePicker.platform = _ExplanationPicker([
+      PlatformFile(name: name, size: bytes.length, bytes: bytes),
+    ]);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: GroupCContentUploadTab(
+        repository: repository,
+        importer: GroupCWordImporter(firestore: firestore, repo: repository),
+        initialType: GroupCUploadType.pyqExplanation,
+      )),
+    ));
+    await tester.tap(find.text('Choose .docx files (multiple allowed)'));
+    await tester.pumpAndSettle();
+    final language = find.byKey(const ValueKey('explanation-language-$name'));
+    expect(tester.widget<DropdownButtonFormField<bool>>(language).initialValue, isTrue);
+    expect(find.text('English'), findsOneWidget);
+    expect(find.textContaining('No answer found'), findsNothing);
+    final confirm = find.widgetWithText(FilledButton, 'Upload to Firestore');
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    final saved = (await firestore.collection('pyqs').doc('one').get()).data()!;
+    expect(saved['explanation'], 'मूळ स्पष्टीकरण');
+    expect(saved['explanationEn'], 'The Marathi term राज्य is quoted here.');
+    expect(saved['correctIndex'], 1);
+    expect(isEnglishExplanationFileName('explanation_ENGLISH.docx'), isTrue);
+    expect(isEnglishExplanationFileName('explanation_Devanagari.docx'), isFalse);
+  });
+
   test('parses real-format Devanagari explanation tables Q1–Q50 and Q51–Q100', () {
     for (final (from, to, name) in [
       (1, 50, 'MPSC_Combine_GroupC_2018_PYQ_360_Explanation_Part1_Q1_to_Q50_Devanagari.docx'),
@@ -242,6 +350,52 @@ void main() {
       expect(numbers, [for (var n = 1; n <= 100; n++) n]);
     },
     skip: localParts.every((f) => f.existsSync()) ? false : 'local files not present',
+  );
+
+  final downloads = Directory('${Platform.environment['USERPROFILE'] ?? ''}\\Downloads');
+  final localEnglishParts = downloads.existsSync()
+      ? downloads.listSync().whereType<File>().where((file) => RegExp(
+          r'Explanation.*English\.docx$', caseSensitive: false,
+        ).hasMatch(file.uri.pathSegments.last)).toList()
+      : <File>[];
+  test(
+    'parses every available local English explanation file',
+    () {
+      for (final file in localEnglishParts) {
+        final bytes = file.readAsBytesSync();
+        final name = file.uri.pathSegments.last;
+        final answerLines = <String>[];
+        for (final block in readDocxBlocks(bytes)) {
+          final text = switch (block) {
+            DocxParagraph() => block.text,
+            DocxTable() => block.rows.expand((row) => row).join('\n'),
+          };
+          answerLines.addAll(text.split('\n').where(
+            (line) => line.trim().startsWith('Official Final Answer:'),
+          ).map((line) => line.trim()));
+        }
+        final paper = parsePyqExplanationDocx(bytes, fileName: name);
+        expect(answerLines, hasLength(50), reason: name);
+        expect(paper.items, hasLength(50), reason: name);
+        expect(paper.warnings, isEmpty, reason: name);
+        for (var index = 0; index < 50; index++) {
+          final match = RegExp(
+            r'^Official Final Answer:\s*(?:Option\s*\(([1-4])\)|Cancelled\b)',
+            caseSensitive: false,
+          ).firstMatch(answerLines[index]);
+          expect(match, isNotNull, reason: '$name: ${answerLines[index]}');
+          final expectedLabel = match!.group(1);
+          final item = paper.items[index];
+          expect(item.questionNumber, (name.contains('Part2') ? 51 : 1) + index, reason: name);
+          expect(item.isCancelled, expectedLabel == null, reason: '$name Q${item.questionNumber}');
+          expect(item.correctIndex, expectedLabel == null ? null : int.parse(expectedLabel) - 1,
+              reason: '$name Q${item.questionNumber}');
+          expect(item.explanation, isNot(contains('Official Final Answer:')), reason: name);
+          expect(item.explanation, isNotEmpty, reason: name);
+        }
+      }
+    },
+    skip: localEnglishParts.isEmpty ? 'local English files not present' : false,
   );
 
   test('parses separate numbered explanations and Word tables', () {
@@ -925,7 +1079,7 @@ void main() {
       );
       expect(
         (await db.doc('pyqs/grpc_year_pyq_2023_1').get()).data()!['answer'],
-        'ब\nB',
+        'ब',
       );
     });
   });
