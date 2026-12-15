@@ -31,6 +31,7 @@ import 'package:mpsc_combine_ai/widgets/teaching_slide_viewer.dart';
 import 'package:mpsc_combine_ai/widgets/topic_pdf_viewer.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
 import 'package:mpsc_combine_ai/utils/course_labels.dart';
+import 'package:mpsc_combine_ai/services/course_language_controller.dart';
 
 class NotesDetailScreen extends StatefulWidget {
   const NotesDetailScreen({
@@ -62,6 +63,17 @@ class NotesDetailScreen extends StatefulWidget {
 
 class _NotesDetailScreenState extends State<NotesDetailScreen> {
   AuthService get _auth => widget.auth ?? authService;
+  late Stream<NoteItem?> _noteStream;
+
+  Stream<NoteItem?> _watchNote() => _notesRepository.watchPublishedNoteForChapter(
+    widget.chapter.id,
+    chapterTitle: widget.chapter.title,
+    subjectId: widget.chapter.subjectId,
+  );
+
+  void _languageChanged() {
+    if (mounted) setState(() {});
+  }
   NotesRepository get _notesRepository => widget.repository ?? notesRepository;
   McqRepository get _mcqRepository =>
       widget.mcqRepository ?? mcqRepository;
@@ -75,11 +87,27 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
   @override
   void initState() {
     super.initState();
+    _noteStream = _watchNote();
+    courseLanguageController.addListener(_languageChanged);
     _trackOpen();
     if (isGroupCPrelimsSubjectId(widget.chapter.subjectId)) {
       _loadGroupCAccess();
       _loadInheritedDemo();
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant NotesDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.chapter != widget.chapter || oldWidget.repository != widget.repository) {
+      _noteStream = _watchNote();
+    }
+  }
+
+  @override
+  void dispose() {
+    courseLanguageController.removeListener(_languageChanged);
+    super.dispose();
   }
 
   Future<void> _loadInheritedDemo() async {
@@ -286,11 +314,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
         ],
       ),
       body: StreamBuilder<NoteItem?>(
-        stream: _notesRepository.watchPublishedNoteForChapter(
-          widget.chapter.id,
-          chapterTitle: widget.chapter.title,
-          subjectId: widget.chapter.subjectId,
-        ),
+        stream: _noteStream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const ErrorState(
@@ -414,7 +438,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
             builder: (context, translated, translating) => ResponsiveScrollView(
             children: [
               const Align(alignment: Alignment.centerLeft, child: CourseLanguageToggle()),
-              const TranslatingIndicator(),
+              const TranslatingIndicator(loadingMessage: 'Translating note to English...'),
               _ChapterHero(
                 chapter: widget.chapter,
                 topicNumber: widget.topicNumber,

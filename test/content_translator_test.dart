@@ -9,25 +9,32 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/chapter_item.dart';
+import 'package:mpsc_combine_ai/models/daily_study_plan.dart';
 import 'package:mpsc_combine_ai/models/mcq_item.dart';
 import 'package:mpsc_combine_ai/models/pyq_item.dart';
 import 'package:mpsc_combine_ai/models/subject_item.dart';
 import 'package:mpsc_combine_ai/screens/crash_course/group_c_crash_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/free_pyq_batch_screen.dart';
 import 'package:mpsc_combine_ai/screens/notes_detail_screen.dart';
+import 'package:mpsc_combine_ai/screens/mistake_book_screen.dart';
+import 'package:mpsc_combine_ai/screens/planner/daily_planner_tab.dart';
+import 'package:mpsc_combine_ai/screens/weakness/ai_weakness_tracker_screen.dart';
 import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/subject_mcq_bank_screen.dart';
 import 'package:mpsc_combine_ai/services/content_translator_service.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_service.dart';
+import 'package:mpsc_combine_ai/services/ai_weakness_tracker.dart';
 import 'package:mpsc_combine_ai/services/course_language_controller.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/group_c_revision_course_repository.dart';
 import 'package:mpsc_combine_ai/services/mcq_repository.dart';
+import 'package:mpsc_combine_ai/services/mistake_book_repository.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/pyq_repository.dart';
 import 'package:mpsc_combine_ai/services/teaching_slide_repository.dart';
+import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
 import 'package:mpsc_combine_ai/utils/course_labels.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
 import 'package:mpsc_combine_ai/widgets/notes_markdown.dart';
@@ -41,6 +48,9 @@ const _dictionary = {
   'कारण': 'Reason',
   'शीर्षक': 'Title',
   'मजकूर': 'Body',
+  'धडा': 'Lesson',
+  'सराव': 'Practice',
+  'राज्यशास्त्र': 'Polity',
 };
 
 String _toEnglish(String text) => _dictionary.entries.fold(
@@ -64,6 +74,30 @@ class _MemoryMcqRepository extends Fake implements McqRepository {
 class _SignedOutAuth extends Fake implements AuthService {
   @override
   User? get currentUser => null;
+}
+
+class _WeaknessTracker extends AiWeaknessTracker {
+  @override
+  Future<WeaknessSnapshot> load(String uid, {
+    SyllabusProgressSnapshot? syllabus,
+    DateTime? now,
+  }) async => const WeaknessSnapshot(
+    signals: [],
+    analysis: WeaknessAnalysisResult(
+      topics: [
+        TopicWeaknessReport(
+          label: 'धडा', subjectTitle: 'राज्यशास्त्र', subjectId: 'polity',
+          band: WeaknessBand.weak, trend: PerformanceTrend.stable, priority: 50,
+          attempted: 2, correct: 1, wrong: 1, accuracyPercent: 50,
+          actions: [WeaknessAction(kind: WeaknessActionKind.revise, label: 'सराव')],
+        ),
+      ],
+      subjects: [],
+      overallAttempted: 2, overallCorrect: 1, overallWrong: 1, overallAccuracy: 50,
+      overallTrend: PerformanceTrend.stable, timeSpentSeconds: 60,
+      attemptsThisWeek: 1, thresholds: WeaknessThresholds.defaults,
+    ),
+  );
 }
 
 PyqItem _marathiPyq() => PyqItem.fromMap({
@@ -256,6 +290,23 @@ void main() {
       expect(retry.fields['title'], 'Title');
     });
 
+    test('does not cache unchanged or partially failed translations', () async {
+      var calls = 0;
+      final service = ContentTranslatorService(translator: (fields) async {
+        calls++;
+        if (calls == 1) return {'title': 'Title', 'body': 'मजकूर'};
+        return _dictionaryTranslator(fields);
+      });
+      Future<ContentTranslation> run() => service.translate(
+        id: 'note:failed', original: {'title': 'शीर्षक', 'body': 'मजकूर'}, english: {},
+      );
+      expect((await run()).failed, isTrue);
+      final result = await run();
+      expect(result.failed, isFalse);
+      expect(result.fields, {'title': 'Title', 'body': 'Body'});
+      expect(calls, 2);
+    });
+
     test('parses AI replies wrapped in code fences or commentary', () {
       expect(
         parseTranslationReply('Here you go:\n```json\n{"title": "Title"}\n```', ['title', 'x']),
@@ -332,11 +383,122 @@ void main() {
       await tester.scrollUntilVisible(find.text('Marathi'), -300, scrollable: scrollable);
       await tester.tap(find.text('Marathi'));
       await tester.pumpAndSettle();
+      expect(find.text('शीर्षक'), findsWidgets);
+      await tester.scrollUntilVisible(find.byType(NotesMarkdown), 300, scrollable: scrollable);
+      expect(tester.widget<NotesMarkdown>(find.byType(NotesMarkdown)).data, '## शीर्षक\n\nमजकूर');
+      await tester.scrollUntilVisible(find.text('English'), -300, scrollable: scrollable);
       await tester.tap(find.text('English'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.byType(NotesMarkdown), 300, scrollable: scrollable);
       expect(tester.widget<NotesMarkdown>(find.byType(NotesMarkdown)).data, '## Title\n\nBody');
       expect(calls, 1);
+    });
+
+    testWidgets('notes opened in English show progress and retry a failed translation', (tester) async {
+      final pending = Completer<Map<String, String>>();
+      var calls = 0;
+      contentTranslatorService.translatorOverride = (fields) {
+        calls++;
+        if (calls == 1) return pending.future;
+        return _dictionaryTranslator(fields);
+      };
+      final db = FakeFirebaseFirestore();
+      await db.collection('notes').doc('retry').set({
+        'subjectId': 'history', 'chapterId': 'chapter',
+        'title': 'शीर्षक', 'contentMarkdown': 'मजकूर',
+        'published': true, 'status': 'published',
+      });
+      await courseLanguageController.select(CourseLanguage.english);
+      await tester.pumpWidget(MaterialApp(home: NotesDetailScreen(
+        subjectTitle: 'History',
+        chapter: const ChapterItem(id: 'chapter', subjectId: 'history', title: 'Topic', order: 0),
+        topicNumber: 1, repository: NotesRepository(firestore: db),
+        mcqRepository: McqRepository(firestore: db), auth: _SignedOutAuth(),
+        slideRepository: TeachingSlideRepository(firestore: db),
+        pyqRepository: PyqRepository(firestore: db),
+      )));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Translating note to English...'), findsOneWidget);
+      pending.completeError(StateError('offline'));
+      await tester.pumpAndSettle();
+      expect(find.text('Retry English'), findsOneWidget);
+      await tester.tap(find.text('Retry English'));
+      await tester.pumpAndSettle();
+      expect(find.text('Title'), findsOneWidget);
+      expect(find.text('Retry English'), findsNothing);
+      expect(calls, 2);
+    });
+
+    testWidgets('planner task switches and translates subject, topic and reason', (tester) async {
+      contentTranslatorService.translatorOverride = _dictionaryTranslator;
+      await tester.pumpWidget(MaterialApp(home: Scaffold(
+        appBar: AppBar(bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(48), child: CourseLanguageToggle())),
+        body: const DailyPlannerTaskCard(task: DailyPlanTask(
+          id: 'task', type: DailyPlanTaskType.study, subject: 'राज्यशास्त्र',
+          topic: 'धडा', reason: 'सराव', durationMinutes: 30,
+        )),
+      )));
+      expect(find.text('Study · धडा'), findsOneWidget);
+      await tester.tap(find.text('English'));
+      await tester.pumpAndSettle();
+      expect(find.text('Study · Lesson'), findsOneWidget);
+      expect(find.textContaining('Polity · 30 min'), findsOneWidget);
+      expect(find.textContaining('Practice'), findsOneWidget);
+      await tester.tap(find.text('Marathi'));
+      await tester.pump();
+      expect(find.text('Study · धडा'), findsOneWidget);
+    });
+
+    testWidgets('mistake book translates list and practice without changing answers', (tester) async {
+      contentTranslatorService.translatorOverride = _dictionaryTranslator;
+      final db = FakeFirebaseFirestore();
+      await db.doc('students/student/mistakeBook/one').set({
+        'questionText': 'प्रश्न', 'options': ['एक', 'दोन'], 'correctIndex': 0,
+        'explanation': 'कारण', 'subjectId': 'polity', 'subjectName': 'राज्यशास्त्र',
+        'status': 'wrong', 'mistakeCount': 1, 'isMastered': false,
+      });
+      await tester.pumpWidget(MaterialApp(home: MistakeBookScreen(
+        uid: 'student', repository: MistakeBookRepository(firestore: db),
+        canAccessPaidContent: (_) async => true,
+      )));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('English'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Question'), 300, scrollable: find.byType(Scrollable).first);
+      expect(find.text('Question'), findsOneWidget);
+      expect(find.textContaining('Polity'), findsWidgets);
+      await tester.tap(find.text('Question'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('A. One'), 250, scrollable: find.byType(Scrollable).first);
+      expect(find.text('A. One'), findsOneWidget);
+      expect(find.text('Reason'), findsOneWidget);
+      await tester.scrollUntilVisible(find.textContaining('Practice Mistakes'), -300, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.textContaining('Practice Mistakes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Question'), findsOneWidget);
+      expect(find.text('A. One'), findsOneWidget);
+      await tester.tap(find.text('Marathi'));
+      await tester.pump();
+      expect(find.text('प्रश्न'), findsOneWidget);
+      expect(find.text('A. एक'), findsOneWidget);
+    });
+
+    testWidgets('weakness tracker translates topic, subject and actions', (tester) async {
+      contentTranslatorService.translatorOverride = _dictionaryTranslator;
+      await tester.pumpWidget(MaterialApp(home: AiWeaknessTrackerScreen(
+        uid: 'student', tracker: _WeaknessTracker(), canAccessPaidContent: (_) async => true,
+      )));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('English'));
+      await tester.pumpAndSettle();
+      expect(find.text('Polity → Lesson'), findsOneWidget);
+      expect(find.text('Practice'), findsWidgets);
+      expect(find.text('Time: 1 min'), findsOneWidget);
+      await tester.tap(find.text('Marathi'));
+      await tester.pump();
+      expect(find.text('राज्यशास्त्र → धडा'), findsOneWidget);
     });
 
     testWidgets('switches subject headings and back, and persists the choice', (tester) async {

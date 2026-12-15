@@ -3,12 +3,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/admin/auth/admin_auth_gate.dart';
-import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/daily_study_plan.dart';
 import 'package:mpsc_combine_ai/models/student_profile.dart';
 import 'package:mpsc_combine_ai/models/continue_session.dart';
 import 'package:mpsc_combine_ai/models/study_goal.dart';
-import 'package:mpsc_combine_ai/models/subject_item.dart';
 import 'package:mpsc_combine_ai/screens/ai_teacher_hub_screen.dart';
 import 'package:mpsc_combine_ai/screens/auth/auth_gate.dart';
 import 'package:mpsc_combine_ai/screens/auth/profile_screen.dart';
@@ -16,9 +14,9 @@ import 'package:mpsc_combine_ai/screens/courses/courses_tab_screen.dart';
 import 'package:mpsc_combine_ai/screens/crash_course/group_c_crash_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/current_affairs_screen.dart';
 import 'package:mpsc_combine_ai/screens/home/home_main_features.dart';
+import 'package:mpsc_combine_ai/screens/home/home_group_c_subjects.dart';
 import 'package:mpsc_combine_ai/widgets/home_featured_cards.dart';
 import 'package:mpsc_combine_ai/screens/home/home_upgrade_sections.dart';
-import 'package:mpsc_combine_ai/screens/live_classes/live_classes_home_screen.dart';
 import 'package:mpsc_combine_ai/screens/mcq_practice_screen.dart';
 import 'package:mpsc_combine_ai/screens/mistake_book_screen.dart';
 import 'package:mpsc_combine_ai/screens/mock_tests_screen.dart';
@@ -26,15 +24,14 @@ import 'package:mpsc_combine_ai/screens/my_performance_screen.dart';
 import 'package:mpsc_combine_ai/screens/notifications/notifications_inbox_screen.dart';
 import 'package:mpsc_combine_ai/screens/pyq_screen.dart';
 import 'package:mpsc_combine_ai/screens/revision/revision_hub_screen.dart';
+import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/search/global_search_screen.dart';
 import 'package:mpsc_combine_ai/screens/study_goal_screen.dart';
 import 'package:mpsc_combine_ai/screens/subject_notes_screen.dart';
 import 'package:mpsc_combine_ai/screens/tests/tests_tab_screen.dart';
-import 'package:mpsc_combine_ai/screens/topic_list_screen.dart';
 import 'package:mpsc_combine_ai/screens/videos_screen.dart';
 import 'package:mpsc_combine_ai/models/notification_item.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
-import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/notification_repository.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
@@ -44,6 +41,7 @@ import 'package:mpsc_combine_ai/theme/app_theme.dart';
 import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 import 'package:mpsc_combine_ai/widgets/app_brand_logo.dart';
 import 'package:mpsc_combine_ai/widgets/firebase_initializer.dart';
+import 'package:mpsc_combine_ai/widgets/course_language.dart';
 
 void main() {
   // Required for Flutter web plugins / Firebase before first frame.
@@ -249,12 +247,14 @@ class HomeScreen extends StatefulWidget {
     super.key,
     required this.onSnack,
     required this.onNavigateToTab,
+    this.currentUid,
   });
 
   final void Function(String message) onSnack;
 
   /// Switches the bottom-nav tab (used by the Profile card below).
   final void Function(int tabIndex) onNavigateToTab;
+  final String? Function()? currentUid;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -263,6 +263,9 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   StudentProfile? _profile;
   bool _isLoadingProfile = true;
+  String? get _uid => widget.currentUid != null
+      ? widget.currentUid!()
+      : authService.currentUser?.uid;
 
   @override
   void initState() {
@@ -271,7 +274,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadProfile() async {
-    final uid = authService.currentUser?.uid;
+    final uid = _uid;
     if (uid == null) {
       if (mounted) setState(() => _isLoadingProfile = false);
       return;
@@ -385,11 +388,6 @@ class _HomeScreenState extends State<HomeScreen> {
         screen: RevisionHubScreen(),
       ),
       const FeatureItem(
-        title: 'Live Classes',
-        icon: Icons.live_tv_rounded,
-        screen: LiveClassesHomeScreen(),
-      ),
-      const FeatureItem(
         title: 'My Progress',
         icon: Icons.insights_rounded,
         screen: MyPerformanceScreen(),
@@ -417,7 +415,16 @@ class _HomeScreenState extends State<HomeScreen> {
           child: CustomScrollView(
             slivers: [
               SliverToBoxAdapter(
-                child: _HomeHeader(horizontalPadding: horizontalPadding),
+                child: _HomeHeader(horizontalPadding: horizontalPadding, uid: _uid),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(horizontalPadding, 12, horizontalPadding, 0),
+                  child: const Align(
+                    alignment: Alignment.centerRight,
+                    child: CourseLanguageToggle(),
+                  ),
+                ),
               ),
               SliverToBoxAdapter(
                 child: Padding(
@@ -476,7 +483,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   child: Builder(
                     builder: (context) {
-                      final uid = authService.currentUser?.uid;
+                      final uid = _uid;
                       if (uid == null) {
                         return _DailyTargetAndStreak(
                           onTap: () => widget.onSnack(
@@ -519,7 +526,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   child: Builder(
                     builder: (context) {
-                      final uid = authService.currentUser?.uid;
+                      final uid = _uid;
                       if (uid == null) {
                         return _ContinueStudyingHero(
                           onResume: () => widget.onNavigateToTab(1),
@@ -611,7 +618,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(horizontalPadding, 16, horizontalPadding, 0),
                   child: Builder(builder: (context) {
-                    final uid = authService.currentUser?.uid;
+                    final uid = _uid;
                     return uid == null ? const SizedBox.shrink() : MistakeBookEntry(uid: uid);
                   }),
                 ),
@@ -686,7 +693,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         onPressed: () {
                           Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (_) => const SubjectNotesScreen(),
+                              builder: (_) => const GroupCRevisionCourseScreen(),
                             ),
                           );
                         },
@@ -697,91 +704,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 112,
-                  child: StreamBuilder<List<SubjectItem>>(
-                    stream: notesRepository.watchPublishedSubjects(
-                      examId: kGroupBCombinedExamId,
-                    ),
-                    builder: (context, snapshot) {
-                      if (snapshot.hasError) {
-                        return Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            horizontalPadding,
-                            12,
-                            horizontalPadding,
-                            0,
-                          ),
-                          child: Text(
-                            'Subjects could not be loaded. Please try again.',
-                            style: const TextStyle(
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        );
-                      }
-                      final subjects = snapshot.data ?? const <SubjectItem>[];
-                      if (!snapshot.hasData) {
-                        return const Center(
-                          child: SizedBox(
-                            width: 28,
-                            height: 28,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        );
-                      }
-                      if (subjects.isEmpty) {
-                        return Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            horizontalPadding,
-                            12,
-                            horizontalPadding,
-                            0,
-                          ),
-                          child: Text(
-                            'No published subjects yet.',
-                            style: Theme.of(context).textTheme.bodyMedium
-                                ?.copyWith(color: AppColors.textSecondary),
-                          ),
-                        );
-                      }
-                      return ListView.separated(
-                        padding: EdgeInsets.fromLTRB(
-                          horizontalPadding,
-                          12,
-                          horizontalPadding,
-                          0,
-                        ),
-                        scrollDirection: Axis.horizontal,
-                        itemCount: subjects.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 10),
-                        itemBuilder: (context, index) {
-                          final subject = subjects[index];
-                          return ActionChip(
-                            avatar: Icon(
-                              subject.icon,
-                              size: 18,
-                              color: AppColors.navy,
-                            ),
-                            label: Text(subject.title),
-                            onPressed: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) =>
-                                      TopicListScreen(subject: subject),
-                                ),
-                              );
-                            },
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
+                child: HomeGroupCSubjectChips(horizontalPadding: horizontalPadding),
               ),
               SliverToBoxAdapter(
                 child: HomeUpgradeSections(
                   horizontalPadding: horizontalPadding,
+                  uid: _uid,
                 ),
               ),
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
@@ -799,11 +727,13 @@ class _HomeScreenState extends State<HomeScreen> {
 /// `students/{uid}/inbox` stream the [NotificationsInboxScreen] reads —
 /// so it updates instantly whenever the Admin Panel sends a notification.
 class _NotificationsBellButton extends StatelessWidget {
-  const _NotificationsBellButton();
+  const _NotificationsBellButton({this.uid});
+
+  final String? uid;
 
   @override
   Widget build(BuildContext context) {
-    final uid = authService.currentUser?.uid;
+    final uid = this.uid;
     return IconButton(
       onPressed: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -859,9 +789,10 @@ class _NotificationsBellButton extends StatelessWidget {
 }
 
 class _HomeHeader extends StatelessWidget {
-  const _HomeHeader({required this.horizontalPadding});
+  const _HomeHeader({required this.horizontalPadding, this.uid});
 
   final double horizontalPadding;
+  final String? uid;
 
   @override
   Widget build(BuildContext context) {
@@ -917,7 +848,7 @@ class _HomeHeader extends StatelessWidget {
                     ],
                   ),
                 ),
-                const _NotificationsBellButton(),
+                _NotificationsBellButton(uid: uid),
               ],
             ),
           ],

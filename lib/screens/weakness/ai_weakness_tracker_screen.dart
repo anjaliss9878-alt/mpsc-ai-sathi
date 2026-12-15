@@ -19,6 +19,8 @@ import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
+import 'package:mpsc_combine_ai/widgets/course_language.dart';
+import 'package:mpsc_combine_ai/utils/course_labels.dart';
 
 /// Student weakness overview from real tests + classroom quizzes + syllabus.
 class AiWeaknessTrackerScreen extends StatefulWidget {
@@ -86,7 +88,10 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
   Widget build(BuildContext context) {
     final uid = _uid;
     return Scaffold(
-      appBar: AppBar(title: const Text('AI Weakness Tracker')),
+      appBar: AppBar(
+        title: const Text('AI Weakness Tracker'),
+        bottom: const PreferredSize(preferredSize: Size.fromHeight(48), child: CourseLanguageToggle()),
+      ),
       body: uid == null
           ? const ErrorState(message: 'Sign in to view your weakness analysis.')
           : FutureBuilder<bool>(
@@ -394,8 +399,9 @@ class _OverviewCard extends StatelessWidget {
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
             if (analysis.timeSpentSeconds > 0)
-              Text(
+              CourseText(
                 'वेळ: ${(analysis.timeSpentSeconds / 60).round()} मि',
+                english: 'Time: ${(analysis.timeSpentSeconds / 60).round()} min',
                 style: const TextStyle(color: AppColors.textSecondary),
               ),
             if (analysis.diagnosticComparisons.isNotEmpty) ...[
@@ -405,7 +411,7 @@ class _OverviewCard extends StatelessWidget {
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
               for (final line in analysis.diagnosticComparisons)
-                Text(
+                CourseDynamicText(
                   line,
                   style: const TextStyle(color: AppColors.textSecondary),
                 ),
@@ -446,7 +452,7 @@ class _WeakAreaCard extends StatelessWidget {
                 _BandChip(band: topic.band),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
+                  child: CourseDynamicText(
                     topic.subjectTitle.isEmpty
                         ? topic.label
                         : '${topic.subjectTitle} → ${topic.label}',
@@ -487,7 +493,7 @@ class _WeakAreaCard extends StatelessWidget {
                         )
                         .take(3))
                   ActionChip(
-                    label: Text(
+                    label: CourseDynamicText(
                       action.label,
                       style: const TextStyle(fontSize: 12),
                     ),
@@ -528,7 +534,7 @@ class _SubjectGroups extends StatelessWidget {
                 for (final s in rows)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(
+                    child: CourseDynamicText(
                       s.diagnosticPercent == null
                           ? '${s.subjectTitle}: ${s.accuracyPercent.round()}% '
                                 '(${s.correct}/${s.attempted}) · ${s.trend.label}'
@@ -565,11 +571,11 @@ class _TopicTile extends StatelessWidget {
       child: Column(
         children: [
           ListTile(
-            title: Text(
+            title: CourseDynamicText(
               topic.label,
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
-            subtitle: Text(
+            subtitle: CourseDynamicText(
               topic.hasPerformance
                   ? '${topic.subjectTitle.isEmpty ? '' : '${topic.subjectTitle} · '}'
                         'Overall ${topic.accuracyPercent.round()}% · '
@@ -635,7 +641,7 @@ class _SyllabusMix extends StatelessWidget {
                 )
               else
                 for (final t in items)
-                  Text(
+                  CourseDynamicText(
                     '${t.subjectTitle} → ${t.label} (${t.accuracyPercent.round()}%)',
                   ),
             ],
@@ -687,8 +693,8 @@ class _ActionsList extends StatelessWidget {
                 Icons.chevron_right_rounded,
                 color: AppColors.orange,
               ),
-              title: Text(action.label),
-              subtitle: Text(topic.label),
+              title: CourseDynamicText(action.label),
+              subtitle: CourseDynamicText(topic.label),
               onTap: () => onAction(action, topic),
             ),
       ],

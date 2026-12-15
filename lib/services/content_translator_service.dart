@@ -15,6 +15,11 @@ typedef CourseTranslator =
 bool needsCourseTranslation(String value) =>
     RegExp(r'[\u0900-\u097f]').hasMatch(value);
 
+bool _isTranslated(String? value, String source) =>
+    value != null &&
+    value.trim().isNotEmpty &&
+    (!needsCourseTranslation(source) || value.trim() != source.trim());
+
 /// `{question, option0..N, explanation}` payload shared by MCQs and PYQs.
 Map<String, String> courseQuestionFields(
   String question,
@@ -108,8 +113,8 @@ class ContentTranslatorService {
       } else {
         final key = _key(id, entry.key, entry.value);
         final cached = _memory[key] ?? prefs?.getString(key);
-        if (cached != null && cached.trim().isNotEmpty) {
-          _memory[key] = cached;
+        if (_isTranslated(cached, entry.value)) {
+          _memory[key] = cached!;
           result[entry.key] = cached;
         } else {
           missing[entry.key] = entry.value;
@@ -125,14 +130,16 @@ class ContentTranslatorService {
         requestKey,
         () => _translateChunked(missing),
       );
+      failed = missing.entries.any((entry) =>
+          !_isTranslated(translated[entry.key], entry.value));
       for (final entry in missing.entries) {
         final value = translated[entry.key];
-        if (value == null || value.trim().isEmpty) {
+        if (!_isTranslated(value, entry.value)) {
           result[entry.key] = entry.value;
-          failed = true;
           continue;
         }
-        result[entry.key] = value;
+        result[entry.key] = value!;
+        if (failed) continue;
         final key = _key(id, entry.key, entry.value);
         _memory[key] = value;
         try {

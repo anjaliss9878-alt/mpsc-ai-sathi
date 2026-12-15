@@ -23,6 +23,8 @@ import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
+import 'package:mpsc_combine_ai/widgets/course_language.dart';
+import 'package:mpsc_combine_ai/utils/course_labels.dart';
 
 /// Today's personalized plan: prefs, generate, complete / skip / reschedule.
 class DailyPlannerTab extends StatefulWidget {
@@ -584,7 +586,7 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
                             for (final n in plan.adaptationNotes)
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 4),
-                                child: Text(
+                                child: CourseDynamicText(
                                   '• $n',
                                   style: const TextStyle(
                                     color: AppColors.textSecondary,
@@ -620,7 +622,7 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
                     )
                   else
                     for (final task in plan.remainingTasks)
-                      _TaskCard(
+                      DailyPlannerTaskCard(
                         task: task,
                         onOpen: () => _openTask(task),
                         onComplete: () => _complete(task, plan.dateKey),
@@ -642,7 +644,7 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
                     )
                   else
                     for (final task in plan.completedTasks)
-                      _TaskCard(
+                      DailyPlannerTaskCard(
                         task: task,
                         done: true,
                         onComplete: () => _uncomplete(task, plan.dateKey),
@@ -708,8 +710,8 @@ class PlannerHistoryTab extends StatelessWidget {
                             : Icons.circle_outlined,
                         color: task.isDone ? Colors.green : AppColors.navy,
                       ),
-                      title: Text('${task.typeLabel}: ${task.topic}'),
-                      subtitle: Text(
+                      title: CourseDynamicText('${task.typeLabel}: ${task.topic}'),
+                      subtitle: CourseDynamicText(
                         '${task.subject} · ${task.durationMinutes} min'
                         '${task.status == DailyPlanTaskStatus.skipped ? ' · skip' : ''}'
                         '${task.status == DailyPlanTaskStatus.rescheduled ? ' → ${task.rescheduledToDateKey}' : ''}',
@@ -950,8 +952,9 @@ class _MiniStat extends StatelessWidget {
   }
 }
 
-class _TaskCard extends StatelessWidget {
-  const _TaskCard({
+class DailyPlannerTaskCard extends StatelessWidget {
+  const DailyPlannerTaskCard({
+    super.key,
     required this.task,
     this.done = false,
     this.onOpen,
@@ -969,7 +972,12 @@ class _TaskCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return CourseTranslatedContent(
+      id: 'planner-task:${task.id}',
+      original: {'topic': task.topic, 'subject': task.subject, 'reason': task.reason},
+      english: {'subject': localizeCourseText(task.subject) == task.subject
+          ? '' : localizeCourseText(task.subject)},
+      builder: (context, text, _) => Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 10, 8, 8),
         child: Column(
@@ -982,16 +990,17 @@ class _TaskCard extends StatelessWidget {
                 onChanged: onComplete == null ? null : (_) => onComplete!(),
               ),
               title: Text(
-                '${task.typeLabel} · ${task.topic}',
+                '${task.typeLabel} · ${text['topic']}',
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               subtitle: Text(
-                '${task.subject} · ${task.durationMinutes} min · ${task.priorityLabel}'
+                '${text['subject']} · ${task.durationMinutes} min · ${task.priorityLabel}'
                 ' · ${task.statusLabel}'
-                '${task.reason.isEmpty ? '' : ' · ${task.reason}'}',
+                '${task.reason.isEmpty ? '' : ' · ${text['reason']}'}',
               ),
               onTap: onOpen,
             ),
+            const TranslatingIndicator(),
             if (!done)
               OverflowBar(
                 alignment: MainAxisAlignment.end,
@@ -1010,7 +1019,7 @@ class _TaskCard extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -1042,17 +1051,17 @@ class _WeeklyReviewCard extends StatelessWidget {
               ),
             ),
             if (weekly.weakSubjects.isNotEmpty)
-              Text(
+              CourseDynamicText(
                 'Weak: ${weekly.weakSubjects.join(', ')}',
                 style: const TextStyle(color: AppColors.textSecondary),
               ),
             if (weekly.strongSubjects.isNotEmpty)
-              Text(
+              CourseDynamicText(
                 'Strong: ${weekly.strongSubjects.join(', ')}',
                 style: const TextStyle(color: AppColors.textSecondary),
               ),
             if (weekly.nextPriorities.isNotEmpty)
-              Text(
+              CourseDynamicText(
                 'Next week: ${weekly.nextPriorities.join(', ')}',
                 style: const TextStyle(color: AppColors.textSecondary),
               ),

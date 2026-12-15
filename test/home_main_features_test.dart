@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mpsc_combine_ai/main.dart';
+import 'package:mpsc_combine_ai/models/chapter_item.dart';
+import 'package:mpsc_combine_ai/models/subject_item.dart';
 import 'package:mpsc_combine_ai/screens/ai_teacher_hub_screen.dart';
 import 'package:mpsc_combine_ai/screens/ai_teacher_classroom/ai_teacher_classroom_screen.dart';
 import 'package:mpsc_combine_ai/screens/ai_teacher_screen.dart';
 import 'package:mpsc_combine_ai/screens/current_affairs_screen.dart';
 import 'package:mpsc_combine_ai/screens/home/home_main_features.dart';
+import 'package:mpsc_combine_ai/screens/home/home_group_c_subjects.dart';
 import 'package:mpsc_combine_ai/screens/jobs/job_alerts_screen.dart';
 import 'package:mpsc_combine_ai/screens/practice/smart_practice_test_series_screen.dart';
 import 'package:mpsc_combine_ai/screens/pyq_screen.dart';
@@ -14,6 +18,9 @@ import 'package:mpsc_combine_ai/screens/syllabus/syllabus_tracker_screen.dart';
 import 'package:mpsc_combine_ai/screens/videos_screen.dart';
 import 'package:mpsc_combine_ai/screens/weakness/ai_weakness_tracker_screen.dart';
 import 'package:mpsc_combine_ai/utils/feature_flags.dart';
+import 'package:mpsc_combine_ai/services/course_language_controller.dart';
+import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test('AI Video Home exposure follows its feature flag', () {
@@ -33,7 +40,7 @@ void main() {
       homeMainFeatures().any(
         (feature) => feature.id == MainFeatureId.videoLibrary,
       ),
-      isTrue,
+      isFalse,
     );
   });
 
@@ -99,7 +106,8 @@ void main() {
       find.text('On-Demand AI Video'),
       enableAiVideoFeature ? findsOneWidget : findsNothing,
     );
-    expect(find.text('Study Videos'), findsOneWidget);
+    expect(find.text('Study Videos'), findsNothing);
+    expect(find.text('Job Alerts'), findsNothing);
   });
 
   testWidgets('Main Features grid fits a phone-width Home layout', (
@@ -143,8 +151,8 @@ void main() {
     final visible = homeMainFeatures();
     expect(visible[0].buildScreen(), isA<StudyPlannerScreen>());
     expect(visible[1].buildScreen(), isA<AiWeaknessTrackerScreen>());
-    expect(visible[2].buildScreen(), isA<JobAlertsScreen>());
-    expect(visible[3].buildScreen(), isA<VideosScreen>());
+    expect(visible.any((feature) => feature.id == MainFeatureId.jobAlerts), isFalse);
+    expect(visible.any((feature) => feature.id == MainFeatureId.videoLibrary), isFalse);
   });
 
   test('other existing feature screens remain available', () {
@@ -158,38 +166,16 @@ void main() {
     expect(kMainFeatures[6].buildScreen(), isA<SyllabusTrackerScreen>());
     expect(kMainFeatures[8].buildScreen(), isA<AiTeacherHubScreen>());
     expect(
+      kMainFeatures.firstWhere((feature) => feature.id == MainFeatureId.jobAlerts).buildScreen(),
+      isA<JobAlertsScreen>(),
+    );
+    expect(
       kMainFeatures
           .firstWhere((feature) => feature.id == MainFeatureId.videoLibrary)
           .buildScreen(),
       isA<VideosScreen>(),
     );
     expect(kMainFeatures.last.buildScreen(), isA<StudyContentScreen>());
-  });
-
-  testWidgets('tapping Job Alerts opens the Job Alerts screen', (tester) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: HomeMainFeaturesSection(),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    await tester.ensureVisible(
-      find.byKey(const ValueKey<String>('main-feature-jobAlerts')),
-    );
-    await tester.tap(
-      find.byKey(const ValueKey<String>('main-feature-jobAlerts')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.byType(JobAlertsScreen), findsOneWidget);
-    expect(find.text('Coming Soon'), findsNothing);
   });
 
   testWidgets('every Main Feature card is tappable', (tester) async {
@@ -235,5 +221,116 @@ void main() {
     expect(find.text('Coming Soon'), findsNothing);
     expect(find.text('Smart Practice'), findsOneWidget);
     expect(find.text('Test Series'), findsOneWidget);
+  });
+
+  testWidgets('Home shows Group C subjects and a non-clickable upcoming banner',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await courseLanguageController.select(CourseLanguage.marathi);
+    addTearDown(() => courseLanguageController.select(CourseLanguage.marathi));
+    tester.view.physicalSize = const Size(1200, 5000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: HomeScreen(
+        onSnack: (_) {},
+        onNavigateToTab: (_) {},
+        currentUid: () => null,
+      )),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Live Classes'), findsNothing);
+    expect(find.text('Study Videos'), findsNothing);
+    expect(find.text('Job Alerts'), findsNothing);
+    expect(find.text('Personalized Daily Planner'), findsOneWidget);
+    expect(find.text('AI Weakness Tracker'), findsOneWidget);
+    expect(find.text('Continue Studying'), findsOneWidget);
+    expect(find.text('General Ability Test'), findsNothing);
+    expect(find.textContaining('0/390 topics'), findsNothing);
+
+    for (final subject in homeGroupCSubjects) {
+      final row = find.byKey(ValueKey('home-progress-${subject.id}'));
+      expect(row, findsOneWidget);
+      expect(find.descendant(of: row, matching: find.text(subject.marathi)), findsOneWidget);
+    }
+
+    final banner = find.byKey(const ValueKey('home-upcoming-batches'));
+    expect(find.text('Upcoming Batches — Coming Soon'), findsOneWidget);
+    expect(find.text('MPSC Combine Group B & Rajyaseva 2027 batches launching soon.'), findsOneWidget);
+    expect(find.descendant(of: banner, matching: find.byType(InkWell)), findsNothing);
+
+    await tester.tap(find.text('English'));
+    await tester.pumpAndSettle();
+    for (final subject in homeGroupCSubjects) {
+      final row = find.byKey(ValueKey('home-progress-${subject.id}'));
+      expect(find.descendant(of: row, matching: find.text(subject.english)), findsOneWidget);
+    }
+    await tester.tap(find.text('Marathi'));
+    await tester.pumpAndSettle();
+    expect(find.text('राज्यशास्त्र'), findsWidgets);
+  });
+
+  testWidgets('Group C progress combines maths and reasoning topics',
+      (tester) async {
+    SyllabusTopicProgress topic(String id, SyllabusTopicStatus status) =>
+        SyllabusTopicProgress(
+          subject: SubjectItem(id: id, title: id, subtitle: '', iconName: '', order: 0),
+          chapter: ChapterItem(id: id, subjectId: id, title: id, order: 0),
+          status: status,
+        );
+    final opened = <String>[];
+    final snapshot = SyllabusProgressSnapshot(topics: [
+      topic('group_c_prelims_ankganit', SyllabusTopicStatus.completed),
+      topic('group_c_prelims_buddhibatta', SyllabusTopicStatus.pending),
+      topic('mpsc_group_b_mains_paper1_marathi', SyllabusTopicStatus.completed),
+    ]);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: HomeGroupCProgress(
+        snapshot: snapshot,
+        onOpen: (subject) => opened.add(subject.id),
+      )),
+    ));
+    final aptitude = find.byKey(const ValueKey('home-progress-aptitude'));
+    final bar = tester.widget<LinearProgressIndicator>(
+      find.descendant(of: aptitude, matching: find.byType(LinearProgressIndicator)),
+    );
+    expect(bar.value, 0.5);
+    expect(find.descendant(
+      of: find.byKey(const ValueKey('home-progress-polity')),
+      matching: find.text('—'),
+    ), findsOneWidget);
+    await tester.tap(aptitude);
+    expect(opened, ['aptitude']);
+    expect(homeGroupCSubjects.every((subject) => subject.courseSubject.id == subject.id), isTrue);
+  });
+
+  testWidgets('each Group C subject chip opens its corresponding subject',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await courseLanguageController.select(CourseLanguage.english);
+    addTearDown(() => courseLanguageController.select(CourseLanguage.marathi));
+    tester.view.physicalSize = const Size(1800, 400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final opened = <String>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: HomeGroupCSubjectChips(
+          horizontalPadding: 16,
+          onOpen: (subject) => opened.add(subject.courseSubject.id),
+        ),
+      ),
+    ));
+    for (final subject in homeGroupCSubjects) {
+      final chip = find.byKey(ValueKey('home-subject-${subject.id}'));
+      expect(find.descendant(of: chip, matching: find.text(subject.english)), findsOneWidget);
+      await tester.tap(chip);
+    }
+    expect(opened, homeGroupCSubjects.map((subject) => subject.id).toList());
   });
 }

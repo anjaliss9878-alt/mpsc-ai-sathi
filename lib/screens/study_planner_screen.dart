@@ -10,6 +10,7 @@ import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/study_planner_service.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/widgets/course_language.dart';
 
 class StudyPlannerScreen extends StatelessWidget {
   const StudyPlannerScreen({super.key});
@@ -21,7 +22,11 @@ class StudyPlannerScreen extends StatelessWidget {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Study Planner'),
-          bottom: const TabBar(
+          bottom: const PreferredSize(
+            preferredSize: Size.fromHeight(96),
+            child: Column(children: [
+            CourseLanguageToggle(),
+            TabBar(
             labelColor: Colors.white,
             unselectedLabelColor: Colors.white70,
             indicatorColor: AppColors.sky,
@@ -30,7 +35,8 @@ class StudyPlannerScreen extends StatelessWidget {
               Tab(text: 'History'),
               Tab(text: 'Week'),
             ],
-          ),
+            ),
+          ])),
         ),
         body: const TabBarView(
           children: [
@@ -202,7 +208,7 @@ class _WeeklyPlannerTabState extends State<_WeeklyPlannerTab> {
                       ),
                     )
                   else ...[
-                    Text(
+                    CourseDynamicText(
                       plan.title,
                       style: Theme.of(context)
                           .textTheme
@@ -211,7 +217,7 @@ class _WeeklyPlannerTabState extends State<_WeeklyPlannerTab> {
                     ),
                     if (plan.summary.isNotEmpty) ...[
                       const SizedBox(height: 6),
-                      Text(
+                      CourseDynamicText(
                         plan.summary,
                         style: const TextStyle(color: AppColors.textSecondary),
                       ),
@@ -230,7 +236,7 @@ class _WeeklyPlannerTabState extends State<_WeeklyPlannerTab> {
                         dense: true,
                         leading: const Icon(Icons.flag_rounded,
                             color: AppColors.orange),
-                        title: Text(g),
+                        title: CourseDynamicText(g),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -245,7 +251,7 @@ class _WeeklyPlannerTabState extends State<_WeeklyPlannerTab> {
                     ...plan.dailySlots.map(
                       (day) => Card(
                         child: ExpansionTile(
-                          title: Text(
+                          title: CourseDynamicText(
                             day.dayLabel,
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
@@ -257,7 +263,7 @@ class _WeeklyPlannerTabState extends State<_WeeklyPlannerTab> {
                                     Icons.schedule_rounded,
                                     color: AppColors.navy,
                                   ),
-                                  title: Text(slot),
+                                  title: CourseDynamicText(slot),
                                 ),
                               )
                               .toList(),
@@ -278,7 +284,7 @@ class _WeeklyPlannerTabState extends State<_WeeklyPlannerTab> {
                           dense: true,
                           leading: const Icon(Icons.notifications_active_rounded,
                               color: AppColors.navy),
-                          title: Text(r),
+                          title: CourseDynamicText(r),
                         ),
                       ),
                     ],

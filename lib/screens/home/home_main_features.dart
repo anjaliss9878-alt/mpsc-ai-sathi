@@ -152,9 +152,7 @@ void openMainFeature(BuildContext context, MainFeatureSpec feature) {
 const List<MainFeatureId> kHomeMainFeatureIds = [
   MainFeatureId.dailyPlanner,
   MainFeatureId.weaknessTracker,
-  MainFeatureId.jobAlerts,
   if (enableAiVideoFeature) MainFeatureId.onDemandAiVideo,
-  MainFeatureId.videoLibrary,
 ];
 
 List<MainFeatureSpec> homeMainFeatures() => [

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mpsc_combine_ai/services/course_language_controller.dart';
+import 'package:mpsc_combine_ai/utils/course_labels.dart';
 
 export 'package:mpsc_combine_ai/services/content_translator_service.dart'
     show courseQuestionFields, courseQuestionEnglish;
@@ -30,13 +31,15 @@ class CourseTranslationScope extends InheritedWidget {
 /// Compact status line: "Translating to English..." while the AI translates,
 /// and a "Retry English" button when it is unavailable (Marathi is shown).
 class TranslatingIndicator extends StatelessWidget {
-  const TranslatingIndicator({super.key});
+  const TranslatingIndicator({super.key, this.loadingMessage = 'Translating to English...'});
+  final String loadingMessage;
 
   @override
   Widget build(BuildContext context) {
     final scope = CourseTranslationScope.maybeOf(context);
     final style = Theme.of(context).textTheme.labelSmall;
-    if (scope == null || scope.loading) {
+    if (scope == null) return const SizedBox.shrink();
+    if (scope.loading) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
@@ -44,7 +47,7 @@ class TranslatingIndicator extends StatelessWidget {
           children: [
             const Icon(Icons.translate_rounded, size: 14),
             const SizedBox(width: 8),
-            Flexible(child: Text('Translating to English...', style: style)),
+            Flexible(child: Text(loadingMessage, style: style)),
           ],
         ),
       );
@@ -95,6 +98,29 @@ class CourseLanguageToggle extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Translates user content while resolving known subject names locally.
+class CourseDynamicText extends StatelessWidget {
+  const CourseDynamicText(this.text, {super.key, this.style});
+  final String text;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => CourseTranslatedContent(
+    id: 'dynamic',
+    original: {'text': text},
+    english: {'text': needsCourseTranslation(localizeCourseText(text))
+        ? '' : localizeCourseText(text)},
+    builder: (context, translated, loading) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(courseText(translated['text']!), style: style),
+        if (!loading) const TranslatingIndicator(),
+      ],
+    ),
+  );
 }
 
 class CourseTranslatedContent extends StatefulWidget {

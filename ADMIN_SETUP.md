@@ -15,6 +15,9 @@ to use it.
   to the configured AI backend for translation. If it is unavailable, the
   original text remains visible. Student devices do not write translations to
   Firestore.
+- The shared language toggle also applies to planner tasks, Mistake Book
+  questions and Weakness Tracker topics and actions. Translations are cached
+  locally; unavailable translations can be retried without changing records.
 - Release mobile apps default to the production AI backend; `/ai/doubt`
   requires a signed-in Firebase user. Translation requests are batched and
   limited to two concurrent backend calls per translator service.

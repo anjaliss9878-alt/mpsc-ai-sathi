@@ -2,31 +2,28 @@ import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/models/ai_lesson.dart';
 import 'package:mpsc_combine_ai/models/daily_study_plan.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
-import 'package:mpsc_combine_ai/models/subject_item.dart';
 import 'package:mpsc_combine_ai/screens/ai_teacher_classroom/ai_teacher_classroom_screen.dart';
 import 'package:mpsc_combine_ai/screens/mcq_practice_screen.dart';
 import 'package:mpsc_combine_ai/screens/revision/revision_hub_screen.dart';
 import 'package:mpsc_combine_ai/screens/study_content/study_content_screen.dart';
 import 'package:mpsc_combine_ai/screens/study_planner_screen.dart';
-import 'package:mpsc_combine_ai/screens/syllabus/syllabus_tracker_screen.dart';
-import 'package:mpsc_combine_ai/screens/topic_list_screen.dart';
+import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.dart';
+import 'package:mpsc_combine_ai/screens/home/home_group_c_subjects.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/ai_lesson_repository.dart';
-import 'package:mpsc_combine_ai/services/ai_teacher_system/lesson_progress_repository.dart';
-import 'package:mpsc_combine_ai/services/auth_service.dart';
-import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 
 class HomeUpgradeSections extends StatelessWidget {
-  const HomeUpgradeSections({super.key, required this.horizontalPadding});
+  const HomeUpgradeSections({super.key, required this.horizontalPadding, this.uid});
 
   final double horizontalPadding;
+  final String? uid;
 
   @override
   Widget build(BuildContext context) {
-    final uid = authService.currentUser?.uid;
+    final uid = this.uid;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -208,77 +205,33 @@ class HomeUpgradeSections extends StatelessWidget {
               ),
             ),
           ],
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              horizontalPadding,
-              24,
-              horizontalPadding,
-              0,
-            ),
-            child: const _MiniTitle('Progress by Subject'),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              horizontalPadding,
-              10,
-              horizontalPadding,
-              0,
-            ),
-            child: StreamBuilder(
-              stream: notesRepository.watchPublishedSubjects(
-                examId: kGroupBCombinedExamId,
-              ),
-              builder: (context, subSnap) {
-                if (subSnap.hasError) return const SizedBox.shrink();
-                final subjects = subSnap.data ?? const <SubjectItem>[];
-                return StreamBuilder(
-                  stream: lessonProgressRepository.watchAll(uid, limit: 40),
-                  builder: (context, progSnap) {
-                    if (progSnap.hasError) return const SizedBox.shrink();
-                    final progress = progSnap.data ?? const [];
-                    if (subjects.isEmpty) {
-                      return const SizedBox.shrink();
-                    }
-                    final bySubject = <String, List<double>>{};
-                    for (final p in progress) {
-                      if (p.subjectId.trim().isEmpty) continue;
-                      bySubject
-                          .putIfAbsent(p.subjectId, () => [])
-                          .add(p.fraction);
-                    }
-                    return Column(
-                      children: [
-                        for (final subject in subjects.take(8))
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: _SubjectProgressRow(
-                              title: subject.title,
-                              value: _avg(bySubject[subject.id] ?? const []),
-                              onTap: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) =>
-                                        TopicListScreen(subject: subject),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                      ],
-                    );
-                  },
-                );
-              },
-            ),
-          ),
         ],
+        Padding(
+          padding: EdgeInsets.fromLTRB(horizontalPadding, 24, horizontalPadding, 0),
+          child: const _MiniTitle('Progress by Subject'),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(horizontalPadding, 10, horizontalPadding, 0),
+          child: uid == null
+              ? const HomeGroupCProgress()
+              : StreamBuilder<SyllabusProgressSnapshot>(
+                  stream: syllabusProgressTracker.watch(uid),
+                  builder: (context, snapshot) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (snapshot.hasError)
+                        const Text('Could not load subject progress.'),
+                      HomeGroupCProgress(snapshot: snapshot.data),
+                    ],
+                  ),
+                ),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(horizontalPadding, 24, horizontalPadding, 0),
+          child: const UpcomingBatchesBanner(),
+        ),
       ],
     );
-  }
-
-  static double _avg(List<double> values) {
-    if (values.isEmpty) return 0;
-    return values.reduce((a, b) => a + b) / values.length;
   }
 }
 
@@ -449,7 +402,7 @@ class _SyllabusProgressCardState extends State<_SyllabusProgressCard> {
     return StreamBuilder<SyllabusProgressSnapshot>(
       stream: _stream,
       builder: (context, snapshot) {
-        final data = snapshot.data;
+        final data = snapshot.data?.forSubjectIds(kGroupCPrelimsSubjectIds);
         final subtitle = snapshot.hasError
             ? 'Could not load progress'
             : data == null
@@ -462,7 +415,7 @@ class _SyllabusProgressCardState extends State<_SyllabusProgressCard> {
           child: InkWell(
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => const SyllabusTrackerScreen(),
+                builder: (_) => const GroupCRevisionCourseScreen(),
               ),
             ),
             child: Padding(
@@ -595,50 +548,3 @@ class _MiniActionCard extends StatelessWidget {
   }
 }
 
-class _SubjectProgressRow extends StatelessWidget {
-  const _SubjectProgressRow({
-    required this.title,
-    required this.value,
-    required this.onTap,
-  });
-
-  final String title;
-  final double value;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
-            const SizedBox(width: 12),
-            SizedBox(
-              width: 88,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
-                  value: value.clamp(0, 1),
-                  minHeight: 6,
-                  backgroundColor: AppColors.navy.withValues(alpha: 0.08),
-                  color: AppColors.orange,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}

@@ -220,7 +220,7 @@ class _GroupCRevisionCourseScreenState
       leading: CircleAvatar(
         child: Icon(Icons.lock_outline_rounded, color: AppColors.gold),
       ),
-      title: Text(title ?? 'Day ${day.day} · ${_dayTitle(day)}'),
+      title: CourseDynamicText(title ?? 'Day ${day.day} · ${_dayTitle(day)}'),
       subtitle: const Text('Unlock Mission 24 Jan access for ₹99'),
       trailing: const Icon(Icons.chevron_right_rounded),
       onTap: onTap,
@@ -377,7 +377,7 @@ class _GroupCRevisionCourseScreenState
             Card(
               child: ListTile(
                 leading: CircleAvatar(child: Text('${day.day}')),
-                title: Text(_dayTitle(day)),
+                title: CourseDynamicText(_dayTitle(day)),
                 subtitle: Text(_daySubtitle(day)),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => _openDay(day),
@@ -625,7 +625,7 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
             return Card(
               child: ExpansionTile(
                 leading: CircleAvatar(child: Text('${day.day}')),
-                title: Text(_dayTitle(day)),
+                title: CourseDynamicText(_dayTitle(day)),
                 subtitle: Text(
                   '$doneCount / $total complete · ${(progress * 100).round()}% · '
                   '${assigned.length} chapters'
@@ -912,7 +912,7 @@ class _GroupCRevisionStudyDayCard extends StatelessWidget {
           return Card(
             child: ListTile(
               leading: const Icon(Icons.error_outline),
-              title: Text('Day ${day.day} · ${day.title}'),
+              title: CourseDynamicText('Day ${day.day} · ${day.title}'),
               subtitle: Text(
                 'Could not load chapters: ${chapterSnapshot.error}',
               ),
@@ -938,7 +938,7 @@ class _GroupCRevisionStudyDayCard extends StatelessWidget {
               return Card(
                 child: ListTile(
                   leading: const Icon(Icons.error_outline),
-                  title: Text('Day ${day.day} · ${day.title}'),
+                  title: CourseDynamicText('Day ${day.day} · ${day.title}'),
                   subtitle: Text('Could not load notes: ${noteSnapshot.error}'),
                 ),
               );
@@ -976,7 +976,7 @@ class _GroupCRevisionStudyDayCard extends StatelessWidget {
                 return Card(
                   child: ExpansionTile(
                     leading: CircleAvatar(child: Text('${day.day}')),
-                    title: Text(_dayTitle(day)),
+                    title: CourseDynamicText(_dayTitle(day)),
                     subtitle: Text(
                       '$doneCount / $total complete · ${(progress * 100).round()}% · '
                       '${chapters.length} chapters'

@@ -3,6 +3,8 @@ import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/mistake_book_repository.dart';
+import 'package:mpsc_combine_ai/utils/course_labels.dart';
+import 'package:mpsc_combine_ai/widgets/course_language.dart';
 
 const _subjects = [
   'All',
@@ -142,12 +144,14 @@ class _MistakeBookScreenState extends State<MistakeBookScreen> {
     final repo = _repository;
     if (uid == null || repo == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Mistake Book / Smart Revision')),
+        appBar: AppBar(title: const Text('Mistake Book / Smart Revision'),
+          bottom: const PreferredSize(preferredSize: Size.fromHeight(48), child: CourseLanguageToggle())),
         body: const Center(child: Text('Sign in to revise your mistakes.')),
       );
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('Mistake Book / Smart Revision')),
+      appBar: AppBar(title: const Text('Mistake Book / Smart Revision'),
+        bottom: const PreferredSize(preferredSize: Size.fromHeight(48), child: CourseLanguageToggle())),
       body: FutureBuilder<bool>(
         future: _paidAccess,
         builder: (context, snapshot) {
@@ -272,22 +276,31 @@ class _MistakeBookScreenState extends State<MistakeBookScreen> {
                       ),
                     ),
                   for (final item in visible)
-                    Card(
+                    CourseTranslatedContent(
+                      id: 'mistake:$uid:${item.questionId}',
+                      original: {
+                        ...courseQuestionFields(item.questionText, item.options, item.explanation),
+                        'subject': item.subjectName,
+                      },
+                      english: {'subject': localizeCourseText(item.subjectName) == item.subjectName
+                          ? '' : localizeCourseText(item.subjectName)},
+                      builder: (context, text, _) => Card(
                       child: ExpansionTile(
-                        title: Text(item.questionText),
+                        title: Text(text['question']!),
                         subtitle: Text(
                           [
-                            if (item.subjectName.isNotEmpty) item.subjectName,
+                            if (item.subjectName.isNotEmpty) text['subject']!,
                             if (item.examYear != null) '${item.examYear}',
                             item.isMastered ? 'Mastered' : item.status,
                             'Missed ${item.mistakeCount} times',
                           ].join(' · '),
                         ),
                         children: [
+                          const TranslatingIndicator(),
                           for (var i = 0; i < item.options.length; i++)
                             ListTile(
                               title: Text(
-                                '${String.fromCharCode(65 + i)}. ${item.options[i]}',
+                                '${String.fromCharCode(65 + i)}. ${text['option$i']}',
                               ),
                               trailing: i == item.correctIndex
                                   ? const Icon(
@@ -299,11 +312,11 @@ class _MistakeBookScreenState extends State<MistakeBookScreen> {
                           if (item.explanation.isNotEmpty)
                             Padding(
                               padding: const EdgeInsets.all(16),
-                              child: Text(item.explanation),
+                              child: Text(text['explanation']!),
                             ),
                         ],
                       ),
-                    ),
+                    )),
                 ],
               );
             },
@@ -367,22 +380,28 @@ class _MistakePracticeScreenState extends State<MistakePracticeScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text('Practice ${_index + 1}/${widget.questions.length}'),
+        bottom: const PreferredSize(preferredSize: Size.fromHeight(48), child: CourseLanguageToggle()),
       ),
-      body: ListView(
+      body: CourseTranslatedContent(
+        id: 'mistake:${widget.uid}:${item.questionId}',
+        original: courseQuestionFields(item.questionText, item.options, item.explanation),
+        english: const {},
+        builder: (context, text, _) => ListView(
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            item.questionText,
+            text['question']!,
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 16),
+          const TranslatingIndicator(),
           for (var i = 0; i < item.options.length; i++)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: OutlinedButton(
                 onPressed: _saving || _answered ? null : () => _answer(i),
                 child: Text(
-                  '${String.fromCharCode(65 + i)}. ${item.options[i]}',
+                  '${String.fromCharCode(65 + i)}. ${text['option$i']}',
                 ),
               ),
             ),
@@ -397,8 +416,8 @@ class _MistakePracticeScreenState extends State<MistakePracticeScreen> {
                   ? 'Correct · Mastered'
                   : 'Review the correct answer',
             ),
-            Text('Answer: ${item.options[item.correctIndex]}'),
-            if (item.explanation.isNotEmpty) Text(item.explanation),
+            Text('Answer: ${text['option${item.correctIndex}']}'),
+            if (item.explanation.isNotEmpty) Text(text['explanation']!),
             const SizedBox(height: 12),
             FilledButton(
               onPressed: () {
@@ -418,7 +437,7 @@ class _MistakePracticeScreenState extends State<MistakePracticeScreen> {
             ),
           ],
         ],
-      ),
+      )),
     );
   }
 }
