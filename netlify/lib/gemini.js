@@ -68,7 +68,7 @@ async function generateContent({ systemPrompt, userText, jsonMode = false }) {
       }
       if (!jsonMode) return text;
       try {
-        return JSON.parse(text);
+        return JSON.parse(text.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim());
       } catch (_) {
         lastError = 'response parsing error';
         continue;

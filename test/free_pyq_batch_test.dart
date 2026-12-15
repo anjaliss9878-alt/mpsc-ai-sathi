@@ -2,18 +2,24 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mpsc_combine_ai/admin/group_c_course_upload_screen.dart';
+import 'package:mpsc_combine_ai/admin/seed/group_c_word_importer.dart';
+import 'package:mpsc_combine_ai/admin/seed/group_c_word_parsers.dart';
+import 'package:mpsc_combine_ai/admin/seed/group_c_year_pyq_parser.dart';
 import 'package:mpsc_combine_ai/models/pyq_item.dart';
 import 'package:mpsc_combine_ai/models/pyq_video_item.dart';
 import 'package:mpsc_combine_ai/models/test_result.dart';
 import 'package:mpsc_combine_ai/screens/free_pyq_batch_screen.dart';
 import 'package:mpsc_combine_ai/screens/pyq_video_player_screen.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
+import 'package:mpsc_combine_ai/services/content_translator_service.dart';
+import 'package:mpsc_combine_ai/services/course_language_controller.dart';
 import 'package:mpsc_combine_ai/services/pyq_repository.dart';
 import 'package:mpsc_combine_ai/services/pyq_video_repository.dart';
 import 'package:mpsc_combine_ai/services/test_result_repository.dart';
 import 'package:mpsc_combine_ai/utils/pyq_subjects.dart';
 import 'package:mpsc_combine_ai/widgets/free_pyq_batch_home_card.dart';
 import 'package:mpsc_combine_ai/widgets/home_featured_cards.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _MemoryPyqRepository extends Fake implements PyqRepository {
   _MemoryPyqRepository(this.items) : _firestore = FakeFirebaseFirestore();
@@ -89,6 +95,94 @@ PyqItem _pyq({
 );
 
 void main() {
+  testWidgets('legacy bilingual PYQs display each language without translation', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await courseLanguageController.select(CourseLanguage.marathi);
+    var calls = 0;
+    contentTranslatorService.translatorOverride = (fields) async {
+      calls++;
+      throw StateError('Unexpected translation');
+    };
+    addTearDown(() async {
+      contentTranslatorService.translatorOverride = null;
+      await courseLanguageController.select(CourseLanguage.marathi);
+    });
+    final item = PyqItem.fromMap({
+      'year': 2025,
+      'question': 'प्रश्न\nQuestion',
+      'options': ['एक\nOne', 'दोन\nTwo'],
+      'correctIndex': 0,
+      'explanation': 'कारण\nReason',
+    }, 'legacy');
+    await tester.pumpWidget(MaterialApp(home: FreePyqQuizScreen(
+      set: FreePyqSet(subject: 'History', year: 2025, examName: 'MPSC', questions: [item]),
+      uid: 'student',
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('1. प्रश्न'), findsOneWidget);
+    expect(find.text('A. एक'), findsOneWidget);
+    expect(find.textContaining('One'), findsNothing);
+    await tester.tap(find.text('English'));
+    await tester.pump();
+    expect(find.text('1. Question'), findsOneWidget);
+    expect(find.text('A. One'), findsOneWidget);
+    expect(find.text('B. Two'), findsOneWidget);
+    expect(find.textContaining('प्रश्न'), findsNothing);
+    expect(find.text('Retry English'), findsNothing);
+    expect(calls, 0);
+    await tester.pumpWidget(MaterialApp(home: FreePyqResultScreen(
+      title: 'History',
+      hasPaidAccess: true,
+      answers: [FreePyqAnswer(item: item, selectedIndex: 0)],
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Explanation: Reason'), findsOneWidget);
+    expect(find.text('Retry English'), findsNothing);
+    expect(calls, 0);
+  });
+
+  test('year imports separate and merge bilingual fields', () async {
+    final db = FakeFirebaseFirestore();
+    final importer = GroupCWordImporter(firestore: db, repo: CrashCourseRepository(firestore: db));
+    final subject = groupCCrashCourseSubjects.first;
+    Future<void> write(String question, List<String> options, String explanation) async {
+      await importer.importYearPyq(
+        YearPyqPaper(detectedYear: 2025, questions: [
+          YearPyqQuestion(number: 1, question: question, options: options, correctIndex: 0, explanation: explanation),
+        ]),
+        year: 2025, subjects: {1: subject}, isFreePreview: true,
+      );
+    }
+    await write('प्रश्न', ['एक', 'दोन', 'तीन', 'चार'], 'कारण');
+    await write('Question', ['One', 'Two', 'Three', 'Four'], 'Reason');
+    final data = (await db.doc('pyqs/grpc_year_pyq_2025_1').get()).data()!;
+    expect(data['question'], 'प्रश्न');
+    expect(data['questionEn'], 'Question');
+    expect(data['options'], ['एक', 'दोन', 'तीन', 'चार']);
+    expect(data['optionsEn'], ['One', 'Two', 'Three', 'Four']);
+    expect(data['explanation'], 'कारण');
+    expect(data['explanationEn'], 'Reason');
+  });
+
+  test('a bilingual Word table stores separate language fields', () async {
+    final paper = parseYearPyqBlocks([
+      const DocxTable([
+        ['No', 'Question', 'A', 'B', 'C', 'D', 'Answer', 'Explanation'],
+        ['1', 'प्रश्न\nQuestion', 'एक\nOne', 'दोन\nTwo', 'तीन\nThree', 'चार\nFour', 'A', 'कारण\nReason'],
+      ]),
+    ], fileName: '2023.docx');
+    final db = FakeFirebaseFirestore();
+    final importer = GroupCWordImporter(firestore: db, repo: CrashCourseRepository(firestore: db));
+    await importer.importYearPyq(paper, year: 2023,
+      subjects: {1: groupCCrashCourseSubjects.first}, isFreePreview: true);
+    final data = (await db.doc('pyqs/grpc_year_pyq_2023_1').get()).data()!;
+    expect(data['question'], 'प्रश्न');
+    expect(data['questionEn'], 'Question');
+    expect(data['options'], ['एक', 'दोन', 'तीन', 'चार']);
+    expect(data['optionsEn'], ['One', 'Two', 'Three', 'Four']);
+    expect(data['explanation'], 'कारण');
+    expect(data['explanationEn'], 'Reason');
+  });
   test(
     'PYQs are dynamically grouped by subject/year without dropping rows',
     () {
@@ -703,7 +797,8 @@ void main() {
         'MPSC COMBINE POLITY PYQ 2018',
       ]);
       expect(
-        (await course.videos('geography').first).map((video) => video.title),
+        (await course.videos('geography').firstWhere((videos) => videos.isNotEmpty))
+            .map((video) => video.title),
         ['Geography 2023 PYQ'],
       );
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
@@ -50,6 +51,12 @@ class ContentTranslation {
   final bool failed;
 }
 
+class _TranslationJob {
+  _TranslationJob(this.fields);
+  final Map<String, String> fields;
+  final completer = Completer<Map<String, String>>();
+}
+
 /// Marathi → English content translation for Notes, MCQs and PYQs.
 ///
 /// Order of resolution per field: stored `*En` value → in-memory cache →
@@ -65,6 +72,9 @@ class ContentTranslatorService {
   final CourseTranslator _translator;
   final Map<String, String> _memory = {};
   final Map<String, Future<Map<String, String>>> _inflight = {};
+  final List<_TranslationJob> _queue = [];
+  int _activeRequests = 0;
+  bool _scheduled = false;
 
   /// Lets widget tests drive the app-wide [contentTranslatorService].
   @visibleForTesting
@@ -203,7 +213,7 @@ class ContentTranslatorService {
     var size = 0;
     Future<void> flush() async {
       if (batch.isEmpty) return;
-      translatedPieces.addAll(await (translatorOverride ?? _translator)(batch));
+      translatedPieces.addAll(await _enqueue(batch));
       batch = {};
       size = 0;
     }
@@ -223,13 +233,68 @@ class ContentTranslatorService {
       if (parts.every((part) => part != null && part.trim().isNotEmpty)) {
         final out = StringBuffer();
         for (var i = 0; i < parts.length; i++) {
-          out.write(parts[i]!.trim());
+          out.write(parts[i]!);
           if (i < parts.length - 1) out.write(entry.value[i].$2);
         }
         result[entry.key] = out.toString();
       }
     }
     return result;
+  }
+
+  Future<Map<String, String>> _enqueue(Map<String, String> fields) {
+    final job = _TranslationJob(fields);
+    _queue.add(job);
+    if (!_scheduled) {
+      _scheduled = true;
+      Timer.run(() {
+        _scheduled = false;
+        _drainQueue();
+      });
+    }
+    return job.completer.future;
+  }
+
+  void _drainQueue() {
+    while (_activeRequests < 2 && _queue.isNotEmpty) {
+      final jobs = <_TranslationJob>[];
+      var size = 0;
+      while (_queue.isNotEmpty && jobs.length < 8) {
+        final next = _queue.first;
+        final nextSize = next.fields.values.fold<int>(0, (n, v) => n + v.length);
+        if (jobs.isNotEmpty && size + nextSize > _maxChunkChars) break;
+        jobs.add(_queue.removeAt(0));
+        size += nextSize;
+      }
+      _activeRequests++;
+      _runBatch(jobs);
+    }
+  }
+
+  Future<void> _runBatch(List<_TranslationJob> jobs) async {
+    try {
+      final merged = <String, String>{};
+      for (var i = 0; i < jobs.length; i++) {
+        for (final entry in jobs[i].fields.entries) {
+          merged[jobs.length == 1 ? entry.key : 'item${i}__${entry.key}'] = entry.value;
+        }
+      }
+      final translated = await (translatorOverride ?? _translator)(merged);
+      for (var i = 0; i < jobs.length; i++) {
+        jobs[i].completer.complete({
+          for (final key in jobs[i].fields.keys)
+            if (translated.containsKey(jobs.length == 1 ? key : 'item${i}__$key'))
+              key: translated[jobs.length == 1 ? key : 'item${i}__$key']!,
+        });
+      }
+    } catch (error, stack) {
+      for (final job in jobs) {
+        job.completer.completeError(error, stack);
+      }
+    } finally {
+      _activeRequests--;
+      _drainQueue();
+    }
   }
 }
 
@@ -239,39 +304,23 @@ List<(String, String)> _splitForTranslation(String text) {
   const max = ContentTranslatorService._maxChunkChars;
   if (text.length <= max) return [(text, '')];
   final pieces = <(String, String)>[];
-  var current = <String>[];
-  var size = 0;
-  void close(String after) {
-    if (current.isEmpty) return;
-    pieces.add((current.join('\n\n'), after));
-    current = [];
-    size = 0;
-  }
-
-  for (final paragraph in text.split(RegExp(r'\n[ \t]*\n+'))) {
-    if (paragraph.trim().isEmpty) continue;
-    if (paragraph.length > max) {
-      close('\n\n');
-      var lines = <String>[];
-      var lineSize = 0;
-      for (final line in paragraph.split('\n')) {
-        if (lines.isNotEmpty && lineSize + line.length > max) {
-          pieces.add((lines.join('\n'), '\n'));
-          lines = [];
-          lineSize = 0;
-        }
-        lines.add(line);
-        lineSize += line.length + 1;
+  var remaining = text;
+  while (remaining.length > max) {
+    final window = remaining.substring(0, max);
+    RegExpMatch? boundary;
+    for (final pattern in [RegExp(r'\n[ \t]*\n+'), RegExp(r'\n'), RegExp(r'[ \t]+')]) {
+      final matches = pattern.allMatches(window).where((m) => m.start > 0);
+      if (matches.isNotEmpty) {
+        boundary = matches.last;
+        break;
       }
-      pieces.add((lines.join('\n'), '\n\n'));
-      continue;
     }
-    if (current.isNotEmpty && size + paragraph.length > max) close('\n\n');
-    current.add(paragraph);
-    size += paragraph.length + 2;
+    final end = boundary?.start ?? max;
+    final separator = boundary?.group(0) ?? '';
+    pieces.add((remaining.substring(0, end), separator));
+    remaining = remaining.substring(end + separator.length);
   }
-  close('');
-  if (pieces.isNotEmpty) pieces[pieces.length - 1] = (pieces.last.$1, '');
+  if (remaining.isNotEmpty) pieces.add((remaining, ''));
   return pieces;
 }
 
@@ -300,6 +349,10 @@ Future<Map<String, String>> translateWithAiBackend(
 }
 
 Map<String, String> parseTranslationReply(String reply, Iterable<String> keys) {
+  reply = reply
+      .replaceFirst(RegExp(r'^\s*```(?:json)?\s*', caseSensitive: false), '')
+      .replaceFirst(RegExp(r'\s*```\s*$'), '')
+      .trim();
   final start = reply.indexOf('{');
   final end = reply.lastIndexOf('}');
   if (start < 0 || end <= start) {

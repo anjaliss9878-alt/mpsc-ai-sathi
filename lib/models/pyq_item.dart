@@ -1,5 +1,6 @@
 import 'package:mpsc_combine_ai/models/content_index.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
+import 'package:mpsc_combine_ai/utils/bilingual_text.dart';
 import 'package:mpsc_combine_ai/utils/json_list.dart';
 
 /// A Previous Year Question entry, stored in Firestore at `pyqs/{id}`.
@@ -86,6 +87,59 @@ class PyqItem {
 
   bool get isStructuredQuestion => question.isNotEmpty;
 
+  // Older uploads stored `Marathi\nEnglish` in the Marathi fields with the
+  // `*En` fields empty. These getters split that text at runtime so Marathi
+  // mode shows only Marathi and English mode needs no AI translation.
+  BilingualText get _questionParts => splitBilingualText(question);
+
+  List<BilingualText> get _optionParts => [
+    for (final option in options) splitBilingualText(option),
+  ];
+
+  bool get _hasBilingualText =>
+      (_questionParts.marathi.isNotEmpty && _questionParts.english.isNotEmpty) ||
+      _optionParts.any((part) => part.marathi.isNotEmpty && part.english.isNotEmpty);
+
+  String get marathiQuestion => _marathiOr(_questionParts, question);
+
+  List<String> get marathiOptions {
+    final parts = _optionParts;
+    return [
+      for (var i = 0; i < parts.length; i++) _marathiOr(parts[i], options[i]),
+    ];
+  }
+
+  String get marathiExplanation =>
+      _marathiOr(splitBilingualText(explanation), explanation);
+
+  // English-only text has no Marathi part; it is kept as-is.
+  static String _marathiOr(BilingualText parts, String whole) =>
+      parts.marathi.isNotEmpty ? parts.marathi : whole;
+
+  String get englishQuestion =>
+      questionEn.trim().isNotEmpty ? questionEn : _questionParts.english;
+
+  /// One entry per option; empty where no English text is available.
+  List<String> get englishOptions {
+    final parts = _optionParts;
+    return [
+      for (var i = 0; i < parts.length; i++)
+        i < optionsEn.length && optionsEn[i].trim().isNotEmpty
+            ? optionsEn[i]
+            : parts[i].english,
+    ];
+  }
+
+  String get englishExplanation {
+    if (explanationEn.trim().isNotEmpty) return explanationEn;
+    final parts = splitBilingualText(explanation);
+    return parts.marathi.isNotEmpty && parts.english.isNotEmpty
+        ? parts.english
+        : (_hasBilingualText && !RegExp(r'[\u0900-\u097F]').hasMatch(explanation)
+            ? explanation
+            : '');
+  }
+
   bool get isStudentVisible =>
       published && contentWorkflowIsStudentVisible(status);
 
@@ -170,8 +224,10 @@ class PyqItem {
       'isPyq': true,
       'examName': examName,
       'question': question,
+      if (questionEn.isNotEmpty) 'questionEn': questionEn,
       'answer': answer,
       'explanation': explanation,
+      if (explanationEn.isNotEmpty) 'explanationEn': explanationEn,
       'videoUrl': videoUrl,
       'subjectId': subjectId,
       'chapterId': chapterId,
@@ -183,6 +239,7 @@ class PyqItem {
       'groupId': group,
       'topicId': topicId,
       'options': options,
+      if (optionsEn.any((o) => o.isNotEmpty)) 'optionsEn': optionsEn,
       'correctIndex': correctIndex,
       'difficulty': difficulty,
       'source': source,

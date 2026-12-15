@@ -63,7 +63,7 @@ String resolveAiBackendBase({
   }
 
   if (explicit.isNotEmpty) return explicit;
-  return kLocalClassroomWorkerOrigin;
+  return kProductionAiBackendOrigin;
 }
 
 /// Production origin used for Student `/ai/lesson` (never loopback).

@@ -8,18 +8,25 @@ import 'package:mpsc_combine_ai/models/pyq_item.dart';
 import 'package:mpsc_combine_ai/models/test_item.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/storage_service.dart';
+import 'package:mpsc_combine_ai/utils/bilingual_text.dart';
 
 class _MergedYearQuestion {
   const _MergedYearQuestion({
     required this.question,
     required this.options,
     required this.explanation,
+    required this.questionEn,
+    required this.optionsEn,
+    required this.explanationEn,
     required this.videoUrl,
   });
 
   final String question;
   final List<String> options;
   final String explanation;
+  final String questionEn;
+  final List<String> optionsEn;
+  final String explanationEn;
   final String videoUrl;
 }
 
@@ -198,12 +205,15 @@ class GroupCWordImporter {
           year: year,
           examName: 'Group C $year',
           question: text.question,
+          questionEn: text.questionEn,
           answer: text.options[q.correctIndex],
           explanation: text.explanation,
+          explanationEn: text.explanationEn,
           videoUrl: text.videoUrl,
           subjectId: pyqSubjectIdFor(subject, q.question),
           subject: subject.title,
           options: text.options,
+          optionsEn: text.optionsEn,
           correctIndex: q.correctIndex,
           examId: kGroupCPrelimsExamId,
           targetGroup: 'groupC',
@@ -230,52 +240,77 @@ class GroupCWordImporter {
     required YearPyqQuestion incoming,
     required Map<String, dynamic>? existing,
   }) {
-    if (existing == null) {
-      return _MergedYearQuestion(
-        question: incoming.question,
-        options: incoming.options,
-        explanation: incoming.explanation,
-        videoUrl: incoming.videoUrl,
+    final old = existing ?? {};
+    BilingualText merge(String original, String english, String next) {
+      final oldParts = splitBilingualText(original);
+      final nextParts = splitBilingualText(next);
+      return BilingualText(
+        marathi: nextParts.marathi.isNotEmpty
+            ? nextParts.marathi
+            : oldParts.marathi,
+        english: nextParts.english.isNotEmpty
+            ? nextParts.english
+            : english.trim().isNotEmpty
+                ? english
+                : oldParts.english,
       );
     }
-    final oldQuestion = existing['question'] as String? ?? '';
-    final question = mergeBilingualText(oldQuestion, incoming.question);
-    if (question == null) {
+
+    final oldQuestion = splitBilingualText(old['question'] as String? ?? '');
+    final newQuestion = splitBilingualText(incoming.question);
+    final oldEnglish = (old['questionEn'] as String? ?? '').trim().isNotEmpty
+        ? old['questionEn'] as String
+        : oldQuestion.english;
+    if ((oldQuestion.marathi.isNotEmpty &&
+            newQuestion.marathi.isNotEmpty &&
+            oldQuestion.marathi != newQuestion.marathi) ||
+        (oldEnglish.isNotEmpty &&
+            newQuestion.english.isNotEmpty &&
+            oldEnglish != newQuestion.english)) {
       throw StateError(
         'Year $year question ${incoming.number} already belongs to a different '
         'paper or has been edited. Review the existing PYQ before importing.',
       );
     }
     final oldOptions = [
-      for (final option in (existing['options'] as List? ?? const []))
+      for (final option in (old['options'] as List? ?? const []))
         '$option',
     ];
-    final translated = oldQuestion.trim() != incoming.question.trim();
-    if (translated &&
+    final oldOptionsEn = [
+      for (final option in (old['optionsEn'] as List? ?? const [])) '$option',
+    ];
+    if (existing != null &&
         (existing['correctIndex'] as num?)?.toInt() != incoming.correctIndex) {
       throw StateError(
         'Year $year question ${incoming.number} has a different correct '
         'answer in the other language version. Review both files.',
       );
     }
+    final question = merge(old['question'] as String? ?? '', oldEnglish, incoming.question);
+    final options = [
+      for (var i = 0; i < incoming.options.length; i++)
+        merge(
+          i < oldOptions.length ? oldOptions[i] : '',
+          i < oldOptionsEn.length ? oldOptionsEn[i] : '',
+          incoming.options[i],
+        ),
+    ];
+    final explanation = merge(
+      old['explanation'] as String? ?? '',
+      old['explanationEn'] as String? ?? '',
+      incoming.explanation,
+    );
     return _MergedYearQuestion(
-      question: question,
-      options: [
-        for (var i = 0; i < incoming.options.length; i++)
-          (i < oldOptions.length
-                  ? mergeBilingualText(oldOptions[i], incoming.options[i])
-                  : null) ??
-              incoming.options[i],
-      ],
-      explanation:
-          mergeBilingualText(
-            existing['explanation'] as String? ?? '',
-            incoming.explanation,
-          ) ??
-          incoming.explanation,
+      // English-only imports remain playable until a Marathi paper is added.
+      question: question.marathi.isNotEmpty ? question.marathi : question.english,
+      questionEn: question.english,
+      options: [for (final part in options) part.marathi.isNotEmpty ? part.marathi : part.english],
+      optionsEn: [for (final part in options) part.english],
+      explanation: explanation.marathi.isNotEmpty ? explanation.marathi : explanation.english,
+      explanationEn: explanation.english,
       videoUrl: incoming.videoUrl.isNotEmpty
           ? incoming.videoUrl
-          : existing['videoUrl'] as String? ?? '',
+          : old['videoUrl'] as String? ?? '',
     );
   }
 
@@ -298,6 +333,11 @@ class GroupCWordImporter {
         );
       }
       final pyqSubjectId = pyqSubjectIdFor(subject, row.subjectName);
+      final question = splitBilingualText(row.question);
+      final options = [for (final option in row.options) splitBilingualText(option)];
+      final explanation = splitBilingualText(row.explanation);
+      String primary(BilingualText text) =>
+          text.marathi.isNotEmpty ? text.marathi : text.english;
       final item = PyqItem(
         id: pyqDocId(row, pyqSubjectId),
         title: '${row.year} • ${row.subjectName} • Q${row.number}',
@@ -306,12 +346,15 @@ class GroupCWordImporter {
         order: row.year * 1000 + row.number,
         year: row.year,
         examName: row.examLabel,
-        question: row.question,
-        answer: row.isCancelled ? 'Cancelled' : row.options[row.correctIndex],
-        explanation: row.explanation,
+        question: primary(question),
+        questionEn: question.english,
+        answer: row.isCancelled ? 'Cancelled' : primary(options[row.correctIndex]),
+        explanation: primary(explanation),
+        explanationEn: explanation.english,
         subjectId: pyqSubjectId,
         subject: subject.title,
-        options: row.options,
+        options: [for (final option in options) primary(option)],
+        optionsEn: [for (final option in options) option.english],
         correctIndex: row.correctIndex,
         examId: kGroupCPrelimsExamId,
         targetGroup: 'groupC',

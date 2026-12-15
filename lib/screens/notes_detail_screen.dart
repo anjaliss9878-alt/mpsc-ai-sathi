@@ -41,6 +41,9 @@ class NotesDetailScreen extends StatefulWidget {
     this.inheritedFreeDemo = false,
     this.repository,
     this.mcqRepository,
+    this.auth,
+    this.slideRepository,
+    this.pyqRepository,
   });
 
   final String subjectTitle;
@@ -49,12 +52,16 @@ class NotesDetailScreen extends StatefulWidget {
   final bool inheritedFreeDemo;
   final NotesRepository? repository;
   final McqRepository? mcqRepository;
+  final AuthService? auth;
+  final TeachingSlideRepository? slideRepository;
+  final PyqRepository? pyqRepository;
 
   @override
   State<NotesDetailScreen> createState() => _NotesDetailScreenState();
 }
 
 class _NotesDetailScreenState extends State<NotesDetailScreen> {
+  AuthService get _auth => widget.auth ?? authService;
   NotesRepository get _notesRepository => widget.repository ?? notesRepository;
   McqRepository get _mcqRepository =>
       widget.mcqRepository ?? mcqRepository;
@@ -105,7 +112,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
   Future<void> _loadGroupCAccess() async {
     if (_groupCAccessCheckStarted) return;
     _groupCAccessCheckStarted = true;
-    final uid = authService.currentUser?.uid;
+    final uid = _auth.currentUser?.uid;
     if (uid == null) {
       if (mounted) setState(() => _hasGroupCAccess = false);
       return;
@@ -177,7 +184,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
   );
 
   Future<void> _trackOpen() async {
-    final uid = authService.currentUser?.uid;
+    final uid = _auth.currentUser?.uid;
     if (uid == null) return;
     try {
       await studentProgressRepository.markGoalTask(
@@ -203,7 +210,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
   }
 
   Future<void> _toggleBookmark() async {
-    final uid = authService.currentUser?.uid;
+    final uid = _auth.currentUser?.uid;
     if (uid == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('साइन इन करा आणि बुकमार्क जतन करा.')),
@@ -238,11 +245,12 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final uid = authService.currentUser?.uid;
+    final uid = _auth.currentUser?.uid;
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: NotesAppBar(
         title: widget.chapter.title,
+        titleEn: widget.chapter.titleEn,
         actions: [
           IconButton(
             tooltip: 'शेअर',
@@ -306,7 +314,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
               chapter.isFreeDemo ||
               notes?.isFreeDemo == true ||
               notes?.isFreePreview == true;
-          if (isGroupCContent && !(isDemo && authService.currentUser != null)) {
+          if (isGroupCContent && !(isDemo && _auth.currentUser != null)) {
             if (_hasGroupCAccess == null) {
               _loadGroupCAccess();
               return const LoadingState();
@@ -399,7 +407,8 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
               'contentMarkdown': notes?.contentMarkdown ?? '',
             },
             english: {
-              'title': notes?.titleEn ?? '',
+              'title': notes?.title.trim().isNotEmpty == true
+                  ? notes!.titleEn : chapter.titleEn,
               'contentMarkdown': notes?.contentMarkdownEn ?? '',
             },
             builder: (context, translated, translating) => ResponsiveScrollView(
@@ -462,6 +471,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
               _ChapterAiActions(
                 chapter: widget.chapter,
                 subjectTitle: widget.subjectTitle,
+                repository: widget.pyqRepository,
               ),
               if (aiSummary.isNotEmpty) ...[
                 const SizedBox(height: 16),
@@ -626,7 +636,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
               ),
               const SizedBox(height: 16),
               StreamBuilder<TeachingSlideDeckItem?>(
-                stream: teachingSlideRepository.watchForChapter(
+                stream: (widget.slideRepository ?? teachingSlideRepository).watchForChapter(
                   widget.chapter.id,
                 ),
                 builder: (context, slideSnapshot) {
@@ -1222,10 +1232,11 @@ class _ContentSection extends StatelessWidget {
 }
 
 class _ChapterAiActions extends StatelessWidget {
-  const _ChapterAiActions({required this.chapter, required this.subjectTitle});
+  const _ChapterAiActions({required this.chapter, required this.subjectTitle, this.repository});
 
   final ChapterItem chapter;
   final String subjectTitle;
+  final PyqRepository? repository;
 
   void _open(BuildContext context, AiLessonStudioTab tab) {
     Navigator.of(context).push(
@@ -1286,7 +1297,7 @@ class _ChapterAiActions extends StatelessWidget {
       ],
     ];
     return StreamBuilder<List<PyqItem>>(
-      stream: pyqRepository.watchForChapter(chapter.id),
+      stream: (repository ?? pyqRepository).watchForChapter(chapter.id),
       builder: (context, pyqSnap) {
         final pyqs = pyqSnap.data ?? const [];
         final chips = [

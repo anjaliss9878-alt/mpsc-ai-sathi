@@ -1,23 +1,37 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
+import 'package:mpsc_combine_ai/models/chapter_item.dart';
 import 'package:mpsc_combine_ai/models/mcq_item.dart';
 import 'package:mpsc_combine_ai/models/pyq_item.dart';
 import 'package:mpsc_combine_ai/models/subject_item.dart';
 import 'package:mpsc_combine_ai/screens/crash_course/group_c_crash_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/free_pyq_batch_screen.dart';
+import 'package:mpsc_combine_ai/screens/notes_detail_screen.dart';
 import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/subject_mcq_bank_screen.dart';
 import 'package:mpsc_combine_ai/services/content_translator_service.dart';
+import 'package:mpsc_combine_ai/services/auth_service.dart';
+import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
+import 'package:mpsc_combine_ai/services/ai_teacher_service.dart';
 import 'package:mpsc_combine_ai/services/course_language_controller.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/group_c_revision_course_repository.dart';
 import 'package:mpsc_combine_ai/services/mcq_repository.dart';
+import 'package:mpsc_combine_ai/services/notes_repository.dart';
+import 'package:mpsc_combine_ai/services/pyq_repository.dart';
+import 'package:mpsc_combine_ai/services/teaching_slide_repository.dart';
 import 'package:mpsc_combine_ai/utils/course_labels.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
+import 'package:mpsc_combine_ai/widgets/notes_markdown.dart';
+import 'package:mpsc_combine_ai/widgets/notes_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _dictionary = {
@@ -47,6 +61,11 @@ class _MemoryMcqRepository extends Fake implements McqRepository {
   Stream<List<McqItem>> watchPublished() => Stream.value(items);
 }
 
+class _SignedOutAuth extends Fake implements AuthService {
+  @override
+  User? get currentUser => null;
+}
+
 PyqItem _marathiPyq() => PyqItem.fromMap({
   'year': 2023,
   'question': 'प्रश्न',
@@ -70,6 +89,50 @@ void main() {
   });
 
   group('ContentTranslatorService', () {
+    test('release mobile defaults to the production AI backend', () {
+      expect(resolveAiBackendBase(debug: false, isWeb: false), kProductionAiBackendOrigin);
+    });
+    test('translation sends the backend message contract and JSON headers', () async {
+      final service = GeminiAiTeacherService(client: MockClient((request) async {
+        expect(request.url.path, '/ai/doubt');
+        expect(request.headers['content-type'], 'application/json');
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['message'], contains('प्रश्न'));
+        expect(body['mode'], 'translation');
+        expect(body['history'], isEmpty);
+        return http.Response(jsonEncode({'reply': '{"question":"Question"}'}), 200);
+      }));
+      final reply = await service.sendMessage(
+        history: [],
+        userMessage: 'प्रश्न',
+        extraContext: 'TRANSLATION MODE: translate to English',
+      );
+      expect(parseTranslationReply(reply, ['question']), {'question': 'Question'});
+    });
+    test('batches at most eight requests and limits concurrency to two', () async {
+      var active = 0;
+      var maxActive = 0;
+      final sizes = <int>[];
+      final service = ContentTranslatorService(translator: (fields) async {
+        active++;
+        if (active > maxActive) maxActive = active;
+        sizes.add(fields.length);
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        active--;
+        return _dictionaryTranslator(fields);
+      });
+      final results = await Future.wait([
+        for (var i = 0; i < 20; i++)
+          service.translate(id: 'batch:$i', original: {'question': 'प्रश्न $i'}, english: {}),
+      ]);
+      expect(sizes.every((size) => size <= 8), isTrue);
+      expect(sizes.any((size) => size > 1), isTrue);
+      expect(maxActive, 2);
+      for (var i = 0; i < results.length; i++) {
+        expect(results[i].fields['question'], 'Question $i');
+      }
+    });
+
     test('returns stored *En fields without calling the AI', () async {
       var calls = 0;
       final service = ContentTranslatorService(
@@ -154,7 +217,7 @@ void main() {
 
     test('splits long notes into small requests and keeps Markdown intact', () async {
       final markdown =
-          '# शीर्षक\n\n${[for (var i = 0; i < 400; i++) '- **मजकूर** $i'].join('\n\n')}';
+          '# शीर्षक\n\n${[for (var i = 0; i < 400; i++) '- **मजकूर** $i'].join('\n\n\n')}\n\n${'मजकूर ' * 600}';
       final sizes = <int>[];
       final service = ContentTranslatorService(
         translator: (fields) async {
@@ -202,6 +265,9 @@ void main() {
         () => parseTranslationReply('Sorry, I cannot help.', ['title']),
         throwsFormatException,
       );
+      final markdown = '## Title\n\n```dart\nprint(1);\n```';
+      expect(parseTranslationReply('```json\n${jsonEncode({'markdown': markdown})}\n```', ['markdown']),
+          {'markdown': markdown});
     });
   });
 
@@ -226,6 +292,53 @@ void main() {
   });
 
   group('Marathi | English toggle', () {
+    testWidgets('NotesDetailScreen translates and caches its title and markdown', (tester) async {
+      var calls = 0;
+      contentTranslatorService.translatorOverride = (fields) async {
+        calls++;
+        return _dictionaryTranslator(fields);
+      };
+      final db = FakeFirebaseFirestore();
+      await db.collection('notes').doc('note').set({
+        'subjectId': 'history',
+        'chapterId': 'chapter',
+        'title': 'शीर्षक',
+        'contentMarkdown': '## शीर्षक\n\nमजकूर',
+        'published': true,
+        'status': 'published',
+      });
+      await tester.pumpWidget(MaterialApp(home: NotesDetailScreen(
+        subjectTitle: 'History',
+        chapter: const ChapterItem(id: 'chapter', subjectId: 'history', title: 'Topic', order: 0),
+        topicNumber: 1,
+        repository: NotesRepository(firestore: db),
+        mcqRepository: McqRepository(firestore: db),
+        auth: _SignedOutAuth(),
+        slideRepository: TeachingSlideRepository(firestore: db),
+        pyqRepository: PyqRepository(firestore: db),
+      )));
+      await tester.pumpAndSettle();
+      expect(find.text('शीर्षक'), findsWidgets);
+      await tester.tap(find.text('English'));
+      await tester.pumpAndSettle();
+      expect(find.text('Title'), findsWidgets);
+      final scrollable = find.descendant(
+        of: find.byType(ResponsiveScrollView), matching: find.byType(Scrollable),
+      ).first;
+      await tester.scrollUntilVisible(find.byType(NotesMarkdown), 300, scrollable: scrollable);
+      expect(tester.widget<NotesMarkdown>(find.byType(NotesMarkdown)).data, '## Title\n\nBody');
+      expect(calls, 1);
+      contentTranslatorService.clearMemoryCache();
+      await tester.scrollUntilVisible(find.text('Marathi'), -300, scrollable: scrollable);
+      await tester.tap(find.text('Marathi'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('English'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.byType(NotesMarkdown), 300, scrollable: scrollable);
+      expect(tester.widget<NotesMarkdown>(find.byType(NotesMarkdown)).data, '## Title\n\nBody');
+      expect(calls, 1);
+    });
+
     testWidgets('switches subject headings and back, and persists the choice', (tester) async {
       const subjects = [
         'राज्यशास्त्र',

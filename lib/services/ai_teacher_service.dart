@@ -189,6 +189,8 @@ class GeminiAiTeacherService implements AiTeacherService {
             body: jsonEncode({
               'message': userMessage,
               'extraContext': extraContext ?? '',
+              if (extraContext?.trimLeft().startsWith('TRANSLATION MODE') == true)
+                'mode': 'translation',
               'history': history
                   .map(
                     (m) => {

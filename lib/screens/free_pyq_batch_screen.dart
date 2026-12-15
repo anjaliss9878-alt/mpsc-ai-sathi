@@ -583,11 +583,11 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
               questionResults: [
                 for (final answer in scoredAnswers)
                   QuestionResult(
-                    question: answer.item.question,
-                    options: answer.item.options,
+                    question: answer.item.marathiQuestion,
+                    options: answer.item.marathiOptions,
                     correctIndex: answer.item.correctIndex,
                     selectedIndex: answer.selectedIndex,
-                    explanation: answer.item.explanation,
+                    explanation: answer.item.marathiExplanation,
                     subjectId: answer.item.subjectId,
                     subjectTitle: answer.item.subject,
                     chapterId: answer.item.chapterId,
@@ -657,8 +657,9 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
 
   Widget _questionCard(PyqItem item, int questionIndex) => CourseTranslatedContent(
     id: 'pyqs:${item.id}',
-    original: courseQuestionFields(item.question, item.options, item.explanation),
-    english: courseQuestionEnglish(item.questionEn, item.optionsEn, item.explanationEn, item.options.length),
+    // The explanation is only shown on the result screen.
+    original: courseQuestionFields(item.marathiQuestion, item.marathiOptions, ''),
+    english: courseQuestionEnglish(item.englishQuestion, item.englishOptions, '', item.options.length),
     builder: (context, translated, translating) => Card(
     margin: const EdgeInsets.only(bottom: 12),
     child: Padding(
@@ -832,8 +833,8 @@ class FreePyqResultScreen extends StatelessWidget {
     final selected = answer.selectedIndex;
     return CourseTranslatedContent(
       id: 'pyqs:${item.id}',
-      original: courseQuestionFields(item.question, item.options, item.explanation),
-      english: courseQuestionEnglish(item.questionEn, item.optionsEn, item.explanationEn, item.options.length),
+      original: courseQuestionFields(item.marathiQuestion, item.marathiOptions, item.marathiExplanation),
+      english: courseQuestionEnglish(item.englishQuestion, item.englishOptions, item.englishExplanation, item.options.length),
       builder: (context, translated, translating) => Card(
       margin: const EdgeInsets.only(top: 8),
       child: Padding(
@@ -875,7 +876,7 @@ class FreePyqResultScreen extends StatelessWidget {
                         subjectId: item.subjectId,
                         year: item.year,
                         topic: item.examName,
-                        description: item.explanation,
+                        description: item.marathiExplanation,
                         videoUrl: item.videoUrl,
                       ),
                     ),

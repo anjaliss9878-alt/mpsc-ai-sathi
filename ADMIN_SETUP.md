@@ -15,6 +15,9 @@ to use it.
   to the configured AI backend for translation. If it is unavailable, the
   original text remains visible. Student devices do not write translations to
   Firestore.
+- Release mobile apps default to the production AI backend; `/ai/doubt`
+  requires a signed-in Firebase user. Translation requests are batched and
+  limited to two concurrent backend calls per translator service.
 - **Legacy web launcher**: `lib/admin_main.dart` forwards to `lib/main.dart`;
   new builds should use the shared entry point directly.
 - Admin content and student screens share Firestore models/repositories, so
@@ -185,6 +188,8 @@ retaining their publication status. A different or edited question at an
 already-used year and number is rejected instead of overwriting it; review the
 existing PYQ before importing another paper for that year. New questions are
 published immediately, as in the existing Group C Word importer.
+Marathi and English text is stored in separate fields. Existing bilingual
+line-separated PYQs are split for display without rewriting Firestore.
 
 To update existing questions from a separate answer key, choose **PYQ Answer
 Key & Explanation (.docx)** in Group C Content Upload. Use numbered
