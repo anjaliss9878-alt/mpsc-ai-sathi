@@ -4,6 +4,7 @@ import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/mistake_book_repository.dart';
 import 'package:mpsc_combine_ai/utils/course_labels.dart';
+import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
 
 const _subjects = [
@@ -63,7 +64,10 @@ class MistakeBookEntry extends StatelessWidget {
           return Card(
             child: ListTile(
               leading: const Icon(Icons.lock_outline_rounded),
-              title: const Text('Auto Mistake Book · ₹99'),
+              title: const CourseText(
+                'ऑटो मिस्टेक बुक · २२ डिसें. पासून',
+                english: 'Auto Mistake Book · Opens 22 Dec',
+              ),
               subtitle: const Text(
                 'Unlock wrong-question review with Mission 24 Jan',
               ),
@@ -175,8 +179,11 @@ class _MistakeBookScreenState extends State<MistakeBookScreen> {
                       children: [
                         const Icon(Icons.lock_outline_rounded, size: 40),
                         const SizedBox(height: 12),
-                        const Text(
-                          'Auto Mistake Book is part of Mission 24 Jan · ₹99.',
+                        const CourseText(
+                          'ऑटो मिस्टेक बुक मिशन २४ जाने बॅचमध्ये समाविष्ट आहे. '
+                          'नोंदणी २२ डिसेंबरपासून सुरू.',
+                          english: 'Auto Mistake Book is included in the Mission 24 Jan '
+                              'batch. Enrollment opens 22 December.',
                           textAlign: TextAlign.center,
                         ),
                         const SizedBox(height: 12),
@@ -187,7 +194,7 @@ class _MistakeBookScreenState extends State<MistakeBookScreen> {
                                   const GroupCRevisionCourseScreen(),
                             ),
                           ),
-                          child: const Text('View ₹99 Mission'),
+                          child: const ViewMissionLabel(),
                         ),
                       ],
                     ),

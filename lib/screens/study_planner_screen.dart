@@ -11,6 +11,7 @@ import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/study_planner_service.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
+import 'package:mpsc_combine_ai/widgets/header_tab_bar.dart';
 
 class StudyPlannerScreen extends StatelessWidget {
   const StudyPlannerScreen({super.key});
@@ -23,18 +24,15 @@ class StudyPlannerScreen extends StatelessWidget {
         appBar: AppBar(
           title: const Text('Study Planner'),
           bottom: const PreferredSize(
-            preferredSize: Size.fromHeight(96),
+            preferredSize: Size.fromHeight(112),
             child: Column(children: [
             CourseLanguageToggle(),
-            TabBar(
-            labelColor: Colors.white,
-            unselectedLabelColor: Colors.white70,
-            indicatorColor: AppColors.sky,
-            tabs: [
-              Tab(text: 'Today'),
-              Tab(text: 'History'),
-              Tab(text: 'Week'),
-            ],
+            HeaderTabBar(
+              labels: [
+                Text('Today'),
+                Text('History'),
+                Text('Week'),
+              ],
             ),
           ])),
         ),

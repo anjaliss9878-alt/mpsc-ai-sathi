@@ -7,6 +7,7 @@ import 'package:mpsc_combine_ai/services/link_launcher.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/video_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 
 class VideosScreen extends StatefulWidget {
@@ -65,25 +66,7 @@ class _VideosScreenState extends State<VideosScreen> {
     return _hasPaidAccess;
   }
 
-  Future<void> _promptEnrollment() async {
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Group C Course'),
-        content: const Text(
-          'हा व्हिडिओ कोर्समध्ये प्रवेश घेतलेल्या विद्यार्थ्यांसाठी आहे. '
-          'मोफत डेमोसाठी FREE DEMO चिन्ह असलेले व्हिडिओ उघडा.\n'
-          '(Enroll in the course to unlock this video.)',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('समजले / OK'),
-          ),
-        ],
-      ),
-    );
-  }
+  Future<void> _promptEnrollment() async => showEnrollmentOpensNotice(context);
 
   @override
   Widget build(BuildContext context) {

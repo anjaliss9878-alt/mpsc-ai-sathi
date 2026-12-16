@@ -55,9 +55,9 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Mission Full Mock 1'));
-    await tester.pumpAndSettle();
+    await tester.pump();
 
-    expect(find.text('Group C Course'), findsOneWidget);
+    expect(find.textContaining('Enrollment opens on 22 December! Batch starts 23 Dec.'), findsOneWidget);
     expect(find.byType(CbtTestScreen), findsNothing);
   });
 }

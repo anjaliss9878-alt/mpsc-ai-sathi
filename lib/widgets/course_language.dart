@@ -71,6 +71,87 @@ class TranslatingIndicator extends StatelessWidget {
   }
 }
 
+/// Animated placeholder bars shown instead of raw Marathi while the first
+/// English translation of a note or question runs.
+class TranslationShimmer extends StatefulWidget {
+  const TranslationShimmer({super.key, this.lines = 2, this.height = 14});
+  final int lines;
+  final double height;
+
+  @override
+  State<TranslationShimmer> createState() => _TranslationShimmerState();
+}
+
+class _TranslationShimmerState extends State<TranslationShimmer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final base = Theme.of(context).colorScheme.onSurface;
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < widget.lines; i++)
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: widget.height / 4),
+              child: FractionallySizedBox(
+                widthFactor: i == widget.lines - 1 && widget.lines > 1 ? 0.6 : 1,
+                child: Container(
+                  height: widget.height,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(6),
+                    gradient: LinearGradient(
+                      begin: Alignment(-1 + 2 * _controller.value, 0),
+                      end: Alignment(1 + 2 * _controller.value, 0),
+                      colors: [
+                        base.withValues(alpha: 0.06),
+                        base.withValues(alpha: 0.14),
+                        base.withValues(alpha: 0.06),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// [Text] that becomes a [TranslationShimmer] while [loading].
+class CourseTranslatableText extends StatelessWidget {
+  const CourseTranslatableText(
+    this.text, {
+    super.key,
+    required this.loading,
+    this.style,
+    this.lines = 2,
+  });
+  final String text;
+  final bool loading;
+  final TextStyle? style;
+  final int lines;
+
+  @override
+  Widget build(BuildContext context) => loading && text.isEmpty
+      ? TranslationShimmer(lines: lines)
+      : Text(text, style: style);
+}
+
 class CourseLanguageToggle extends StatelessWidget {
   const CourseLanguageToggle({super.key, this.controller});
   final CourseLanguageController? controller;
@@ -131,12 +212,17 @@ class CourseTranslatedContent extends StatefulWidget {
     required this.english,
     required this.builder,
     this.controller,
+    this.hideWhileLoading = false,
   });
   final String id;
   final Map<String, String> original;
   final Map<String, String> english;
   final Widget Function(BuildContext, Map<String, String>, bool) builder;
   final CourseLanguageController? controller;
+
+  /// While the first translation runs, untranslated fields are passed to
+  /// [builder] as empty strings (not Marathi) so it can render a shimmer.
+  final bool hideWhileLoading;
 
   @override
   State<CourseTranslatedContent> createState() => _CourseTranslatedContentState();
@@ -186,14 +272,22 @@ class _CourseTranslatedContentState extends State<CourseTranslatedContent> {
             ? widget.english[entry.key]!
             : entry.value,
     };
-    final missing = widget.original.entries.any((e) =>
-        needsCourseTranslation(e.value) &&
-        widget.english[e.key]?.trim().isNotEmpty != true);
-    _translated = immediate;
-    if (!missing) {
+    final ready = controller.peek(
+      id: widget.id,
+      original: widget.original,
+      english: widget.english,
+    );
+    if (ready != null) {
+      _translated = ready;
       if (mounted) setState(() {});
       return;
     }
+    _translated = widget.hideWhileLoading
+        ? {
+            for (final entry in immediate.entries)
+              entry.key: needsCourseTranslation(entry.value) ? '' : entry.value,
+          }
+        : immediate;
     _loading = true;
     if (mounted) setState(() {});
     controller
@@ -208,6 +302,7 @@ class _CourseTranslatedContentState extends State<CourseTranslatedContent> {
           });
         });
   }
+
 
   @override
   void dispose() {

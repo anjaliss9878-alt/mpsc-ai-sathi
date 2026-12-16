@@ -17,6 +17,7 @@ import 'package:mpsc_combine_ai/services/pyq_repository.dart';
 import 'package:mpsc_combine_ai/services/pyq_video_repository.dart';
 import 'package:mpsc_combine_ai/services/test_result_repository.dart';
 import 'package:mpsc_combine_ai/utils/pyq_subjects.dart';
+import 'package:mpsc_combine_ai/widgets/header_tab_bar.dart';
 import 'package:mpsc_combine_ai/widgets/free_pyq_batch_home_card.dart';
 import 'package:mpsc_combine_ai/widgets/home_featured_cards.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -275,6 +276,57 @@ void main() {
     expect(find.text('Regular MCQ Set'), findsNothing);
     expect(find.text('Chapter notes'), findsNothing);
     expect(find.text('Chapter Test'), findsNothing);
+  });
+
+  testWidgets('PYQ batch tabs are white boxes with navy text in both languages', (
+    tester,
+  ) async {
+    addTearDown(() => courseLanguageController.select(CourseLanguage.marathi));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FreePyqBatchScreen(
+          repository: _MemoryPyqRepository(const []),
+          videoRepository: _MemoryPyqVideoRepository(const []),
+          uid: 'student',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    void expectBoxes(int selected) {
+      final boxes = find.descendant(
+        of: find.byType(HeaderTabBar),
+        matching: find.byWidgetPredicate(
+          (w) => w is Container && w.decoration is BoxDecoration,
+        ),
+      );
+      expect(boxes, findsNWidgets(2));
+      for (var i = 0; i < 2; i++) {
+        final decoration =
+            tester.widget<Container>(boxes.at(i)).decoration! as BoxDecoration;
+        expect(decoration.borderRadius, BorderRadius.circular(10));
+        expect(
+          decoration.color,
+          i == selected ? Colors.white : const Color(0xFFF1F5F9),
+        );
+      }
+      final style = DefaultTextStyle.of(
+        tester.element(find.text('PYQ व्हिडिओ').first),
+      ).style;
+      expect(style.color, HeaderTabBar.textColor);
+      expect(style.fontWeight, FontWeight.w700);
+    }
+
+    expect(find.text('PYQ व्हिडिओ'), findsOneWidget);
+    expectBoxes(0);
+    await tester.tap(find.text('PYQ व्हिडिओ'));
+    await tester.pumpAndSettle();
+    expectBoxes(1);
+
+    await tester.tap(find.text('English'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(HeaderTabBar), findsOneWidget);
   });
 
   testWidgets('admin PYQs and videos load without exam-id filtering', (

@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mpsc_combine_ai/models/chat_message.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_service.dart';
+import 'package:mpsc_combine_ai/services/translation_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Translates a `{field: marathiText}` map into `{field: englishText}`.
@@ -15,10 +16,21 @@ typedef CourseTranslator =
 bool needsCourseTranslation(String value) =>
     RegExp(r'[\u0900-\u097f]').hasMatch(value);
 
+/// False when [value] still carries Marathi text (mixed or untranslated
+/// output). Short strings must be pure English; long ones may keep a few
+/// stray Devanagari words.
+bool _isCleanEnglish(String value) {
+  final devanagari = RegExp(r'[\u0900-\u097f]').allMatches(value).length;
+  if (devanagari == 0) return true;
+  final latin = RegExp(r'[A-Za-z]').allMatches(value).length;
+  return devanagari + latin >= 200 && devanagari / (devanagari + latin) <= 0.05;
+}
+
 bool _isTranslated(String? value, String source) =>
     value != null &&
     value.trim().isNotEmpty &&
-    (!needsCourseTranslation(source) || value.trim() != source.trim());
+    (!needsCourseTranslation(source) ||
+        (value.trim() != source.trim() && _isCleanEnglish(value)));
 
 /// `{question, option0..N, explanation}` payload shared by MCQs and PYQs.
 Map<String, String> courseQuestionFields(
@@ -66,15 +78,25 @@ class _TranslationJob {
 ///
 /// Order of resolution per field: stored `*En` value → in-memory cache →
 /// `SharedPreferences` cache (keyed by item id + field + source-text hash) →
-/// the working AI backend. Results are cached on the device only; nothing is
-/// ever written to Firestore from a student device.
+/// shared Firestore cache ([TranslationStore]) → the working AI backend, which
+/// is retried silently with backoff. Clean results are written back to all
+/// caches so every later load (and every other student) is instant.
 class ContentTranslatorService {
-  ContentTranslatorService({CourseTranslator? translator})
-    : _translator = translator ?? translateWithAiBackend;
+  ContentTranslatorService({
+    CourseTranslator? translator,
+    TranslationStore? store,
+    this.retryDelays = const [Duration(milliseconds: 1500), Duration(seconds: 4)],
+  }) : _translator = translator ?? translateWithAiBackend,
+       _store = store ?? FirestoreTranslationStore();
 
   static const _maxChunkChars = 2800;
 
   final CourseTranslator _translator;
+  final TranslationStore _store;
+
+  /// Waits before each silent retry of a failed or mixed-language batch.
+  @visibleForTesting
+  List<Duration> retryDelays;
   final Map<String, String> _memory = {};
   final Map<String, Future<Map<String, String>>> _inflight = {};
   final List<_TranslationJob> _queue = [];
@@ -90,6 +112,29 @@ class ContentTranslatorService {
 
   String _key(String id, String field, String text) =>
       'course_translation_${sha256.convert(utf8.encode(jsonEncode([id, field, text])))}';
+
+  /// Synchronous result when every field is already stored or in memory, so
+  /// revisited content renders in English without any loading state.
+  Map<String, String>? peek({
+    required String id,
+    required Map<String, String> original,
+    required Map<String, String> english,
+  }) {
+    final result = <String, String>{};
+    for (final entry in original.entries) {
+      final supplied = english[entry.key];
+      if (supplied != null && supplied.trim().isNotEmpty) {
+        result[entry.key] = supplied;
+      } else if (!needsCourseTranslation(entry.value)) {
+        result[entry.key] = entry.value;
+      } else {
+        final cached = _memory[_key(id, entry.key, entry.value)];
+        if (!_isTranslated(cached, entry.value)) return null;
+        result[entry.key] = cached!;
+      }
+    }
+    return result;
+  }
 
   Future<ContentTranslation> translate({
     required String id,
@@ -123,6 +168,26 @@ class ContentTranslatorService {
     }
     if (missing.isEmpty) return ContentTranslation(fields: result);
 
+    Future<void> remember(String field, String value) async {
+      final key = _key(id, field, original[field]!);
+      _memory[key] = value;
+      try {
+        await prefs?.setString(key, value);
+      } catch (error) {
+        developer.log('Could not persist translation', error: error);
+      }
+    }
+
+    // Shared cache: translated once by any student, reused by everyone.
+    final stored = await _store.load(id, missing);
+    for (final entry in stored.entries) {
+      if (!_isTranslated(entry.value, missing[entry.key] ?? '')) continue;
+      result[entry.key] = entry.value;
+      missing.remove(entry.key);
+      await remember(entry.key, entry.value);
+    }
+    if (missing.isEmpty) return ContentTranslation(fields: result);
+
     final requestKey = _key(id, 'request', jsonEncode(missing));
     var failed = false;
     try {
@@ -130,33 +195,38 @@ class ContentTranslatorService {
         requestKey,
         () => _translateChunked(missing),
       );
-      failed = missing.entries.any((entry) =>
-          !_isTranslated(translated[entry.key], entry.value));
+      final fresh = <String, String>{};
       for (final entry in missing.entries) {
         final value = translated[entry.key];
-        if (!_isTranslated(value, entry.value)) {
-          result[entry.key] = entry.value;
-          continue;
+        if (_isTranslated(value, entry.value)) {
+          fresh[entry.key] = value!;
+          result[entry.key] = value;
+          await remember(entry.key, value);
+        } else {
+          failed = true;
         }
-        result[entry.key] = value!;
-        if (failed) continue;
-        final key = _key(id, entry.key, entry.value);
-        _memory[key] = value;
-        try {
-          await prefs?.setString(key, value);
-        } catch (error) {
-          developer.log('Could not persist translation', error: error);
-        }
+      }
+      if (fresh.isNotEmpty) {
+        unawaited(_store.save(id, {for (final k in fresh.keys) k: missing[k]!}, fresh));
       }
     } catch (error) {
       developer.log('Content translation unavailable', error: error);
-      result.addAll(missing);
       failed = true;
     } finally {
       _inflight.remove(requestKey);
     }
+    if (failed) {
+      // Never show a mix of English and Marathi for one item.
+      for (final entry in original.entries) {
+        final supplied = english[entry.key];
+        if (supplied == null || supplied.trim().isEmpty) {
+          result[entry.key] = entry.value;
+        }
+      }
+    }
     return ContentTranslation(fields: result, failed: failed);
   }
+
 
   Future<Map<String, String>> resolve({
     required String id,
@@ -220,9 +290,15 @@ class ContentTranslatorService {
     var size = 0;
     Future<void> flush() async {
       if (batch.isEmpty) return;
-      translatedPieces.addAll(await _enqueue(batch));
+      final current = batch;
       batch = {};
       size = 0;
+      try {
+        translatedPieces.addAll(await _enqueue(current));
+      } catch (error) {
+        // Keep the pieces that did translate; the missing ones fail the field.
+        developer.log('Translation chunk failed', error: error);
+      }
     }
 
     for (final piece in pieces.entries) {
@@ -278,6 +354,42 @@ class ContentTranslatorService {
     }
   }
 
+  /// Calls the backend, silently retrying (with backoff) only the keys that
+  /// failed, came back empty, or still contain Marathi text.
+  Future<Map<String, String>> _translateWithRetry(
+    Map<String, String> fields,
+  ) async {
+    final good = <String, String>{};
+    var pending = fields;
+    Object? lastError;
+    StackTrace? lastStack;
+    for (var attempt = 0; ; attempt++) {
+      try {
+        final reply = await (translatorOverride ?? _translator)(pending);
+        lastError = null;
+        for (final entry in pending.entries) {
+          final value = reply[entry.key];
+          if (_isTranslated(value, entry.value)) good[entry.key] = value!;
+        }
+      } catch (error, stack) {
+        lastError = error;
+        lastStack = stack;
+      }
+      pending = {
+        for (final entry in fields.entries)
+          if (!good.containsKey(entry.key)) entry.key: entry.value,
+      };
+      if (pending.isEmpty || attempt >= retryDelays.length) break;
+      if (retryDelays[attempt] > Duration.zero) {
+        await Future<void>.delayed(retryDelays[attempt]);
+      }
+    }
+    if (good.isEmpty && lastError != null) {
+      Error.throwWithStackTrace(lastError, lastStack!);
+    }
+    return good;
+  }
+
   Future<void> _runBatch(List<_TranslationJob> jobs) async {
     try {
       final merged = <String, String>{};
@@ -286,7 +398,7 @@ class ContentTranslatorService {
           merged[jobs.length == 1 ? entry.key : 'item${i}__${entry.key}'] = entry.value;
         }
       }
-      final translated = await (translatorOverride ?? _translator)(merged);
+      final translated = await _translateWithRetry(merged);
       for (var i = 0; i < jobs.length; i++) {
         jobs[i].completer.complete({
           for (final key in jobs[i].fields.keys)

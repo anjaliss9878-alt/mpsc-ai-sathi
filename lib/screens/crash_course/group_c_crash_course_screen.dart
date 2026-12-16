@@ -15,10 +15,13 @@ import 'package:mpsc_combine_ai/services/link_launcher.dart';
 import 'package:mpsc_combine_ai/services/pyq_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/utils/feature_flags.dart';
+import 'package:mpsc_combine_ai/utils/course_labels.dart';
+import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:mpsc_combine_ai/utils/mcq_option_shuffle.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 import 'package:mpsc_combine_ai/widgets/notes_markdown.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
+import 'package:mpsc_combine_ai/widgets/header_tab_bar.dart';
 
 class GroupCCrashCourseCard extends StatelessWidget {
   const GroupCCrashCourseCard({
@@ -41,7 +44,10 @@ class GroupCCrashCourseCard extends StatelessWidget {
     child: ListTile(
       leading: const Icon(Icons.school_outlined),
       title: const Text(kGroupCRevisionCourseTitle),
-      subtitle: const Text('30 days · ₹99 · Smart Revision Plan'),
+      subtitle: const CourseText(
+        '३० दिवस · २३ डिसेंबरपासून · स्मार्ट रिव्हिजन प्लॅन',
+        english: '30 days · Starts 23 Dec · Smart Revision Plan',
+      ),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -278,9 +284,26 @@ class GroupCCrashCourseNoteScreen extends StatelessWidget {
         }
         if (!access.hasData) return const Scaffold(body: LoadingState());
         if (!access.data!) {
-          return const Scaffold(
-            body: ErrorState(
-              message: 'Enroll in the Group C course to open this note.',
+          return Scaffold(
+            appBar: AppBar(title: Text(note.title)),
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.lock_outline_rounded, size: 40),
+                    const SizedBox(height: 12),
+                    const CourseText(
+                      'हा Group C कोर्सचा सशुल्क भाग आहे.',
+                      english: 'This is a paid part of the Group C course.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 12),
+                    const EnrollmentOpensButton(),
+                  ],
+                ),
+              ),
             ),
           );
         }
@@ -416,22 +439,7 @@ class _GroupCSubjectContentScreenState
     if (!_accessLoaded) await _accessFuture;
     if (_hasPaidAccess) return true;
     if (!mounted) return false;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Group C Course'),
-        content: const Text(
-          'This item is available to enrolled students. Open content marked '
-          'FREE DEMO for a free preview.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
+    showEnrollmentOpensNotice(context);
     return false;
   }
 
@@ -498,10 +506,6 @@ class _GroupCSubjectContentScreenState
     );
   }
 
-  Color _tabColor(BuildContext context) =>
-      Theme.of(context).appBarTheme.foregroundColor ??
-      Theme.of(context).colorScheme.onSurface;
-
   @override
   Widget build(BuildContext context) => DefaultTabController(
     length: 4,
@@ -525,16 +529,12 @@ class _GroupCSubjectContentScreenState
               ),
             ),
         ],
-        bottom: TabBar(
-          isScrollable: true,
-          labelColor: _tabColor(context),
-          unselectedLabelColor: _tabColor(context).withValues(alpha: 0.8),
-          indicatorColor: _tabColor(context),
-          tabs: const [
-            Tab(text: 'PYQ Videos'),
-            Tab(text: 'Revision Notes'),
-            Tab(text: 'PYQ Questions'),
-            Tab(text: 'MCQ Tests'),
+        bottom: const HeaderTabBar(
+          labels: [
+            Text('PYQ Videos'),
+            Text('Revision Notes'),
+            Text('PYQ Questions'),
+            Text('MCQ Tests'),
           ],
         ),
       ),
@@ -1021,6 +1021,7 @@ class _GroupCNoteDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CourseTranslatedContent(
     id: 'course-note:${note.subjectId}:${note.id}',
+    hideWhileLoading: true,
     original: {'title': note.title, 'markdown': note.markdown},
     english: {'title': note.titleEn, 'markdown': note.markdownEn},
     builder: (context, translated, translating) => Scaffold(
@@ -1035,7 +1036,14 @@ class _GroupCNoteDetailScreen extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         const TranslatingIndicator(),
-        if (translated['markdown']!.isNotEmpty)
+        if (translating && translated['markdown']!.isEmpty && note.markdown.isNotEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: TranslationShimmer(lines: 8),
+            ),
+          )
+        else if (translated['markdown']!.isNotEmpty)
           Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 800),
@@ -1275,16 +1283,19 @@ class _ChapterQuickPracticeState extends State<_ChapterQuickPractice> {
         for (var i = 0; i < questions.length; i++)
           CourseTranslatedContent(
             id: 'course-note:${widget.note.subjectId}:${widget.note.id}:mcq:$i',
+            hideWhileLoading: true,
             original: courseQuestionFields(questions[i].question, questions[i].options, questions[i].explanation),
             english: courseQuestionEnglish(questions[i].questionEn, questions[i].optionsEn, questions[i].explanationEn, questions[i].options.length),
             builder: (context, translated, translating) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 12),
-                _NoteMarkdown(
-                  data: '${i + 1}. ${translated['question']}',
-                  textStyle: const TextStyle(fontWeight: FontWeight.w600, height: 1.4),
-                ),
+                translating && translated['question']!.isEmpty
+                    ? const TranslationShimmer(lines: 2)
+                    : _NoteMarkdown(
+                        data: '${i + 1}. ${translated['question']}',
+                        textStyle: const TextStyle(fontWeight: FontWeight.w600, height: 1.4),
+                      ),
                 const TranslatingIndicator(),
                 RadioGroup<int>(
                   groupValue: _selected[i],
@@ -1302,7 +1313,9 @@ class _ChapterQuickPracticeState extends State<_ChapterQuickPractice> {
                           contentPadding: EdgeInsets.zero,
                           value: o,
                           enabled: !_submitted,
-                          title: _NoteMarkdown(
+                          title: translating && translated['option$o']!.isEmpty
+                              ? const TranslationShimmer(lines: 1)
+                              : _NoteMarkdown(
                             data: translated['option$o']!,
                             textStyle: TextStyle(
                               color: !_submitted

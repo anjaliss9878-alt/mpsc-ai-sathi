@@ -134,10 +134,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.textContaining('deep topic insights are included in Mission 24 Jan'),
+      find.textContaining('मिशन २४ जाने बॅचमध्ये समाविष्ट आहे'),
       findsOneWidget,
     );
-    expect(find.text('View ₹99 Mission'), findsOneWidget);
+    expect(find.text('मिशन २४ जाने पहा · २३ डिसेंबरपासून सुरू'), findsOneWidget);
+    expect(find.textContaining('₹'), findsNothing);
   });
 
   final now = DateTime(2026, 8, 21, 12);

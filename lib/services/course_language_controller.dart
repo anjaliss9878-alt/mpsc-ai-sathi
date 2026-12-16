@@ -70,6 +70,13 @@ class CourseLanguageController extends ChangeNotifier {
     required Map<String, String> english,
   }) => _translator.translate(id: id, original: original, english: english);
 
+  /// Already-available English (stored, memory) or null when a lookup is needed.
+  Map<String, String>? peek({
+    required String id,
+    required Map<String, String> original,
+    required Map<String, String> english,
+  }) => _translator.peek(id: id, original: original, english: english);
+
   Future<Map<String, String>> resolve({
     required String id,
     required Map<String, String> original,

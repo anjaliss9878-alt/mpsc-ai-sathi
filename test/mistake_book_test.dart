@@ -266,9 +266,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Auto Mistake Book is part of Mission 24 Jan · ₹99.'),
+      find.text(
+        'ऑटो मिस्टेक बुक मिशन २४ जाने बॅचमध्ये समाविष्ट आहे. नोंदणी २२ डिसेंबरपासून सुरू.',
+      ),
       findsOneWidget,
     );
+    expect(find.textContaining('₹'), findsNothing);
     expect(find.text('Practice Mistakes (Re-test) · 1'), findsNothing);
   });
 

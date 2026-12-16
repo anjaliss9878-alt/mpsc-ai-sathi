@@ -10,6 +10,7 @@ import 'package:mpsc_combine_ai/screens/current_affairs_screen.dart';
 import 'package:mpsc_combine_ai/screens/home/home_main_features.dart';
 import 'package:mpsc_combine_ai/screens/home/home_group_c_subjects.dart';
 import 'package:mpsc_combine_ai/screens/jobs/job_alerts_screen.dart';
+import 'package:mpsc_combine_ai/screens/crash_course/group_c_crash_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/practice/smart_practice_test_series_screen.dart';
 import 'package:mpsc_combine_ai/screens/pyq_screen.dart';
 import 'package:mpsc_combine_ai/screens/study_content/study_content_screen.dart';
@@ -223,7 +224,7 @@ void main() {
     expect(find.text('Test Series'), findsOneWidget);
   });
 
-  testWidgets('Home shows Group C subjects and a non-clickable upcoming banner',
+  testWidgets('Home shows Group C subjects and tappable Coming Soon upcoming courses',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     await courseLanguageController.select(CourseLanguage.marathi);
@@ -258,12 +259,37 @@ void main() {
     }
 
     final banner = find.byKey(const ValueKey('home-upcoming-batches'));
-    expect(find.text('Upcoming Batches — Coming Soon'), findsOneWidget);
-    expect(find.text('MPSC Combine Group B & Rajyaseva 2027 batches launching soon.'), findsOneWidget);
-    expect(find.descendant(of: banner, matching: find.byType(InkWell)), findsNothing);
+    expect(banner, findsOneWidget);
+    expect(find.text('आगामी कोर्सेस'), findsOneWidget);
+    for (final course in upcomingCourses) {
+      final card = find.byKey(ValueKey('home-upcoming-${course.id}'));
+      await tester.ensureVisible(card);
+      expect(find.descendant(of: card, matching: find.text(course.marathi)), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('लवकरच')), findsOneWidget);
+    }
 
     await tester.tap(find.text('English'));
     await tester.pumpAndSettle();
+    expect(find.text('Upcoming Courses'), findsOneWidget);
+    for (final course in upcomingCourses) {
+      final card = find.byKey(ValueKey('home-upcoming-${course.id}'));
+      await tester.ensureVisible(card);
+      expect(find.descendant(of: card, matching: find.text(course.english)), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('Coming Soon')), findsOneWidget);
+    }
+    for (final course in upcomingCourses) {
+      final card = find.byKey(ValueKey('home-upcoming-${course.id}'));
+      await tester.ensureVisible(card);
+      await tester.pumpAndSettle();
+      await tester.tap(card);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        find.text('Coming Soon! We will notify you as soon as this batch launches.'),
+        findsOneWidget,
+      );
+      expect(find.byType(GroupCCrashCourseNotesScreen), findsNothing);
+    }
     for (final subject in homeGroupCSubjects) {
       final row = find.byKey(ValueKey('home-progress-${subject.id}'));
       expect(find.descendant(of: row, matching: find.text(subject.english)), findsOneWidget);

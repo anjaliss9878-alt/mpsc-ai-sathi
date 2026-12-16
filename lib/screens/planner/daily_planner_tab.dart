@@ -483,7 +483,10 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
                   child: ListTile(
                     leading: const Icon(Icons.flag_rounded),
                     title: const Text(kGroupCRevisionCourseTitle),
-                    subtitle: const Text('Mission 24 Jan · 30 days · ₹99'),
+                    subtitle: const CourseText(
+                      'मिशन २४ जाने · ३० दिवस · २३ डिसेंबरपासून',
+                      english: 'Mission 24 Jan · 30 days · Starts 23 Dec',
+                    ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(

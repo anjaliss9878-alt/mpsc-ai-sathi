@@ -227,8 +227,8 @@ class HomeUpgradeSections extends StatelessWidget {
                 ),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(horizontalPadding, 24, horizontalPadding, 0),
-          child: const UpcomingBatchesBanner(),
+          padding: const EdgeInsets.only(top: 24),
+          child: UpcomingBatchesBanner(horizontalPadding: horizontalPadding),
         ),
       ],
     );

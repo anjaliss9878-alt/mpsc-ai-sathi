@@ -6,6 +6,7 @@ import 'package:mpsc_combine_ai/models/mcq_item.dart';
 import 'package:mpsc_combine_ai/models/test_result.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_service.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
+import 'package:mpsc_combine_ai/services/course_language_controller.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
@@ -70,10 +71,49 @@ class _McqSetScreenState extends State<McqSetScreen> {
     _selected = List.filled(_questions.length, null);
     _resetTimerForCurrent();
     _trackProgress();
+    courseLanguageController.addListener(_prefetchEnglish);
+    _prefetchEnglish();
+  }
+
+  int _prefetchRun = 0;
+
+  /// Translates the whole set in the background (8 questions per round, the
+  /// service chunks/retries them) so later questions open already in English.
+  Future<void> _prefetchEnglish() async {
+    final run = ++_prefetchRun;
+    if (!courseLanguageController.isEnglish) return;
+    final order = [
+      ...List.generate(_questions.length - _current, (i) => _current + i),
+      ...List.generate(_current, (i) => i),
+    ];
+    for (var start = 0; start < order.length; start += 8) {
+      if (!mounted || run != _prefetchRun) return;
+      await Future.wait([
+        for (final i in order.skip(start).take(8))
+          courseLanguageController
+              .translate(
+                id: 'mcqs:${_questions[i].id}',
+                original: courseQuestionFields(
+                  _questions[i].question,
+                  _questions[i].options,
+                  _questions[i].explanation,
+                ),
+                english: courseQuestionEnglish(
+                  _questions[i].questionEn,
+                  _questions[i].optionsEn,
+                  _questions[i].explanationEn,
+                  _questions[i].options.length,
+                ),
+              )
+              .then<void>((_) {}, onError: (_) {}),
+      ]);
+    }
   }
 
   @override
   void dispose() {
+    courseLanguageController.removeListener(_prefetchEnglish);
+    _prefetchRun++;
     _timer?.cancel();
     super.dispose();
   }
@@ -417,6 +457,7 @@ class _McqSetScreenState extends State<McqSetScreen> {
 
     return CourseTranslatedContent(
       id: 'mcqs:${question.id}',
+      hideWhileLoading: true,
       original: courseQuestionFields(question.question, question.options, question.explanation),
       english: courseQuestionEnglish(question.questionEn, question.optionsEn, question.explanationEn, question.options.length),
       builder: (context, translated, translating) => Scaffold(
@@ -522,8 +563,10 @@ class _McqSetScreenState extends State<McqSetScreen> {
                             ),
                       ),
                     ),
-                  Text(
+                  CourseTranslatableText(
                     translated['question']!,
+                    loading: translating,
+                    lines: 3,
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                       color: AppColors.textPrimary,
@@ -569,7 +612,13 @@ class _McqSetScreenState extends State<McqSetScreen> {
                             ),
                             child: Row(
                               children: [
-                                Expanded(child: Text(translated['option$i']!)),
+                                Expanded(
+                                  child: CourseTranslatableText(
+                                    translated['option$i']!,
+                                    loading: translating,
+                                    lines: 1,
+                                  ),
+                                ),
                                 if (hasAnswered && isCorrectOption)
                                   const Icon(
                                     Icons.check_circle_rounded,
@@ -589,7 +638,10 @@ class _McqSetScreenState extends State<McqSetScreen> {
                       ),
                     );
                   }),
-                  if (hasAnswered && translated['explanation']!.isNotEmpty) ...[
+                  if (hasAnswered &&
+                      (translated['explanation']!.isNotEmpty ||
+                          (translating &&
+                              question.explanation.trim().isNotEmpty))) ...[
                     const SizedBox(height: 8),
                     Container(
                       width: double.infinity,
@@ -620,8 +672,10 @@ class _McqSetScreenState extends State<McqSetScreen> {
                             ],
                           ),
                           const SizedBox(height: 6),
-                          Text(
+                          CourseTranslatableText(
                             translated['explanation']!,
+                            loading: translating,
+                            lines: 3,
                             style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(
                                   color: AppColors.textSecondary,

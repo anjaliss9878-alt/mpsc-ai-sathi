@@ -19,6 +19,9 @@ import 'package:mpsc_combine_ai/screens/subject_notes_screen.dart';
 import 'package:mpsc_combine_ai/services/ai_weakness_tracker.dart';
 import 'package:mpsc_combine_ai/services/daily_planner_service.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
+import 'package:mpsc_combine_ai/services/course_language_controller.dart';
+import 'package:mpsc_combine_ai/widgets/header_tab_bar.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/group_c_revision_course_repository.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
@@ -62,6 +65,9 @@ void main() {
   testWidgets('free users see only the preview and cannot self-enroll', (
     tester,
   ) async {
+    SharedPreferences.setMockInitialValues({});
+    await courseLanguageController.select(CourseLanguage.marathi);
+    addTearDown(() => courseLanguageController.select(CourseLanguage.marathi));
     final firestore = FakeFirebaseFirestore();
     final repository = GroupCRevisionCourseRepository(firestore: firestore);
     await tester.pumpWidget(
@@ -77,12 +83,65 @@ void main() {
     expect(find.text('Marathi'), findsOneWidget);
     expect(find.text('English'), findsOneWidget);
     expect(find.textContaining('Admin'), findsNothing);
-    expect(find.text('Unlock for ₹99'), findsOneWidget);
-    await tester.tap(find.text('Unlock for ₹99'));
+    expect(find.text('Unlock for ₹99'), findsNothing);
+    expect(find.text('नोंदणी २२ डिसेंबरपासून सुरू'), findsOneWidget);
+    await tester.tap(find.text('नोंदणी २२ डिसेंबरपासून सुरू'));
+    await tester.pump();
+    expect(
+      find.textContaining('नोंदणी २२ डिसेंबरपासून सुरू होत आहे! बॅच २३ डिसेंबरपासून सुरू.'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('English'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enrollment Opens 22 Dec'), findsOneWidget);
+    await tester.tap(find.text('Enrollment Opens 22 Dec'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      find.textContaining('Enrollment opens on 22 December! Batch starts 23 Dec.'),
+      findsOneWidget,
+    );
+    expect(await repository.getEnrollment('free-student'), isNull);
+  });
+
+  testWidgets('revision course tabs are readable white boxes in Marathi and English', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await courseLanguageController.select(CourseLanguage.marathi);
+    addTearDown(() => courseLanguageController.select(CourseLanguage.marathi));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GroupCRevisionCourseScreen(
+          repository: GroupCRevisionCourseRepository(
+            firestore: FakeFirebaseFirestore(),
+          ),
+          uid: 'student',
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
-    expect(find.text('₹99 checkout setup pending'), findsOneWidget);
-    expect(await repository.getEnrollment('free-student'), isNull);
+    for (final language in ['Marathi', 'English']) {
+      await tester.tap(find.text(language));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final bar = find.byType(HeaderTabBar);
+      expect(bar, findsOneWidget);
+      expect(
+        find.descendant(of: bar, matching: find.textContaining('Subject-Wise')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: bar, matching: find.textContaining('30-Day Plan')),
+        findsOneWidget,
+      );
+    }
+    await tester.tap(find.textContaining('Subject-Wise'));
+    await tester.pumpAndSettle();
+    expect(find.text('Subject / Mock Tests'), findsWidgets);
   });
 
   test('every revision subject maps to its Group C upload subject', () {

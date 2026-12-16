@@ -21,6 +21,7 @@ import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
 import 'package:mpsc_combine_ai/utils/course_labels.dart';
+import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 
 /// Student weakness overview from real tests + classroom quizzes + syllabus.
 class AiWeaknessTrackerScreen extends StatefulWidget {
@@ -117,15 +118,17 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
                             children: [
                               const Icon(Icons.lock_outline_rounded, size: 40),
                               const SizedBox(height: 12),
-                              const Text(
-                                'AI Weakness Tracker deep topic insights are '
-                                'included in Mission 24 Jan · ₹99.',
+                              const CourseText(
+                                'AI वीकनेस ट्रॅकरचे सखोल विषयनिहाय विश्लेषण मिशन २४ जाने '
+                                'बॅचमध्ये समाविष्ट आहे. नोंदणी २२ डिसेंबरपासून सुरू.',
+                                english: 'AI Weakness Tracker deep topic insights are '
+                                    'included in Mission 24 Jan. Enrollment opens 22 December.',
                                 textAlign: TextAlign.center,
                               ),
                               const SizedBox(height: 12),
                               OutlinedButton(
                                 onPressed: _openRevisionCourse,
-                                child: const Text('View ₹99 Mission'),
+                                child: const ViewMissionLabel(),
                               ),
                             ],
                           ),

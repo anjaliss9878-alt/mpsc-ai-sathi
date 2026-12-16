@@ -22,6 +22,7 @@ import 'package:mpsc_combine_ai/screens/weakness/ai_weakness_tracker_screen.dart
 import 'package:mpsc_combine_ai/screens/revision/group_c_revision_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/subject_mcq_bank_screen.dart';
 import 'package:mpsc_combine_ai/services/content_translator_service.dart';
+import 'package:mpsc_combine_ai/services/translation_store.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_service.dart';
@@ -113,6 +114,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     contentTranslatorService
       ..translatorOverride = null
+      ..retryDelays = const [Duration.zero, Duration.zero]
       ..clearMemoryCache();
     await courseLanguageController.select(CourseLanguage.marathi);
   });
@@ -218,6 +220,7 @@ void main() {
 
       final offline = ContentTranslatorService(
         translator: (_) async => throw StateError('offline'),
+        retryDelays: const [Duration.zero, Duration.zero],
       );
       expect((await run(offline, 'प्रश्न')).fields['question'], 'Question');
       final changed = await run(offline, 'प्रश्न एक');
@@ -274,6 +277,7 @@ void main() {
     test('falls back to Marathi when offline, reports failure and succeeds on retry', () async {
       var online = false;
       final service = ContentTranslatorService(
+        retryDelays: const [Duration.zero, Duration.zero],
         translator: (fields) async {
           if (!online) throw StateError('offline');
           return _dictionaryTranslator(fields);
@@ -290,21 +294,87 @@ void main() {
       expect(retry.fields['title'], 'Title');
     });
 
-    test('does not cache unchanged or partially failed translations', () async {
+    test('silently retries partial and mixed-language replies up to two times', () async {
       var calls = 0;
-      final service = ContentTranslatorService(translator: (fields) async {
-        calls++;
-        if (calls == 1) return {'title': 'Title', 'body': 'मजकूर'};
-        return _dictionaryTranslator(fields);
-      });
-      Future<ContentTranslation> run() => service.translate(
+      final service = ContentTranslatorService(
+        retryDelays: const [Duration.zero, Duration.zero],
+        translator: (fields) async {
+          calls++;
+          if (calls == 1) return {'title': 'Title', 'body': 'मजकूर'};
+          if (calls == 2) return {'body': 'Body मजकूर'};
+          return _dictionaryTranslator(fields);
+        },
+      );
+      final result = await service.translate(
         id: 'note:failed', original: {'title': 'शीर्षक', 'body': 'मजकूर'}, english: {},
       );
-      expect((await run()).failed, isTrue);
-      final result = await run();
       expect(result.failed, isFalse);
       expect(result.fields, {'title': 'Title', 'body': 'Body'});
-      expect(calls, 2);
+      expect(calls, 3);
+    });
+
+    test('never returns a mix of English and Marathi when retries run out', () async {
+      var calls = 0;
+      final service = ContentTranslatorService(
+        retryDelays: const [Duration.zero, Duration.zero],
+        translator: (fields) async {
+          calls++;
+          return {
+            for (final e in fields.entries)
+              e.key: e.key == 'question' ? 'Question' : e.value,
+          };
+        },
+      );
+      final original = {'question': 'प्रश्न', 'option0': 'एक'};
+      final result = await service.translate(id: 'mcq:mixed', original: original, english: {});
+      expect(calls, 3);
+      expect(result.failed, isTrue);
+      expect(result.fields, original);
+      // The clean part is kept, so the next attempt only asks for the rest.
+      expect(service.peek(id: 'mcq:mixed', original: original, english: {}), isNull);
+      final next = <Map<String, String>>[];
+      final retry = ContentTranslatorService(translator: (fields) async {
+        next.add(fields);
+        return _dictionaryTranslator(fields);
+      });
+      expect((await retry.translate(id: 'mcq:mixed', original: original, english: {})).failed, isFalse);
+      expect(next.single.keys, ['option0']);
+    });
+
+    test('shares translations through the Firestore store', () async {
+      final db = FakeFirebaseFirestore();
+      var calls = 0;
+      Future<Map<String, String>> translator(Map<String, String> fields) async {
+        calls++;
+        return _dictionaryTranslator(fields);
+      }
+
+      final first = ContentTranslatorService(
+        translator: translator,
+        store: FirestoreTranslationStore(firestore: db),
+      );
+      final original = {'question': 'प्रश्न', 'option0': 'एक'};
+      expect((await first.translate(id: 'mcqs:shared', original: original, english: {})).fields,
+          {'question': 'Question', 'option0': 'One'});
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, 1);
+      expect((await db.collection('translations').get()).docs, hasLength(1));
+
+      // A different device (empty local caches) reads English from Firestore.
+      SharedPreferences.setMockInitialValues({});
+      final second = ContentTranslatorService(
+        translator: (_) async => throw StateError('must not be called'),
+        store: FirestoreTranslationStore(firestore: db),
+      );
+      final shared = await second.translate(id: 'mcqs:shared', original: original, english: {});
+      expect(shared.failed, isFalse);
+      expect(shared.fields, {'question': 'Question', 'option0': 'One'});
+      // Edited Marathi source no longer matches the stored hash.
+      final edited = await second.translate(
+        id: 'mcqs:shared', original: {'question': 'प्रश्न एक'}, english: {},
+      );
+      expect(edited.failed, isTrue);
+      expect(second.peek(id: 'mcqs:shared', original: original, english: {}), isNotNull);
     });
 
     test('parses AI replies wrapped in code fences or commentary', () {
@@ -394,7 +464,7 @@ void main() {
       expect(calls, 1);
     });
 
-    testWidgets('notes opened in English show progress and retry a failed translation', (tester) async {
+    testWidgets('notes opened in English show a shimmer, then silently retry a failed translation', (tester) async {
       final pending = Completer<Map<String, String>>();
       var calls = 0;
       contentTranslatorService.translatorOverride = (fields) {
@@ -420,13 +490,13 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Translating note to English...'), findsOneWidget);
+      expect(find.byType(TranslationShimmer), findsWidgets);
+      expect(find.text('मजकूर'), findsNothing);
       pending.completeError(StateError('offline'));
-      await tester.pumpAndSettle();
-      expect(find.text('Retry English'), findsOneWidget);
-      await tester.tap(find.text('Retry English'));
       await tester.pumpAndSettle();
       expect(find.text('Title'), findsOneWidget);
       expect(find.text('Retry English'), findsNothing);
+      expect(find.byType(TranslationShimmer), findsNothing);
       expect(calls, 2);
     });
 
@@ -642,7 +712,8 @@ void main() {
       await tester.tap(find.text('English'));
       await tester.pump();
       expect(find.text('Translating to English...'), findsOneWidget);
-      expect(find.text('1. प्रश्न'), findsOneWidget);
+      expect(find.byType(TranslationShimmer), findsWidgets);
+      expect(find.text('1. प्रश्न'), findsNothing);
 
       pending.complete({
         'question': 'Question',

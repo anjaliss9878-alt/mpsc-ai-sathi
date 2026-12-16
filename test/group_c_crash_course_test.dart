@@ -13,6 +13,7 @@ import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_theme.dart';
 import 'package:mpsc_combine_ai/utils/feature_flags.dart';
+import 'package:mpsc_combine_ai/widgets/header_tab_bar.dart';
 
 void main() {
   test('free demo seeding is idempotent and preserves edits', () async {
@@ -136,9 +137,9 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.tap(find.text('paid note'));
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(
-      find.textContaining('This item is available to enrolled students'),
+      find.textContaining('Enrollment opens on 22 December! Batch starts 23 Dec.'),
       findsOneWidget,
     );
     expect(find.text('paid content'), findsNothing);
@@ -359,8 +360,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('History'));
       await tester.pumpAndSettle();
-      final tabs = tester.widget<TabBar>(find.byType(TabBar));
-      expect(tabs.tabs.map((tab) => (tab as Tab).text), [
+      final tabs = tester.widget<HeaderTabBar>(find.byType(HeaderTabBar));
+      expect(tabs.labels.map((tab) => (tab as Text).data), [
         'PYQ Videos',
         'Revision Notes',
         'PYQ Questions',
@@ -371,16 +372,14 @@ void main() {
         find.byTooltip('Chapter topics'),
         enableAiVideoFeature ? findsOneWidget : findsNothing,
       );
-      final background = theme.appBarTheme.backgroundColor!;
-      double contrast(Color color) {
-        final foreground = Color.alphaBlend(color, background);
-        final a = foreground.computeLuminance();
-        final b = background.computeLuminance();
-        return (a > b ? a + 0.05 : b + 0.05) / (a > b ? b + 0.05 : a + 0.05);
+      // Tab labels sit in white boxes, so they must contrast with white.
+      double contrast(Color a, Color b) {
+        final la = a.computeLuminance();
+        final lb = b.computeLuminance();
+        return (la > lb ? la + 0.05 : lb + 0.05) / (la > lb ? lb + 0.05 : la + 0.05);
       }
 
-      expect(contrast(tabs.labelColor!), greaterThanOrEqualTo(4.5));
-      expect(contrast(tabs.unselectedLabelColor!), greaterThanOrEqualTo(4.5));
+      expect(contrast(HeaderTabBar.textColor, Colors.white), greaterThanOrEqualTo(4.5));
       await tester.tap(find.text('Revision Notes'));
       await tester.pumpAndSettle();
       expect(find.text(kGroupCHistoryChapters[0]), findsOneWidget);

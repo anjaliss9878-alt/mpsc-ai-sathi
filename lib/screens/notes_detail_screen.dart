@@ -31,6 +31,7 @@ import 'package:mpsc_combine_ai/widgets/teaching_slide_viewer.dart';
 import 'package:mpsc_combine_ai/widgets/topic_pdf_viewer.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
 import 'package:mpsc_combine_ai/utils/course_labels.dart';
+import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:mpsc_combine_ai/services/course_language_controller.dart';
 
 class NotesDetailScreen extends StatefulWidget {
@@ -179,31 +180,15 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'This paid item is available to enrolled students. '
-                'Please enroll to unlock it.',
+              const CourseText(
+                'हा सशुल्क भाग नोंदणी केलेल्या विद्यार्थ्यांसाठी आहे. '
+                'नोंदणी लवकरच सुरू होत आहे.',
+                english: 'This paid item is available to enrolled students. '
+                    'Enrollment opens soon.',
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 12),
-              FilledButton(
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (dialogContext) => AlertDialog(
-                    title: const Text('Group C Course'),
-                    content: const Text(
-                      'कोर्समध्ये प्रवेश घेतल्यावर हा मजकूर उघडता येईल.\n'
-                      '(Enroll in the Group C course to unlock this item.)',
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(dialogContext),
-                        child: const Text('समजले / OK'),
-                      ),
-                    ],
-                  ),
-                ),
-                child: const Text('Enroll to unlock'),
-              ),
+              const EnrollmentOpensButton(),
             ],
           ),
         ),
@@ -423,12 +408,27 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
           final revisionExtra = chapter.revisionNotes.trim();
           final updatedAt = notes?.updatedAt ?? chapter.updatedAt;
 
+          final importantPoints = notes?.importantPoints ?? const <String>[];
+          final summaryPoints = notes?.revisionSummary ?? const <String>[];
+          final keywordList = notes?.keywords ?? const <String>[];
+          final chapterDescription = widget.chapter.description.trim();
+
           return CourseTranslatedContent(
             id: 'notes:${notes?.id ?? chapter.id}',
+            hideWhileLoading: true,
             original: {
               'title': notes?.title.trim().isNotEmpty == true
                   ? notes!.title.trim() : chapter.title,
               'contentMarkdown': notes?.contentMarkdown ?? '',
+              'description': chapterDescription,
+              'aiSummary': aiSummary,
+              'revisionNotes': revisionExtra,
+              for (var i = 0; i < importantPoints.length; i++)
+                'point$i': importantPoints[i],
+              for (var i = 0; i < summaryPoints.length; i++)
+                'summary$i': summaryPoints[i],
+              for (var i = 0; i < keywordList.length; i++)
+                'keyword$i': keywordList[i],
             },
             english: {
               'title': notes?.title.trim().isNotEmpty == true
@@ -470,10 +470,11 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                   ),
                 ),
               ],
-              if (widget.chapter.description.trim().isNotEmpty) ...[
+              if (chapterDescription.isNotEmpty) ...[
                 const SizedBox(height: 14),
-                Text(
-                  widget.chapter.description,
+                CourseTranslatableText(
+                  translated['description']!,
+                  loading: translating,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: AppColors.textSecondary,
                     height: 1.45,
@@ -506,7 +507,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'AI सारांश',
+                          _notesHeading('AI सारांश', 'AI Summary'),
                           style: Theme.of(context).textTheme.titleMedium
                               ?.copyWith(
                                 fontWeight: FontWeight.w700,
@@ -514,7 +515,9 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                               ),
                         ),
                         const SizedBox(height: 10),
-                        NotesMarkdown(data: aiSummary),
+                        translating && translated['aiSummary']!.isEmpty
+                            ? const TranslationShimmer(lines: 4)
+                            : NotesMarkdown(data: translated['aiSummary']!),
                       ],
                     ),
                   ),
@@ -537,10 +540,12 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                               ),
                         ),
                         const SizedBox(height: 10),
-                        NotesMarkdown(
-                          data: revisionExtra,
-                          textStyle: const TextStyle(height: 1.45),
-                        ),
+                        translating && translated['revisionNotes']!.isEmpty
+                            ? const TranslationShimmer(lines: 4)
+                            : NotesMarkdown(
+                                data: translated['revisionNotes']!,
+                                textStyle: const TextStyle(height: 1.45),
+                              ),
                       ],
                     ),
                   ),
@@ -580,15 +585,24 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                   const SizedBox(height: 16),
                 ],
                 // 2. Rich text notes (optional secondary)
-                if (notes != null && translated['contentMarkdown']!.trim().isNotEmpty)
-                  _MarkdownSection(markdown: translated['contentMarkdown']!),
+                if (notes != null &&
+                    (translated['contentMarkdown']!.trim().isNotEmpty ||
+                        (translating && notes.contentMarkdown.trim().isNotEmpty)))
+                  _MarkdownSection(
+                    markdown: translated['contentMarkdown']!,
+                    loading: translating && translated['contentMarkdown']!.isEmpty,
+                  ),
                 if (notes != null && notes.importantPoints.isNotEmpty) ...[
-                  if (translated['contentMarkdown']!.trim().isNotEmpty)
+                  if (notes.contentMarkdown.trim().isNotEmpty)
                     const SizedBox(height: 16),
                   _ContentSection(
-                    title: 'महत्त्वाचे मुद्दे',
+                    title: _notesHeading('महत्त्वाचे मुद्दे', 'Important Points'),
                     icon: Icons.star_rounded,
-                    points: notes.importantPoints,
+                    points: [
+                      for (var i = 0; i < notes.importantPoints.length; i++)
+                        translated['point$i']!,
+                    ],
+                    loading: translating,
                   ),
                 ],
                 // 3. Images
@@ -621,14 +635,14 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                           Wrap(
                             spacing: 8,
                             runSpacing: 8,
-                            children: notes.keywords
-                                .map(
-                                  (k) => Chip(
-                                    label: Text(k),
+                            children: [
+                              for (var i = 0; i < notes.keywords.length; i++)
+                                if (translated['keyword$i']!.isNotEmpty)
+                                  Chip(
+                                    label: Text(translated['keyword$i']!),
                                     visualDensity: VisualDensity.compact,
                                   ),
-                                )
-                                .toList(),
+                            ],
                           ),
                         ],
                       ),
@@ -639,9 +653,13 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                 if (notes != null && notes.revisionSummary.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   _ContentSection(
-                    title: 'पुनरावलोकन सारांश',
+                    title: _notesHeading('पुनरावलोकन सारांश', 'Revision Summary'),
                     icon: Icons.summarize_rounded,
-                    points: notes.revisionSummary,
+                    points: [
+                      for (var i = 0; i < notes.revisionSummary.length; i++)
+                        translated['summary$i']!,
+                    ],
+                    loading: translating,
                   ),
                 ],
                 // Chapter-authored MCQs
@@ -699,9 +717,10 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
 }
 
 class _MarkdownSection extends StatelessWidget {
-  const _MarkdownSection({required this.markdown});
+  const _MarkdownSection({required this.markdown, this.loading = false});
 
   final String markdown;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -712,20 +731,25 @@ class _MarkdownSection extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'नोट्स',
+              _notesHeading('नोट्स', 'Notes'),
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w700,
                 color: AppColors.textPrimary,
               ),
             ),
             const SizedBox(height: 12),
-            NotesMarkdown(data: markdown),
+            loading
+                ? const TranslationShimmer(lines: 6)
+                : NotesMarkdown(data: markdown),
           ],
         ),
       ),
     );
   }
 }
+
+String _notesHeading(String marathi, String english) =>
+    courseLanguageController.isEnglish ? english : marathi;
 
 class _ImagesSection extends StatelessWidget {
   const _ImagesSection({required this.images});
@@ -985,6 +1009,7 @@ class _ChapterMcqsSectionState extends State<_ChapterMcqsSection> {
               final revealed = _revealed.contains(qi);
               return CourseTranslatedContent(
                 id: 'notes:${widget.noteId}:mcq:$qi',
+                hideWhileLoading: true,
                 original: courseQuestionFields(mcq.question, mcq.options, mcq.explanation),
                 english: courseQuestionEnglish(mcq.questionEn, mcq.optionsEn, mcq.explanationEn, mcq.options.length),
                 builder: (context, translated, translating) => Padding(
@@ -992,13 +1017,15 @@ class _ChapterMcqsSectionState extends State<_ChapterMcqsSection> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '${qi + 1}. ${translated['question']}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        height: 1.35,
-                      ),
-                    ),
+                    translating && translated['question']!.isEmpty
+                        ? const TranslationShimmer(lines: 2)
+                        : Text(
+                            '${qi + 1}. ${translated['question']}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              height: 1.35,
+                            ),
+                          ),
                     const TranslatingIndicator(),
                     const SizedBox(height: 8),
                     RadioGroup<int>(
@@ -1023,8 +1050,10 @@ class _ChapterMcqsSectionState extends State<_ChapterMcqsSection> {
                             enabled: !revealed,
                             contentPadding: EdgeInsets.zero,
                             value: oi,
-                            title: Text(
+                            title: CourseTranslatableText(
                               translated['option$oi']!,
+                              loading: translating,
+                              lines: 1,
                               style: TextStyle(
                                 color: color,
                                 fontWeight: revealed && isCorrect
@@ -1036,11 +1065,15 @@ class _ChapterMcqsSectionState extends State<_ChapterMcqsSection> {
                         }),
                       ),
                     ),
-                    if (revealed && translated['explanation']!.isNotEmpty)
+                    if (revealed &&
+                        (translated['explanation']!.isNotEmpty ||
+                            (translating && mcq.explanation.trim().isNotEmpty)))
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: Text(
+                        child: CourseTranslatableText(
                           translated['explanation']!,
+                          loading: translating,
+                          lines: 2,
                           style: const TextStyle(
                             color: AppColors.textSecondary,
                             fontSize: 13,
@@ -1188,11 +1221,13 @@ class _ContentSection extends StatelessWidget {
     required this.title,
     required this.icon,
     required this.points,
+    this.loading = false,
   });
 
   final String title;
   final IconData icon;
   final List<String> points;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -1236,7 +1271,9 @@ class _ContentSection extends StatelessWidget {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: NotesMarkdown(
+                      child: loading && point.isEmpty
+                          ? const TranslationShimmer(lines: 1)
+                          : NotesMarkdown(
                         data: point,
                         textStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: AppColors.textSecondary,

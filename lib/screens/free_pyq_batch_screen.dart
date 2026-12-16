@@ -13,9 +13,11 @@ import 'package:mpsc_combine_ai/services/pyq_video_repository.dart';
 import 'package:mpsc_combine_ai/services/test_result_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/utils/course_labels.dart';
+import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:mpsc_combine_ai/utils/pyq_subjects.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
+import 'package:mpsc_combine_ai/widgets/header_tab_bar.dart';
 import 'package:mpsc_combine_ai/models/video_item.dart'
     show youtubeThumbnailFor;
 
@@ -65,14 +67,13 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
         appBar: AppBar(
           title: const CourseText('PYQ बॅच FREE'),
           bottom: const PreferredSize(
-            preferredSize: Size.fromHeight(94),
+            preferredSize: Size.fromHeight(112),
             child: Column(children: [
               CourseLanguageToggle(),
-              TabBar(
-                isScrollable: true,
-                tabs: [
-                  Tab(child: CourseText('PYQ सराव व स्पष्टीकरण')),
-                  Tab(child: CourseText('PYQ व्हिडिओ')),
+              HeaderTabBar(
+                labels: [
+                  CourseText('PYQ सराव व स्पष्टीकरण'),
+                  CourseText('PYQ व्हिडिओ'),
                 ],
               ),
             ]),
@@ -657,6 +658,7 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
 
   Widget _questionCard(PyqItem item, int questionIndex) => CourseTranslatedContent(
     id: 'pyqs:${item.id}',
+    hideWhileLoading: true,
     // The explanation is only shown on the result screen.
     original: courseQuestionFields(item.marathiQuestion, item.marathiOptions, ''),
     english: courseQuestionEnglish(item.englishQuestion, item.englishOptions, '', item.options.length),
@@ -667,10 +669,12 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '${questionIndex + 1}. ${translated['question']}',
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
+          translating && translated['question']!.isEmpty
+              ? const TranslationShimmer(lines: 2)
+              : Text(
+                  '${questionIndex + 1}. ${translated['question']}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
           const TranslatingIndicator(),
           if (item.isCancelled)
             const Padding(
@@ -694,9 +698,11 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
                     contentPadding: EdgeInsets.zero,
                     enabled: !_submitting && !item.isCancelled,
                     value: optionIndex,
-                    title: Text(
-                      '${String.fromCharCode(65 + optionIndex)}. ${translated['option$optionIndex']}',
-                    ),
+                    title: translating && translated['option$optionIndex']!.isEmpty
+                        ? const TranslationShimmer(lines: 1)
+                        : Text(
+                            '${String.fromCharCode(65 + optionIndex)}. ${translated['option$optionIndex']}',
+                          ),
                   ),
               ],
             ),
@@ -787,8 +793,8 @@ class FreePyqResultScreen extends StatelessWidget {
                     CourseLanguageBuilder(
                       builder: (_) => Text(
                         courseLanguageController.isEnglish
-                            ? 'You missed $_wrongCount questions — join for just ₹99 to save all of them in the Auto Mistake Book and unlock the 30-day smart planner, printable notes and weakness tracker.'
-                            : 'तुमचे $_wrongCount प्रश्न चुकले आहेत — हे सर्व प्रश्न ऑटो मिस्टेक बुकमध्ये सेव्ह करण्यासाठी आणि ३० दिवसांचा स्मार्ट प्लॅनर, प्रिंटेबल नोट्स व वीकनेस ट्रॅकर अनलॉक करण्यासाठी फक्त ₹99 मध्ये जॉईन करा.',
+                            ? 'You missed $_wrongCount questions — enrollment opens 22 December: save all of them in the Auto Mistake Book and unlock the 30-day smart planner, printable notes and weakness tracker.'
+                            : 'तुमचे $_wrongCount प्रश्न चुकले आहेत — नोंदणी २२ डिसेंबरपासून सुरू होत आहे: हे सर्व प्रश्न ऑटो मिस्टेक बुकमध्ये सेव्ह करण्यासाठी आणि ३० दिवसांचा स्मार्ट प्लॅनर, प्रिंटेबल नोट्स व वीकनेस ट्रॅकर अनलॉक करण्यासाठी जॉईन करा.',
                         style: const TextStyle(
                           color: AppColors.navy,
                           fontWeight: FontWeight.w600,
@@ -807,7 +813,7 @@ class FreePyqResultScreen extends StatelessWidget {
                         backgroundColor: AppColors.gold,
                         foregroundColor: AppColors.navy,
                       ),
-                      child: const Text('View Mission 24 Jan · ₹99'),
+                      child: const ViewMissionLabel(),
                     ),
                   ],
                 ),

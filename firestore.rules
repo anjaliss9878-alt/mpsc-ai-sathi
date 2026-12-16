@@ -412,6 +412,17 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Shared English translations of Marathi course content (notes, MCQs,
+    // PYQs). Written once by the first student whose AI translation succeeds,
+    // then read by everyone.
+    match /translations/{translationId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['id', 'fields', 'updatedAt'])
+        && request.resource.data.fields is map;
+      allow delete: if isAdmin();
+    }
+
     // RAG knowledge sources + chunks. Students may read ONLY published +
     // Ready rows. Chunks are readable only when they are published AND their
     // parent source is published + Ready. Admins may read/write every status

@@ -7,6 +7,7 @@ import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/test_attempt_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/test_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:mpsc_combine_ai/widgets/feature_screen_scaffold.dart';
 
 class MockTestsScreen extends StatefulWidget {
@@ -124,22 +125,7 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
     if (requiresPaidAccess) {
       if (!mounted) return;
       if (!hasPaidAccess) {
-        await showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Group C Course'),
-            content: const Text(
-              'This item is available to enrolled students. Open content '
-              'marked FREE DEMO for a free preview.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('OK'),
-              ),
-            ],
-          ),
-        );
+        showEnrollmentOpensNotice(context);
         return;
       }
     }

@@ -22,7 +22,9 @@ import 'package:mpsc_combine_ai/services/test_attempt_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/test_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/utils/course_labels.dart';
+import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
+import 'package:mpsc_combine_ai/widgets/header_tab_bar.dart';
 
 class GroupCRevisionCourseHeroCard extends StatelessWidget {
   const GroupCRevisionCourseHeroCard({super.key});
@@ -76,11 +78,10 @@ class GroupCRevisionCourseHeroCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 5),
-            Text(
-              'MPSC Combine Group C Prelims · 30-day guided plan · ₹$kGroupCRevisionCoursePrice',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Colors.white.withValues(alpha: 0.86),
-              ),
+            const CourseText(
+              'MPSC Combine Group C Prelims · ३० दिवसांचा मार्गदर्शित प्लॅन · नोंदणी २२ डिसेंबरपासून',
+              english: 'MPSC Combine Group C Prelims · 30-day guided plan · Enrollment opens 22 December',
+              style: TextStyle(color: Color(0xDBFFFFFF)),
             ),
             const SizedBox(height: 14),
             FilledButton(
@@ -100,11 +101,15 @@ class GroupCRevisionCourseHeroCard extends StatelessWidget {
               child: const Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    'View ₹99 Plan',
+                  DefaultTextStyle(
                     style: TextStyle(fontWeight: FontWeight.w800),
+                    child: ViewMissionLabel(),
                   ),
-                  Text('30-Day Smart Revision', style: TextStyle(fontSize: 12)),
+                  CourseText(
+                    '३०-दिवसांचा स्मार्ट रिव्हिजन',
+                    english: '30-Day Smart Revision',
+                    style: TextStyle(fontSize: 12),
+                  ),
                 ],
               ),
             ),
@@ -160,25 +165,7 @@ class _GroupCRevisionCourseScreenState
     _enrollment = uid == null ? null : _repository.watchEnrollment(uid);
   }
 
-  Future<void> _showPaymentSetupNotice() async {
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('₹99 checkout setup pending'),
-        content: const Text(
-          'Secure payment verification is not configured yet. Do not make a '
-          'payment outside the app. Paid access will be enabled after an '
-          'your enrollment is verified.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
-  }
+  void _showPaymentSetupNotice() => showEnrollmentOpensNotice(context);
 
   Future<void> _openDay(GroupCRevisionDay day) async {
     late final Widget screen;
@@ -221,7 +208,10 @@ class _GroupCRevisionCourseScreenState
         child: Icon(Icons.lock_outline_rounded, color: AppColors.gold),
       ),
       title: CourseDynamicText(title ?? 'Day ${day.day} · ${_dayTitle(day)}'),
-      subtitle: const Text('Unlock Mission 24 Jan access for ₹99'),
+      subtitle: const CourseText(
+        'लॉक · नोंदणी २२ डिसेंबरपासून सुरू',
+        english: 'Locked · Enrollment Opens 22 Dec',
+      ),
       trailing: const Icon(Icons.chevron_right_rounded),
       onTap: onTap,
     ),
@@ -236,14 +226,13 @@ class _GroupCRevisionCourseScreenState
         appBar: AppBar(
           title: const Text(kGroupCRevisionCourseTitle),
           bottom: const PreferredSize(
-            preferredSize: Size.fromHeight(94),
+            preferredSize: Size.fromHeight(112),
             child: Column(children: [
               CourseLanguageToggle(),
-              TabBar(
-                isScrollable: true,
-                tabs: [
-                  Tab(child: CourseText('३०-दिवस प्लॅन (30-Day Plan)')),
-                  Tab(child: CourseText('विषयनिहाय (Subject-Wise)')),
+              HeaderTabBar(
+                labels: [
+                  CourseText('३०-दिवस प्लॅन (30-Day Plan)'),
+                  CourseText('विषयनिहाय (Subject-Wise)'),
                 ],
               ),
             ]),
@@ -323,17 +312,15 @@ class _GroupCRevisionCourseScreenState
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  '30 days · 7 subjects · 14 subject tests · 3 weakness repair days · '
-                  '3 full-length CBT mocks · ₹99',
+                const CourseText(
+                  '३० दिवस · ७ विषय · १४ विषय चाचण्या · ३ वीकनेस रिपेअर दिवस · '
+                  '३ फुल-लेन्थ CBT मॉक · नोंदणी २२ डिसेंबरपासून',
+                  english: '30 days · 7 subjects · 14 subject tests · 3 weakness repair days · '
+                      '3 full-length CBT mocks · Enrollment opens 22 Dec',
                 ),
                 const SizedBox(height: 12),
                 if (enrollment == null)
-                  FilledButton.icon(
-                    onPressed: _showPaymentSetupNotice,
-                    icon: const Icon(Icons.lock_open_rounded),
-                    label: const Text('Unlock for ₹99'),
-                  )
+                  const EnrollmentOpensButton()
                 else if (currentDay > kGroupCRevisionCourseLength)
                   const Text('Course complete · You can revisit any day below.')
                 else
