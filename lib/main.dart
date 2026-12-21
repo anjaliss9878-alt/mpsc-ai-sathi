@@ -42,6 +42,7 @@ import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 import 'package:mpsc_combine_ai/widgets/app_brand_logo.dart';
 import 'package:mpsc_combine_ai/widgets/firebase_initializer.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
+import 'package:mpsc_combine_ai/widgets/mission_enroll/mission_enroll.dart';
 
 void main() {
   // Required for Flutter web plugins / Firebase before first frame.
@@ -202,9 +203,10 @@ class _MainShellState extends State<MainShell> {
       _ => const ProfileScreen(),
     };
 
-    return Scaffold(
-      body: body,
-      bottomNavigationBar: BottomNavigationBar(
+    return MissionPaymentReturnGate(
+      child: Scaffold(
+        body: body,
+        bottomNavigationBar: BottomNavigationBar(
         currentIndex: _currentIndex,
         onTap: _onNavTap,
         items: const [
@@ -235,6 +237,7 @@ class _MainShellState extends State<MainShell> {
             label: 'Profile',
           ),
         ],
+      ),
       ),
     );
   }

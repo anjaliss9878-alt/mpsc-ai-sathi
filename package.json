@@ -1,0 +1,11 @@
+{
+  "name": "mpsc-ai-sathi-functions",
+  "private": true,
+  "description": "Netlify Functions dependencies (Cashfree checkout, Firebase Admin).",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}

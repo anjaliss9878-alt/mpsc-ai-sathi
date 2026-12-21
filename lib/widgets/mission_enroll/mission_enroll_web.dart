@@ -1,0 +1,532 @@
+import 'dart:async';
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:mpsc_combine_ai/services/auth_service.dart';
+import 'package:mpsc_combine_ai/services/course_language_controller.dart';
+import 'package:mpsc_combine_ai/services/mission_payment_client.dart';
+import 'package:mpsc_combine_ai/services/profile_repository.dart';
+import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/course_labels.dart';
+import 'package:web/web.dart' as web;
+
+const _cashfreeSdkUrl = 'https://sdk.cashfree.com/js/v3/cashfree.js';
+
+String _t(String marathi, String english) =>
+    courseText(marathi, english: english);
+
+// ─── Cashfree Checkout JS v3 ─────────────────────────────────────────────────
+
+@JS('Cashfree')
+external _CashfreeJs _cashfree(JSObject config);
+
+extension type _CashfreeJs._(JSObject _) implements JSObject {
+  external JSPromise<JSAny?> checkout(JSObject options);
+}
+
+class _CheckoutException implements Exception {
+  const _CheckoutException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+Future<void> _loadCashfreeSdk() async {
+  if (globalContext.has('Cashfree')) return;
+  final loaded = Completer<void>();
+  final script = web.HTMLScriptElement()
+    ..src = _cashfreeSdkUrl
+    ..async = true;
+  script.onload = ((web.Event _) {
+    if (!loaded.isCompleted) loaded.complete();
+  }).toJS;
+  script.onerror = ((web.Event _) {
+    if (!loaded.isCompleted) {
+      loaded.completeError(const _CheckoutException('sdk load failed'));
+    }
+  }).toJS;
+  web.document.head!.append(script);
+  await loaded.future.timeout(const Duration(seconds: 20));
+}
+
+Future<void> _openCheckout(MissionOrder order) async {
+  await _loadCashfreeSdk();
+  final cashfree = _cashfree({'mode': order.mode}.jsify() as JSObject);
+  final result = await cashfree
+      .checkout({
+        'paymentSessionId': order.paymentSessionId,
+        'redirectTarget': '_self',
+      }.jsify() as JSObject)
+      .toDart;
+  if (result.isA<JSObject>() && (result as JSObject).has('error')) {
+    throw const _CheckoutException('checkout error');
+  }
+}
+
+String? _orderIdFromUrl() {
+  final id = Uri.base.queryParameters['order_id']?.trim();
+  return id == null || id.isEmpty ? null : id;
+}
+
+void _clearOrderIdFromUrl() {
+  final loc = web.window.location;
+  web.window.history.replaceState(null, '', '${loc.pathname}${loc.hash}');
+}
+
+// ─── Access state (server-verified only) ─────────────────────────────────────
+
+class _MissionAccess extends ValueNotifier<bool?> {
+  _MissionAccess() : super(null);
+
+  String? _loadedUid;
+  bool _loading = false;
+
+  /// Reads the saved entitlement through verify-order (no order_id), so paid
+  /// students stay unlocked on future logins and other devices.
+  Future<void> ensureLoaded(MissionPaymentClient client) async {
+    final uid = authService.currentUser?.uid;
+    if (uid == null) {
+      _loadedUid = null;
+      value = null;
+      return;
+    }
+    if (_loading || _loadedUid == uid) return;
+    _loading = true;
+    try {
+      final status = await client.verify();
+      _loadedUid = uid;
+      value = status.unlocked;
+    } catch (_) {
+      // Leave unknown; the Enroll button stays usable and the server decides.
+    } finally {
+      _loading = false;
+    }
+  }
+
+  void markUnlocked() {
+    _loadedUid = authService.currentUser?.uid;
+    value = true;
+  }
+}
+
+final _MissionAccess _access = _MissionAccess();
+final MissionPaymentClient _client = MissionPaymentClient();
+
+// ─── Offer block (price, dates, Enroll button) ───────────────────────────────
+
+class MissionWebOffer extends StatefulWidget {
+  const MissionWebOffer({super.key, this.onDark = false});
+
+  final bool onDark;
+
+  @override
+  State<MissionWebOffer> createState() => _MissionWebOfferState();
+}
+
+class _MissionWebOfferState extends State<MissionWebOffer> {
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _access.ensureLoaded(_client);
+  }
+
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<String?> _askPhone() => showDialog<String>(
+    context: context,
+    builder: (_) => const _PhoneDialog(),
+  );
+
+  Future<void> _enroll() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final user = authService.currentUser;
+      if (user == null) {
+        _snack(_t('कृपया आधी लॉगिन करा.', 'Please log in first.'));
+        if (mounted) {
+          Navigator.of(context).popUntil((route) => route.isFirst);
+        }
+        return;
+      }
+
+      String? phone;
+      try {
+        phone = normalizeIndianMobile(
+          (await profileRepository.getProfile(user.uid))?.mobile,
+        );
+      } catch (_) {}
+      if (phone == null) {
+        phone = await _askPhone();
+        if (phone == null) return;
+      }
+
+      final order = await _client.createOrder(phone: phone);
+      await _openCheckout(order);
+    } on MissionPaymentException catch (e) {
+      if (e.alreadyEnrolled) {
+        _access.markUnlocked();
+      } else if (e.unauthorized) {
+        _snack(
+          _t(
+            'सेशन संपले आहे. कृपया पुन्हा लॉगिन करा.',
+            'Session expired. Please log in again.',
+          ),
+        );
+      } else if (e.badPhone) {
+        _snack(
+          _t(
+            'कृपया वैध १० अंकी मोबाईल नंबर द्या.',
+            'Please enter a valid 10-digit mobile number.',
+          ),
+        );
+      } else {
+        _snack(_failureMessage());
+      }
+    } catch (_) {
+      _snack(_failureMessage());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _failureMessage() => _t(
+    'पेमेंट सुरू करता आले नाही. कृपया पुन्हा प्रयत्न करा.',
+    'Could not start the payment. Please try again.',
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final onDark = widget.onDark;
+    final textColor = onDark ? const Color(0xDBFFFFFF) : AppColors.textSecondary;
+    final accent = onDark ? AppColors.gold : AppColors.navy;
+    return ListenableBuilder(
+      listenable: Listenable.merge([_access, courseLanguageController]),
+      builder: (context, _) {
+        final unlocked = _access.value == true;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  '₹99',
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: 30,
+                    fontWeight: FontWeight.w900,
+                    height: 1,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    _t(
+                      'एकदाच शुल्क · ३० दिवसांचा स्मार्ट रिव्हिजन',
+                      'One-time fee · 30-Day Smart Revision',
+                    ),
+                    style: TextStyle(color: textColor),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _t(
+                'नोंदणी २२ डिसेंबरपासून · बॅच २३ डिसेंबरपासून सुरू',
+                'Registration from 22 Dec · Batch starts 23 Dec',
+              ),
+              style: TextStyle(color: textColor, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 12),
+            if (unlocked)
+              Row(
+                children: [
+                  Icon(Icons.verified_rounded, color: accent),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      _t(
+                        'नोंदणी पूर्ण झाली · बॅच २३ डिसेंबरपासून',
+                        'Enrolled · Batch starts 23 Dec',
+                      ),
+                      style: TextStyle(
+                        color: accent,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else
+              FilledButton.icon(
+                onPressed: _busy ? null : _enroll,
+                style: onDark
+                    ? FilledButton.styleFrom(
+                        backgroundColor: AppColors.gold,
+                        foregroundColor: AppColors.navyDark,
+                      )
+                    : null,
+                icon: _busy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.how_to_reg_rounded),
+                label: Text(_t('आता नोंदणी करा · ₹99', 'Enroll Now · ₹99')),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _PhoneDialog extends StatefulWidget {
+  const _PhoneDialog();
+
+  @override
+  State<_PhoneDialog> createState() => _PhoneDialogState();
+}
+
+class _PhoneDialogState extends State<_PhoneDialog> {
+  final _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final phone = normalizeIndianMobile(_controller.text);
+    if (phone == null) {
+      setState(
+        () => _error = _t(
+          'कृपया वैध १० अंकी मोबाईल नंबर द्या.',
+          'Please enter a valid 10-digit mobile number.',
+        ),
+      );
+      return;
+    }
+    Navigator.of(context).pop(phone);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(_t('मोबाईल नंबर', 'Mobile number')),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          _t(
+            'पेमेंटसाठी १० अंकी भारतीय मोबाईल नंबर आवश्यक आहे.',
+            'A 10-digit Indian mobile number is required for payment.',
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _controller,
+          autofocus: true,
+          keyboardType: TextInputType.phone,
+          maxLength: 10,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(
+            prefixText: '+91 ',
+            counterText: '',
+            errorText: _error,
+          ),
+          onSubmitted: (_) => _submit(),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: Text(_t('रद्द करा', 'Cancel')),
+      ),
+      FilledButton(
+        onPressed: _submit,
+        child: Text(_t('पुढे जा', 'Continue')),
+      ),
+    ],
+  );
+}
+
+// ─── Return from Cashfree: "Verifying payment..." ────────────────────────────
+
+enum _VerifyState { verifying, unlocked, failed, timedOut }
+
+/// When the page loads with `?order_id=...`, shows a verification screen that
+/// polls the server. Access is only granted from the server's answer, never
+/// from the URL.
+class MissionPaymentReturnGate extends StatefulWidget {
+  const MissionPaymentReturnGate({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<MissionPaymentReturnGate> createState() =>
+      _MissionPaymentReturnGateState();
+}
+
+class _MissionPaymentReturnGateState extends State<MissionPaymentReturnGate> {
+  static const _maxAttempts = 20;
+  static const _interval = Duration(seconds: 3);
+
+  String? _orderId;
+  _VerifyState _state = _VerifyState.verifying;
+  bool _disposed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _orderId = _orderIdFromUrl();
+    if (_orderId != null) _poll(_orderId!);
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  Future<void> _poll(String orderId) async {
+    for (var attempt = 0; attempt < _maxAttempts; attempt++) {
+      if (_disposed) return;
+      try {
+        final status = await _client.verify(orderId: orderId);
+        if (_disposed) return;
+        if (status.unlocked) {
+          _access.markUnlocked();
+          setState(() => _state = _VerifyState.unlocked);
+          return;
+        }
+        if (status.isFinalFailure) {
+          setState(() => _state = _VerifyState.failed);
+          return;
+        }
+      } on MissionPaymentException catch (e) {
+        if (e.notFound || e.badPhone) {
+          if (!_disposed) setState(() => _state = _VerifyState.failed);
+          return;
+        }
+      } catch (_) {
+        // Transient network error: keep polling.
+      }
+      await Future<void>.delayed(_interval);
+    }
+    if (!_disposed) setState(() => _state = _VerifyState.timedOut);
+  }
+
+  void _continue() {
+    _clearOrderIdFromUrl();
+    setState(() => _orderId = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final orderId = _orderId;
+    if (orderId == null) return widget.child;
+    return ListenableBuilder(
+      listenable: courseLanguageController,
+      builder: (context, _) {
+        final (icon, color, title, body) = switch (_state) {
+          _VerifyState.verifying => (
+            null,
+            AppColors.navy,
+            _t('पेमेंट तपासत आहे...', 'Verifying payment...'),
+            _t(
+              'कृपया हे पेज बंद करू नका.',
+              'Please do not close this page.',
+            ),
+          ),
+          _VerifyState.unlocked => (
+            Icons.check_circle_rounded,
+            Colors.green,
+            _t('पेमेंट यशस्वी!', 'Payment successful!'),
+            _t(
+              'तुमची नोंदणी पूर्ण झाली. बॅच २३ डिसेंबरपासून सुरू होईल.',
+              'You are enrolled. The batch starts on 23 Dec.',
+            ),
+          ),
+          _VerifyState.failed => (
+            Icons.error_rounded,
+            Colors.red,
+            _t('पेमेंट पूर्ण झाले नाही', 'Payment not completed'),
+            _t(
+              'या ऑर्डरचे पेमेंट झालेले नाही. कृपया पुन्हा प्रयत्न करा.',
+              'This order was not paid. Please try again.',
+            ),
+          ),
+          _VerifyState.timedOut => (
+            Icons.hourglass_top_rounded,
+            AppColors.gold,
+            _t('पेमेंटची पुष्टी अजून झाली नाही', 'Payment not confirmed yet'),
+            _t(
+              'पैसे कापले गेले असल्यास काही मिनिटांत अॅक्सेस आपोआप सुरू होईल.',
+              'If money was deducted, access unlocks automatically within a few minutes.',
+            ),
+          ),
+        };
+        return Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (icon == null)
+                      const CircularProgressIndicator()
+                    else
+                      Icon(icon, size: 64, color: color),
+                    const SizedBox(height: 20),
+                    Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(body, textAlign: TextAlign.center),
+                    const SizedBox(height: 24),
+                    if (_state == _VerifyState.timedOut)
+                      FilledButton(
+                        onPressed: () {
+                          setState(() => _state = _VerifyState.verifying);
+                          _poll(orderId);
+                        },
+                        child: Text(_t('पुन्हा तपासा', 'Check again')),
+                      ),
+                    if (_state != _VerifyState.verifying)
+                      TextButton(
+                        onPressed: _continue,
+                        child: Text(_t('पुढे जा', 'Continue')),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

@@ -63,6 +63,12 @@ app.*.map.json
 # Local CRUD smoke-test fixtures (not for production)
 /test_assets/
 
+# Firebase / Google service-account keys (never commit)
+*service-account*.json
+*serviceAccount*.json
+*-firebase-adminsdk-*.json
+firebase-adminsdk*.json
+
 # Android signing secrets
 /android/key.properties
 **/android/key.properties

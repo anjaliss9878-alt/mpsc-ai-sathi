@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/models/chapter_item.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
@@ -25,6 +26,7 @@ import 'package:mpsc_combine_ai/utils/course_labels.dart';
 import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
 import 'package:mpsc_combine_ai/widgets/header_tab_bar.dart';
+import 'package:mpsc_combine_ai/widgets/mission_enroll/mission_enroll.dart';
 
 class GroupCRevisionCourseHeroCard extends StatelessWidget {
   const GroupCRevisionCourseHeroCard({super.key});
@@ -78,11 +80,14 @@ class GroupCRevisionCourseHeroCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 5),
-            const CourseText(
-              'MPSC Combine Group C Prelims · ३० दिवसांचा मार्गदर्शित प्लॅन · नोंदणी २२ डिसेंबरपासून',
-              english: 'MPSC Combine Group C Prelims · 30-day guided plan · Enrollment opens 22 December',
-              style: TextStyle(color: Color(0xDBFFFFFF)),
-            ),
+            if (kIsWeb)
+              const MissionWebOffer(onDark: true)
+            else
+              const CourseText(
+                'MPSC Combine Group C Prelims · ३० दिवसांचा मार्गदर्शित प्लॅन · नोंदणी २२ डिसेंबरपासून',
+                english: 'MPSC Combine Group C Prelims · 30-day guided plan · Enrollment opens 22 December',
+                style: TextStyle(color: Color(0xDBFFFFFF)),
+              ),
             const SizedBox(height: 14),
             FilledButton(
               onPressed: () => Navigator.of(context).push(
@@ -312,15 +317,27 @@ class _GroupCRevisionCourseScreenState
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 8),
-                const CourseText(
-                  '३० दिवस · ७ विषय · १४ विषय चाचण्या · ३ वीकनेस रिपेअर दिवस · '
-                  '३ फुल-लेन्थ CBT मॉक · नोंदणी २२ डिसेंबरपासून',
-                  english: '30 days · 7 subjects · 14 subject tests · 3 weakness repair days · '
-                      '3 full-length CBT mocks · Enrollment opens 22 Dec',
-                ),
-                const SizedBox(height: 12),
+                if (kIsWeb) ...[
+                  const CourseText(
+                    '३० दिवस · ७ विषय · १४ विषय चाचण्या · ३ वीकनेस रिपेअर दिवस · '
+                    '३ फुल-लेन्थ CBT मॉक',
+                    english: '30 days · 7 subjects · 14 subject tests · 3 weakness repair days · '
+                        '3 full-length CBT mocks',
+                  ),
+                  const SizedBox(height: 12),
+                  if (enrollment == null) const MissionWebOffer(),
+                ] else ...[
+                  const CourseText(
+                    '३० दिवस · ७ विषय · १४ विषय चाचण्या · ३ वीकनेस रिपेअर दिवस · '
+                    '३ फुल-लेन्थ CBT मॉक · नोंदणी २२ डिसेंबरपासून',
+                    english: '30 days · 7 subjects · 14 subject tests · 3 weakness repair days · '
+                        '3 full-length CBT mocks · Enrollment opens 22 Dec',
+                  ),
+                  const SizedBox(height: 12),
+                  if (enrollment == null) const EnrollmentOpensButton(),
+                ],
                 if (enrollment == null)
-                  const EnrollmentOpensButton()
+                  const SizedBox.shrink()
                 else if (currentDay > kGroupCRevisionCourseLength)
                   const Text('Course complete · You can revisit any day below.')
                 else

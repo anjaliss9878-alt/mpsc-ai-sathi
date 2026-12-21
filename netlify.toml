@@ -61,6 +61,13 @@
   to = "/.netlify/functions/rag-vertex-learn"
   status = 200
 
+# Payment functions (create-order, verify-order, cashfree-webhook) must never
+# fall through to the SPA catch-all below.
+[[redirects]]
+  from = "/.netlify/functions/*"
+  to = "/.netlify/functions/:splat"
+  status = 200
+
 # Flutter web SPA fallback
 [[redirects]]
   from = "/*"
