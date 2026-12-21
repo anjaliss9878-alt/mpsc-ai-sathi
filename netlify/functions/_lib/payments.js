@@ -12,18 +12,69 @@ const { json } = require('../../lib/cors');
 const AMOUNT_INR = 99;
 const BATCH_ID = 'mission-24-jan-99';
 
+class PaymentError extends Error {
+  constructor(statusCode, code, message, upstreamStatus) {
+    super(message);
+    this.statusCode = statusCode;
+    this.code = code;
+    this.upstreamStatus = upstreamStatus;
+  }
+}
+
+function envValue(name) {
+  const value = `${process.env[name] || ''}`.trim();
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) {
+    return value.slice(1, -1).trim();
+  }
+  return value;
+}
+
+function requireEnv(names) {
+  if (names.some((name) => !envValue(name))) {
+    throw new PaymentError(
+      500, 'missing_env', 'Payment service is not configured. Contact support.',
+    );
+  }
+}
+
+function normalizePrivateKey(value) {
+  return value.replace(/\\+r\\+n/g, '\n').replace(/\\+n/g, '\n').replace(/\r\n/g, '\n');
+}
+
+function paymentFailure(error, event, fallbackCode = 'payment_verification_failed') {
+  const known = error instanceof PaymentError;
+  const status = known ? error.statusCode : 500;
+  const code = known ? error.code : fallbackCode;
+  // Never log provider response bodies, credentials, tokens, or SDK errors.
+  console.error('mission payment failed', code, status,
+    known ? error.upstreamStatus || '' : '');
+  return json(status, {
+    error: code,
+    code,
+    message: known ? error.message : 'Payment service failed. Please retry or contact support.',
+    ...(known && error.upstreamStatus ? { upstream_status: error.upstreamStatus } : {}),
+  }, event);
+}
+
 function firebaseAdmin() {
+  requireEnv(['FIREBASE_PROJECT_ID', 'FIREBASE_CLIENT_EMAIL', 'FIREBASE_PRIVATE_KEY']);
   if (!admin.apps.length) {
-    admin.initializeApp({
-      credential: admin.credential.cert({
-        projectId: process.env.FIREBASE_PROJECT_ID,
-        clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-        privateKey: `${process.env.FIREBASE_PRIVATE_KEY || ''}`.replace(
-          /\\n/g,
-          '\n',
-        ),
-      }),
-    });
+    try {
+      admin.initializeApp({
+        credential: admin.credential.cert({
+          projectId: envValue('FIREBASE_PROJECT_ID'),
+          clientEmail: envValue('FIREBASE_CLIENT_EMAIL'),
+          privateKey: normalizePrivateKey(envValue('FIREBASE_PRIVATE_KEY')),
+        }),
+      });
+    } catch (_) {
+      throw new PaymentError(
+        500, 'firebase_config_error', 'Payment authentication is not configured correctly. Contact support.',
+      );
+    }
   }
   return admin;
 }
@@ -33,7 +84,11 @@ function db() {
 }
 
 function cashfreeMode() {
-  return process.env.CASHFREE_ENV === 'production' ? 'production' : 'sandbox';
+  const mode = envValue('CASHFREE_ENV').toLowerCase() || 'sandbox';
+  if (mode !== 'production' && mode !== 'sandbox') {
+    throw new PaymentError(500, 'invalid_env', 'Payment environment is invalid. Contact support.');
+  }
+  return mode;
 }
 
 function cashfreeBaseUrl() {
@@ -43,28 +98,49 @@ function cashfreeBaseUrl() {
 }
 
 function cashfreeHeaders() {
+  requireEnv(['CASHFREE_CLIENT_ID', 'CASHFREE_CLIENT_SECRET']);
+  const version = envValue('CASHFREE_API_VERSION') || '2025-01-01';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(version)) {
+    throw new PaymentError(500, 'invalid_env', 'Payment API version is invalid. Contact support.');
+  }
   return {
     'Content-Type': 'application/json',
-    'x-client-id': process.env.CASHFREE_CLIENT_ID || '',
-    'x-client-secret': process.env.CASHFREE_CLIENT_SECRET || '',
+    'x-client-id': envValue('CASHFREE_CLIENT_ID'),
+    'x-client-secret': envValue('CASHFREE_CLIENT_SECRET'),
     // Cashfree docs list 2026-01-01 as the latest version; 2025-01-01 is the
     // fallback. Only fields common to both versions are used.
-    'x-api-version': process.env.CASHFREE_API_VERSION || '2025-01-01',
+    'x-api-version': version,
   };
 }
 
 async function cashfreeRequest(method, path, body) {
-  const res = await fetch(`${cashfreeBaseUrl()}${path}`, {
-    method,
-    headers: cashfreeHeaders(),
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
+  const url = `${cashfreeBaseUrl()}${path}`;
+  const headers = cashfreeHeaders();
+  let res;
+  try {
+    res = await fetch(url, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch (_) {
+    throw new PaymentError(502, 'cashfree_network_error', 'Could not reach Cashfree. Please retry.');
+  }
   if (!res.ok) {
-    const err = new Error(`Cashfree ${method} ${path} failed (${res.status})`);
-    err.cashfreeStatus = res.status;
-    err.cashfreeBody = data;
-    throw err;
+    throw new PaymentError(
+      502, 'cashfree_api_error', 'Cashfree could not process the order. Contact support.',
+      res.status,
+    );
+  }
+  let data;
+  try {
+    data = await res.json();
+  } catch (_) {
+    throw new PaymentError(502, 'invalid_gateway_response', 'Cashfree returned an invalid response.');
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new PaymentError(502, 'invalid_gateway_response', 'Cashfree returned an invalid response.');
   }
   return data;
 }
@@ -92,9 +168,26 @@ function entitlementId(uid) {
 }
 
 function siteUrl() {
-  return `${process.env.SITE_URL || process.env.URL || ''}`
-    .trim()
-    .replace(/\/+$/, '');
+  const base = (envValue('SITE_URL') || envValue('URL')).replace(/\/+$/, '');
+  if (!base) {
+    throw new PaymentError(500, 'missing_env', 'Payment site URL is not configured. Contact support.');
+  }
+  try {
+    const url = new URL(base);
+    if (!['https:', 'http:'].includes(url.protocol) ||
+        url.username || url.password || url.search || url.hash) {
+      throw new Error('invalid site URL');
+    }
+  } catch (_) {
+    throw new PaymentError(500, 'invalid_env', 'Payment site URL is invalid. Contact support.');
+  }
+  return base;
+}
+
+function validatePaymentConfig() {
+  siteUrl();
+  cashfreeMode();
+  cashfreeHeaders();
 }
 
 function bearerToken(event) {
@@ -111,12 +204,33 @@ function bearerToken(event) {
 /** Returns { decoded } or { halt } (a ready 401 response). */
 async function requireUser(event) {
   const token = bearerToken(event);
-  if (!token) return { halt: json(401, { error: 'unauthorized' }, event) };
+  if (!token) {
+    return { halt: json(401, {
+      error: 'firebase_auth_failed', code: 'firebase_auth_failed',
+      message: 'Please log in again before paying.',
+    }, event) };
+  }
+  let auth;
   try {
-    const decoded = await firebaseAdmin().auth().verifyIdToken(token);
+    auth = firebaseAdmin().auth();
+  } catch (error) {
+    return { halt: paymentFailure(error, event, 'firebase_config_error') };
+  }
+  try {
+    const decoded = await auth.verifyIdToken(token);
     return { decoded };
-  } catch (_) {
-    return { halt: json(401, { error: 'unauthorized' }, event) };
+  } catch (error) {
+    const unavailable = ![
+      'auth/argument-error', 'auth/id-token-expired', 'auth/id-token-revoked',
+      'auth/invalid-id-token', 'auth/invalid-argument', 'auth/user-disabled',
+    ].includes(error.code);
+    return { halt: paymentFailure(new PaymentError(
+      unavailable ? 503 : 401,
+      unavailable ? 'firebase_auth_unavailable' : 'firebase_auth_failed',
+      unavailable
+        ? 'Payment authentication is unavailable. Please retry or contact support.'
+        : 'Your login could not be verified. Please log in again.',
+    ), event) };
   }
 }
 
@@ -206,6 +320,11 @@ async function unlockOrderIfPaid(orderId) {
 }
 
 module.exports = {
+  PaymentError,
+  envValue,
+  normalizePrivateKey,
+  paymentFailure,
+  validatePaymentConfig,
   AMOUNT_INR,
   BATCH_ID,
   firebaseAdmin,

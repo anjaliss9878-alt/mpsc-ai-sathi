@@ -2,6 +2,29 @@
 
 A new Flutter project.
 
+## Mission web checkout
+
+The Home offer and the Mission 30-Day Plan use the same web-only Cashfree flow.
+Checkout redirects in the current tab (`_self`); Android/iOS keep the no-op
+enrollment stub. A mobile-OTP customer does not need an email for checkout;
+internal mobile-login email aliases are not sent as customer email addresses.
+
+Set `SITE_URL`, `CASHFREE_ENV`, `CASHFREE_API_VERSION`, `CASHFREE_CLIENT_ID`,
+`CASHFREE_CLIENT_SECRET`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and
+`FIREBASE_PRIVATE_KEY` in Netlify Functions environment settings, never in
+Flutter defines. Mode accepts `sandbox` or `production` without case/whitespace
+sensitivity. The private key accepts real or escaped newlines and surrounding
+quotes. Keep Sandbox credentials paired with Sandbox mode.
+
+Checkout failures stay visible below the button and in a high-contrast SnackBar.
+For support, report only the displayed error code and HTTP status, not tokens
+or credentials. Backend logs omit raw provider/SDK errors and response bodies.
+After deploying, test with a fresh non-enrolled student in a private browser
+session and use Cashfree's documented Sandbox payment details.
+
+Run the backend regression tests with
+`node --test test\mission_payment_functions_test.js`.
+
 ## Student authentication
 
 Enable both Email/Password and Phone providers in Firebase Authentication and

@@ -4,6 +4,7 @@ const {
   entitlementId,
   requireUser,
   unlockOrderIfPaid,
+  paymentFailure,
 } = require('./_lib/payments');
 
 exports.handler = async (event) => {
@@ -51,7 +52,6 @@ exports.handler = async (event) => {
     const result = await unlockOrderIfPaid(orderId);
     return json(200, { status: result.status, unlocked: result.unlocked }, event);
   } catch (e) {
-    console.error('verify-order failed', e.message);
-    return json(500, { error: 'could not verify payment' }, event);
+    return paymentFailure(e, event);
   }
 };

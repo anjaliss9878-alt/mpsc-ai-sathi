@@ -10,6 +10,9 @@ const {
   entitlementId,
   siteUrl,
   requireUser,
+  validatePaymentConfig,
+  PaymentError,
+  paymentFailure,
 } = require('./_lib/payments');
 
 /** Normalizes +91/91/0 prefixes; returns a 10-digit Indian mobile or ''. */
@@ -28,15 +31,19 @@ exports.handler = async (event) => {
 
   const gated = await requireUser(event);
   if (gated.halt) return gated.halt;
-  const { uid, email } = gated.decoded;
+  const { uid, email: tokenEmail, phone_number: tokenPhone } = gated.decoded;
+  const email = typeof tokenEmail === 'string' ? tokenEmail.trim() : '';
 
   try {
+    validatePaymentConfig();
     const base = siteUrl();
-    if (!base) return json(500, { error: 'server not configured' }, event);
 
     let body = {};
     try {
       body = JSON.parse(event.body || '{}');
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return json(400, { error: 'invalid request' }, event);
+      }
     } catch (_) {
       return json(400, { error: 'invalid request' }, event);
     }
@@ -50,7 +57,7 @@ exports.handler = async (event) => {
       return json(409, { error: 'already enrolled' }, event);
     }
 
-    let phone = normalizePhone(body.phone);
+    let phone = normalizePhone(body.phone) || normalizePhone(tokenPhone);
     if (!phone) {
       const profile = await firestore.collection('students').doc(uid).get();
       phone = normalizePhone(profile.exists ? profile.data().mobile : '');
@@ -78,7 +85,9 @@ exports.handler = async (event) => {
       customer_id: uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 50) || 'student',
       customer_phone: phone,
     };
-    if (email) customer.customer_email = email;
+    if (email && !email.toLowerCase().endsWith('@mpscaisaarthi.app')) {
+      customer.customer_email = email;
+    }
 
     const order = await cashfreeRequest('POST', '/pg/orders', {
       order_id: orderId,
@@ -93,7 +102,9 @@ exports.handler = async (event) => {
     });
 
     if (!order.payment_session_id) {
-      throw new Error('Cashfree returned no payment_session_id');
+      throw new PaymentError(
+        502, 'invalid_gateway_response', 'Cashfree returned no checkout session. Please retry.',
+      );
     }
     return json(
       200,
@@ -105,8 +116,7 @@ exports.handler = async (event) => {
       event,
     );
   } catch (e) {
-    console.error('create-order failed', e.message, e.cashfreeBody || '');
-    return json(500, { error: 'could not create order' }, event);
+    return paymentFailure(e, event, 'order_creation_failed');
   }
 };
 

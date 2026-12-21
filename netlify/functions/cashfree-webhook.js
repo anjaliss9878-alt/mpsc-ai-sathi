@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { unlockOrderIfPaid } = require('./_lib/payments');
+const { unlockOrderIfPaid, envValue, paymentFailure } = require('./_lib/payments');
 
 function rawBody(event) {
   const body = event.body || '';
@@ -17,7 +17,7 @@ function headerValue(event, name) {
 function signatureValid(event, body) {
   const signature = headerValue(event, 'x-webhook-signature');
   const timestamp = headerValue(event, 'x-webhook-timestamp');
-  const secret = process.env.CASHFREE_CLIENT_SECRET || '';
+  const secret = envValue('CASHFREE_CLIENT_SECRET');
   if (!signature || !timestamp || !secret) return false;
   const expected = crypto
     .createHmac('sha256', secret)
@@ -50,9 +50,9 @@ exports.handler = async (event) => {
     await unlockOrderIfPaid(orderId);
     return { statusCode: 200, body: 'OK' };
   } catch (e) {
-    console.error('cashfree-webhook failed', orderId, e.message);
     // Non-2xx makes Cashfree retry the webhook.
-    return { statusCode: 500, body: '' };
+    const failure = paymentFailure(e, event);
+    return { statusCode: failure.statusCode, body: '' };
   }
 };
 
