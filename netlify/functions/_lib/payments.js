@@ -62,15 +62,38 @@ function paymentFailure(error, event, fallbackCode = 'payment_verification_faile
 function firebaseAdmin() {
   requireEnv(['FIREBASE_PROJECT_ID', 'FIREBASE_CLIENT_EMAIL', 'FIREBASE_PRIVATE_KEY']);
   if (!admin.apps.length) {
+    let credential;
     try {
-      admin.initializeApp({
-        credential: admin.credential.cert({
-          projectId: envValue('FIREBASE_PROJECT_ID'),
-          clientEmail: envValue('FIREBASE_CLIENT_EMAIL'),
-          privateKey: normalizePrivateKey(envValue('FIREBASE_PRIVATE_KEY')),
-        }),
+      credential = admin.credential.cert({
+        projectId: envValue('FIREBASE_PROJECT_ID'),
+        clientEmail: envValue('FIREBASE_CLIENT_EMAIL'),
+        privateKey: normalizePrivateKey(envValue('FIREBASE_PRIVATE_KEY')),
       });
+    } catch (error) {
+      const raw = process.env.FIREBASE_PRIVATE_KEY || '';
+      const trimmed = raw.trim();
+      const errorName = error && error.name;
+      console.error('firebase config diagnostic', {
+        firebase_config_stage: 'cert',
+        has_begin: raw.includes('-----BEGIN PRIVATE KEY-----'),
+        has_end: raw.includes('-----END PRIVATE KEY-----'),
+        has_double_escaped_nl: raw.includes('\\\\n'),
+        has_escaped_nl: raw.includes('\\n'),
+        has_real_nl: raw.includes('\n'),
+        has_trailing_comma: trimmed.endsWith(','),
+        has_outer_quote: /^["']|["']$/.test(trimmed),
+        line_count: normalizePrivateKey(envValue('FIREBASE_PRIVATE_KEY')).split('\n').length,
+        err_name: ['Error', 'TypeError', 'FirebaseAppError'].includes(errorName)
+          ? errorName : 'other',
+      });
+      throw new PaymentError(
+        500, 'firebase_config_error', 'Payment authentication is not configured correctly. Contact support.',
+      );
+    }
+    try {
+      admin.initializeApp({ credential });
     } catch (_) {
+      console.error('firebase config diagnostic', { firebase_config_stage: 'initialize_app' });
       throw new PaymentError(
         500, 'firebase_config_error', 'Payment authentication is not configured correctly. Contact support.',
       );
@@ -210,10 +233,22 @@ async function requireUser(event) {
       message: 'Please log in again before paying.',
     }, event) };
   }
+  let firebase;
+  try {
+    firebase = firebaseAdmin();
+  } catch (error) {
+    if (!(error instanceof PaymentError)) {
+      console.error('firebase config diagnostic', { firebase_config_stage: 'other' });
+    }
+    return { halt: paymentFailure(error, event, 'firebase_config_error') };
+  }
   let auth;
   try {
-    auth = firebaseAdmin().auth();
+    auth = firebase.auth();
   } catch (error) {
+    if (!(error instanceof PaymentError)) {
+      console.error('firebase config diagnostic', { firebase_config_stage: 'auth' });
+    }
     return { halt: paymentFailure(error, event, 'firebase_config_error') };
   }
   try {

@@ -44,6 +44,9 @@ function fixture(overrides = {}) {
   const logs = [];
   let tokenError;
   let initializationError;
+  let initializeAppError;
+  let authError;
+  let otherError;
   let providerStatus = 200;
   const decoded = { uid: 'student-test', phone_number: '+919876543210' };
   const firestore = () => ({
@@ -55,18 +58,28 @@ function fixture(overrides = {}) {
     }),
   });
   firestore.FieldValue = { serverTimestamp: () => 'server-time' };
+  const apps = [];
   const admin = {
-    apps: [],
+    get apps() {
+      if (otherError) throw otherError;
+      return apps;
+    },
     credential: { cert: (value) => {
       if (initializationError) throw initializationError;
       calls.push({ credential: value });
       return {};
     } },
-    initializeApp: () => admin.apps.push({}),
-    auth: () => ({ verifyIdToken: async () => {
-      if (tokenError) throw tokenError;
-      return decoded;
-    } }),
+    initializeApp: () => {
+      if (initializeAppError) throw initializeAppError;
+      apps.push({});
+    },
+    auth: () => {
+      if (authError) throw authError;
+      return { verifyIdToken: async () => {
+        if (tokenError) throw tokenError;
+        return decoded;
+      } };
+    },
     firestore,
   };
   const payments = load(path.join('_lib', 'payments.js'), {
@@ -101,6 +114,9 @@ function fixture(overrides = {}) {
     payments, createOrder, verifyOrder, webhook, calls, writes, logs, decoded,
     setTokenError: (error) => { tokenError = error; },
     setInitializationError: (error) => { initializationError = error; },
+    setInitializeAppError: (error) => { initializeAppError = error; },
+    setAuthError: (error) => { authError = error; },
+    setOtherError: (error) => { otherError = error; },
     setProviderStatus: (status) => { providerStatus = status; },
   };
 }
@@ -191,6 +207,65 @@ test('distinguishes Firebase initialization failure from expired student token w
     assert.equal(JSON.parse(response.body).code,
       configurationFailure ? 'firebase_config_error' : 'firebase_auth_failed');
     assert.equal(JSON.stringify([response, f.logs]).includes(error.message), false);
+    assert.equal(f.writes.length, 0);
+  }
+});
+
+test('Firebase setup logs only the allowlisted failing stage', async () => {
+  for (const [setter, stage] of [
+    ['setInitializeAppError', 'initialize_app'],
+    ['setAuthError', 'auth'],
+    ['setOtherError', 'other'],
+  ]) {
+    const f = fixture();
+    f[setter](new Error('test-only-sensitive-diagnostic'));
+    const response = await f.createOrder(request);
+    assert.equal(response.statusCode, 500);
+    assert.equal(JSON.parse(response.body).code, 'firebase_config_error');
+    const diagnostic = f.logs.find(([message]) => message === 'firebase config diagnostic');
+    assert.deepEqual(JSON.parse(JSON.stringify(diagnostic[1])), { firebase_config_stage: stage });
+    assert.equal(JSON.stringify([response, f.logs]).includes('test-only-sensitive-diagnostic'), false);
+    assert.equal(f.writes.length, 0);
+  }
+});
+
+test('certificate failure logs only safe key-format diagnostics', async () => {
+  const cases = [
+    {
+      key: '"-----BEGIN PRIVATE KEY-----\\\\nTEST\\nKEY\n-----END PRIVATE KEY-----"',
+      expected: {
+        has_begin: true, has_end: true, has_double_escaped_nl: true,
+        has_escaped_nl: true, has_real_nl: true, has_trailing_comma: false,
+        has_outer_quote: true, line_count: 4, err_name: 'TypeError',
+      },
+      errorName: 'TypeError',
+    },
+    {
+      key: "TEST-ONLY-KEY,",
+      expected: {
+        has_begin: false, has_end: false, has_double_escaped_nl: false,
+        has_escaped_nl: false, has_real_nl: false, has_trailing_comma: true,
+        has_outer_quote: false, line_count: 1, err_name: 'other',
+      },
+      errorName: 'test-only-sensitive-name',
+    },
+  ];
+  for (const { key, expected, errorName } of cases) {
+    const f = fixture({ FIREBASE_PRIVATE_KEY: key });
+    const error = new Error('test-only-sensitive-diagnostic');
+    error.name = errorName;
+    f.setInitializationError(error);
+    const response = await f.createOrder(request);
+    assert.equal(response.statusCode, 500);
+    assert.equal(JSON.parse(response.body).code, 'firebase_config_error');
+    const diagnostic = f.logs.find(([message]) => message === 'firebase config diagnostic');
+    assert.deepEqual(JSON.parse(JSON.stringify(diagnostic[1])), {
+      firebase_config_stage: 'cert', ...expected,
+    });
+    const output = JSON.stringify([response, f.logs]);
+    assert.equal(output.includes(key), false);
+    assert.equal(output.includes(error.message), false);
+    assert.equal(output.includes('test-only-sensitive-name'), false);
     assert.equal(f.writes.length, 0);
   }
 });
