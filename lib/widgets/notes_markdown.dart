@@ -126,29 +126,82 @@ class NotesMarkdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final body = (textStyle ?? theme.textTheme.bodyLarge)?.copyWith(
       height: 1.65,
     );
+    final headingColor = isDark
+        ? const Color(0xFFE5F0FC)
+        : const Color(0xFF173B60);
     return MarkdownBody(
       data: prepareNotesMarkdown(data),
       selectable: true,
       softLineBreak: true,
+      fitContent: false,
       extensionSet: md.ExtensionSet.gitHubFlavored,
       imageBuilder: imageBuilder,
+      builders: {'h2': _SectionHeadingBuilder(isDark: isDark)},
       styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
         p: body,
+        h2: theme.textTheme.titleLarge?.copyWith(
+          color: headingColor,
+          fontWeight: FontWeight.w700,
+          height: 1.35,
+        ),
+        blockSpacing: 12,
         tableBody: body,
-        tableHead: body?.copyWith(fontWeight: FontWeight.w700),
+        tableHead: body?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: headingColor,
+        ),
+        tableHeadCellsDecoration: BoxDecoration(
+          color: isDark ? const Color(0xFF283F58) : const Color(0xFFDBE9F7),
+        ),
+        tableCellsDecoration: BoxDecoration(
+          color: isDark ? const Color(0xFF202D3B) : const Color(0xFFF5F9FD),
+        ),
         tableBorder: TableBorder(
+          top: BorderSide(color: theme.dividerColor),
+          bottom: BorderSide(color: theme.dividerColor),
+          left: BorderSide(color: theme.dividerColor),
+          right: BorderSide(color: theme.dividerColor),
           horizontalInside: BorderSide(color: theme.dividerColor),
+          verticalInside: BorderSide(color: theme.dividerColor),
         ),
         blockquoteDecoration: const BoxDecoration(),
         tableCellsPadding: const EdgeInsets.symmetric(
-          horizontal: 8,
-          vertical: 8,
+          horizontal: 12,
+          vertical: 10,
         ),
-        tableColumnWidth: const FlexColumnWidth(),
+        tableColumnWidth: const IntrinsicColumnWidth(),
+        tablePadding: const EdgeInsets.only(bottom: 8),
+        tableScrollbarThumbVisibility: true,
       ),
+    );
+  }
+}
+
+class _SectionHeadingBuilder extends MarkdownElementBuilder {
+  _SectionHeadingBuilder({required this.isDark});
+
+  final bool isDark;
+
+  @override
+  Widget visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF263B51) : const Color(0xFFEAF2FB),
+        border: const Border(left: BorderSide(color: Color(0xFF3977B5), width: 4)),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: SelectableText(element.textContent, style: preferredStyle),
     );
   }
 }

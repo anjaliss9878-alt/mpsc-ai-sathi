@@ -80,6 +80,7 @@ class TestItem {
     required this.negativeMarks,
     required this.questions,
     required this.order,
+    this.titleEn = '',
     this.examId = kDefaultExamId,
     this.targetGroup = 'groupB',
     this.subjectId = '',
@@ -93,10 +94,12 @@ class TestItem {
     this.published = true,
     this.status = NoteWorkflowStatus.published,
     this.isFreeDemo = false,
+    this.isFreePreview = false,
   });
 
   final String id;
   final String title;
+  final String titleEn;
   final String subtitle;
   final int durationSeconds;
   final double correctMarks;
@@ -117,6 +120,7 @@ class TestItem {
   final bool published;
   final NoteWorkflowStatus status;
   final bool isFreeDemo;
+  final bool isFreePreview;
 
   String get groupId => targetGroup;
 
@@ -139,6 +143,7 @@ class TestItem {
     return TestItem(
       id: id,
       title: map['title'] as String? ?? '',
+      titleEn: map['titleEn'] as String? ?? '',
       subtitle: map['subtitle'] as String? ?? '',
       durationSeconds: asInt(map['durationSeconds'], defaultValue: 600),
       correctMarks: (map['correctMarks'] as num?)?.toDouble() ?? 2.0,
@@ -162,6 +167,7 @@ class TestItem {
       published: published && contentWorkflowPublishedFlag(status),
       status: status,
       isFreeDemo: map['isFreeDemo'] == true,
+      isFreePreview: map['isFreePreview'] == true,
     );
   }
 
@@ -172,6 +178,7 @@ class TestItem {
         : (topicId.isNotEmpty ? [topicId] : const <String>[]);
     return {
       'title': title,
+      'titleEn': titleEn,
       'subtitle': subtitle,
       'durationSeconds': durationSeconds,
       'correctMarks': correctMarks,
@@ -192,6 +199,7 @@ class TestItem {
       'published': published && contentWorkflowPublishedFlag(status),
       'status': contentWorkflowStatusToString(status),
       'isFreeDemo': isFreeDemo,
+      'isFreePreview': isFreePreview,
       'updatedAt': DateTime.now().toIso8601String(),
     };
   }
@@ -199,6 +207,7 @@ class TestItem {
   TestItem copyWith({
     String? id,
     String? title,
+    String? titleEn,
     String? subtitle,
     int? durationSeconds,
     double? correctMarks,
@@ -218,11 +227,13 @@ class TestItem {
     bool? published,
     NoteWorkflowStatus? status,
     bool? isFreeDemo,
+    bool? isFreePreview,
   }) {
     final nextStatus = status ?? this.status;
     return TestItem(
       id: id ?? this.id,
       title: title ?? this.title,
+      titleEn: titleEn ?? this.titleEn,
       subtitle: subtitle ?? this.subtitle,
       durationSeconds: durationSeconds ?? this.durationSeconds,
       correctMarks: correctMarks ?? this.correctMarks,
@@ -242,6 +253,7 @@ class TestItem {
       published: published ?? contentWorkflowPublishedFlag(nextStatus),
       status: nextStatus,
       isFreeDemo: isFreeDemo ?? this.isFreeDemo,
+      isFreePreview: isFreePreview ?? this.isFreePreview,
     );
   }
 }

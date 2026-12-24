@@ -29,6 +29,7 @@ class McqItem {
     this.targetGroup = 'groupB',
     this.topicId = '',
     this.status = NoteWorkflowStatus.published,
+    this.isFreePreview = false,
   });
 
   final String id;
@@ -62,6 +63,7 @@ class McqItem {
   final String targetGroup;
   final String topicId;
   final NoteWorkflowStatus status;
+  final bool isFreePreview;
 
   String get groupId => targetGroup;
 
@@ -114,6 +116,7 @@ class McqItem {
       targetGroup: targetGroupToString(targetGroupFromString(target)),
       topicId: map['topicId'] as String? ?? '',
       status: status,
+      isFreePreview: map['isFreePreview'] == true,
     );
   }
 
@@ -137,6 +140,7 @@ class McqItem {
       'groupId': group,
       'topicId': topicId,
       'status': contentWorkflowStatusToString(status),
+      'isFreePreview': isFreePreview,
       'updatedAt': DateTime.now().toIso8601String(),
     };
   }
@@ -158,6 +162,7 @@ class McqItem {
     String? targetGroup,
     String? topicId,
     NoteWorkflowStatus? status,
+    bool? isFreePreview,
   }) {
     final nextStatus = status ?? this.status;
     return McqItem(
@@ -181,6 +186,7 @@ class McqItem {
       targetGroup: targetGroup ?? this.targetGroup,
       topicId: topicId ?? this.topicId,
       status: nextStatus,
+      isFreePreview: isFreePreview ?? this.isFreePreview,
     );
   }
 }

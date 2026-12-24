@@ -31,6 +31,8 @@ class StudentProgressRepository {
   CollectionReference<Map<String, dynamic>> _col(String uid, String name) =>
       _db.collection('students').doc(uid).collection(name);
 
+  String newTestAttemptId(String uid) => _col(uid, 'testAttempts').doc().id;
+
   // ── Study goals (midnight daily reset by dateKey) ─────────────────────
 
   Stream<StudyGoal> watchTodayGoal(String uid) {
@@ -310,6 +312,9 @@ class StudentProgressRepository {
               'correctIndex': q.correctIndex,
               'selectedIndex': q.selectedIndex,
               'explanation': q.explanation,
+              'questionEn': q.questionEn,
+              'optionsEn': q.optionsEn,
+              'explanationEn': q.explanationEn,
               'subjectId': q.subjectId,
               'subjectTitle': q.subjectTitle,
               'chapterId': q.chapterId,
@@ -326,6 +331,8 @@ class StudentProgressRepository {
         attemptData: attemptData,
         subjectId: subjectId,
       );
+    } else {
+      await _col(uid, 'testAttempts').doc(id).set(attemptData);
     }
   }
 
@@ -868,6 +875,9 @@ class PersistedTestAttempt {
           correctIndex: (m['correctIndex'] as num?)?.toInt() ?? 0,
           selectedIndex: (m['selectedIndex'] as num?)?.toInt(),
           explanation: m['explanation'] as String?,
+          questionEn: m['questionEn'] as String? ?? '',
+          optionsEn: asStringList(m['optionsEn']),
+          explanationEn: m['explanationEn'] as String? ?? '',
           subjectId: m['subjectId'] as String? ?? '',
           subjectTitle: m['subjectTitle'] as String? ?? '',
           chapterId: m['chapterId'] as String? ?? '',

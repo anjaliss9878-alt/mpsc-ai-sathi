@@ -272,6 +272,11 @@ class _CourseTranslatedContentState extends State<CourseTranslatedContent> {
             ? widget.english[entry.key]!
             : entry.value,
     };
+    if (!controller.isTranslationEnabled) {
+      _translated = immediate;
+      if (mounted) setState(() {});
+      return;
+    }
     final ready = controller.peek(
       id: widget.id,
       original: widget.original,

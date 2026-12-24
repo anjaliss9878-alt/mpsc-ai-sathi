@@ -53,21 +53,22 @@ Future<FakeFirebaseFirestore> _openNote(
 }
 
 void main() {
-  testWidgets('wide GFM tables wrap and display table-cell images', (
+  testWidgets('wide GFM tables scroll and display table-cell images', (
     tester,
   ) async {
     await _openNote(
       tester,
       'https://example.test/missing.png',
       size: const Size(360, 800),
-      markdown: '''
+      markdown:
+          '''
 | मोठे शीर्षक ${'अभ्यासक्रम' * 8} | नकाशा |
 | --- | --- |
 | पहिला घटक | ![चित्र](https://example.test/missing.png) |
 ''',
     );
     final table = tester.widget<Table>(find.byType(Table));
-    expect(table.defaultColumnWidth, isA<FlexColumnWidth>());
+    expect(table.defaultColumnWidth, isA<IntrinsicColumnWidth>());
     expect(table.border, isNotNull);
     final horizontal = find.ancestor(
       of: find.byType(Table),
@@ -77,15 +78,27 @@ void main() {
             widget.scrollDirection == Axis.horizontal,
       ),
     );
-    expect(horizontal, findsNothing);
-    expect(tester.getRect(find.byType(Table)).right, lessThanOrEqualTo(360));
+    expect(horizontal, findsOneWidget);
+    final scrollable = find.descendant(
+      of: horizontal,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable &&
+            widget.axisDirection == AxisDirection.right,
+      ),
+    );
+    final position = tester.state<ScrollableState>(scrollable).position;
+    expect(position.maxScrollExtent, greaterThan(0));
+    position.jumpTo(position.maxScrollExtent);
     await tester.pumpAndSettle();
     expect(find.text('चित्र लोड करता आले नाही.'), findsOneWidget);
     await tester.tap(
-      find.ancestor(
-        of: find.text('चित्र लोड करता आले नाही.'),
-        matching: find.byType(InkWell),
-      ).first,
+      find
+          .ancestor(
+            of: find.text('चित्र लोड करता आले नाही.'),
+            matching: find.byType(InkWell),
+          )
+          .first,
     );
     await tester.pumpAndSettle();
     expect(find.byType(InteractiveViewer), findsOneWidget);
@@ -97,10 +110,12 @@ void main() {
   ) async {
     const options = ['योग्य उत्तर', 'पर्याय दोन', 'पर्याय तीन', 'पर्याय चार'];
     final question = List.generate(100, (i) => 'सराव प्रश्न $i').firstWhere(
-      (text) => shuffledMcqOptionIndices(
-        options,
-        seed: 'student-view-v1:$text',
-      ).indexOf(0) > 0,
+      (text) =>
+          shuffledMcqOptionIndices(
+            options,
+            seed: 'student-view-v1:$text',
+          ).indexOf(0) >
+          0,
     );
     final firestore = await _openNote(
       tester,
@@ -115,9 +130,9 @@ void main() {
         ),
       ],
     );
-    final radios = tester.widgetList<RadioListTile<int>>(
-      find.byType(RadioListTile<int>),
-    ).toList();
+    final radios = tester
+        .widgetList<RadioListTile<int>>(find.byType(RadioListTile<int>))
+        .toList();
     expect(radios.first.value, isNot(0));
     final correctTile = find.ancestor(
       of: find.text('योग्य उत्तर'),
@@ -131,7 +146,11 @@ void main() {
     await tester.tap(find.text('Submit & show answers'));
     await tester.pumpAndSettle();
     expect(find.text('Score: 1 / 1'), findsOneWidget);
-    final attempts = await firestore.collection('students').doc('student').collection('testAttempts').get();
+    final attempts = await firestore
+        .collection('students')
+        .doc('student')
+        .collection('testAttempts')
+        .get();
     expect(attempts.docs, hasLength(1));
     expect(attempts.docs.single.data()['correct'], 1);
     expect(attempts.docs.single.data()['chapterId'], isNotEmpty);
@@ -190,7 +209,8 @@ void main() {
     await _openNote(
       tester,
       url,
-      markdown: 'नकाशा\n\n![चित्र]($url)\n\n'
+      markdown:
+          'नकाशा\n\n![चित्र]($url)\n\n'
           '| तक्ता | नकाशा |\n| --- | --- |\n| भाग | ![चित्र]($url) |',
     );
     expect(find.text('चित्र लोड करता आले नाही.'), findsNothing);

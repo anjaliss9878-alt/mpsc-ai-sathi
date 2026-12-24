@@ -5,7 +5,9 @@ import 'package:mpsc_combine_ai/models/mcq_item.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/subject_item.dart';
 import 'package:mpsc_combine_ai/screens/mcq_set_screen.dart';
+import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
+import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/mcq_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/utils/course_labels.dart';
@@ -89,11 +91,15 @@ class SubjectMcqBankCard extends StatelessWidget {
     required this.subject,
     this.examId = '',
     this.repository,
+    this.uid,
+    this.canAccessPaidContent,
   });
 
   final SubjectItem subject;
   final String examId;
   final McqRepository? repository;
+  final String? uid;
+  final Future<bool> Function(String uid)? canAccessPaidContent;
 
   @override
   Widget build(BuildContext context) {
@@ -152,6 +158,8 @@ class SubjectMcqBankCard extends StatelessWidget {
                   subject: subject,
                   examId: examId,
                   repository: mcqs,
+                  uid: uid,
+                  canAccessPaidContent: canAccessPaidContent,
                 ),
               ),
             ),
@@ -162,118 +170,153 @@ class SubjectMcqBankCard extends StatelessWidget {
   }
 }
 
-class SubjectMcqBankScreen extends StatelessWidget {
+class SubjectMcqBankScreen extends StatefulWidget {
   const SubjectMcqBankScreen({
     super.key,
     required this.subject,
     this.examId = '',
     this.repository,
+    this.uid,
+    this.canAccessPaidContent,
   });
 
   final SubjectItem subject;
   final String examId;
   final McqRepository? repository;
+  final String? uid;
+  final Future<bool> Function(String uid)? canAccessPaidContent;
+
+  @override
+  State<SubjectMcqBankScreen> createState() => _SubjectMcqBankScreenState();
+}
+
+class _SubjectMcqBankScreenState extends State<SubjectMcqBankScreen> {
+  late final bool _isGroupC =
+      widget.examId == kGroupCPrelimsExamId ||
+      widget.subject.examId == kGroupCPrelimsExamId ||
+      isGroupCPrelimsSubjectId(widget.subject.id);
+  late final Future<bool> _paidAccess = _loadPaidAccess();
+
+  Future<bool> _loadPaidAccess() {
+    if (!_isGroupC) return Future.value(true);
+    final uid = widget.uid ?? authService.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return Future.value(false);
+    return (widget.canAccessPaidContent ??
+        groupCContentAccess.canAccessPaidContent)(uid);
+  }
 
   @override
   Widget build(BuildContext context) {
     final source =
-        repository ??
-        McqRepository(
-          includeGroupCCourseContent: examId == kGroupCPrelimsExamId,
-        );
+        widget.repository ??
+        McqRepository(includeGroupCCourseContent: _isGroupC);
     return CourseLanguageBuilder(
       builder: (context) => Scaffold(
-      appBar: AppBar(
-        title: Text(
-          '${courseText(subject.title, english: subject.nameEn)} · '
-          '${courseText('MCQ सराव बँक')}',
+        appBar: AppBar(
+          title: Text(
+            '${courseText(widget.subject.title, english: widget.subject.nameEn)} · '
+            '${courseText('MCQ सराव बँक')}',
+          ),
+          bottom: const PreferredSize(
+            preferredSize: Size.fromHeight(48),
+            child: CourseLanguageToggle(),
+          ),
         ),
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(48),
-          child: CourseLanguageToggle(),
-        ),
-      ),
-      body: StreamBuilder<List<McqItem>>(
-        stream: source.watchPublished(),
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return ErrorState(
-              message:
-                  '${courseText('MCQ बँक लोड करता आली नाही.')}\n${snapshot.error}',
-            );
-          }
-          if (!snapshot.hasData) return const LoadingState();
-          final questions = subjectMcqBankQuestions(
-            items: snapshot.data!,
-            subjectId: subject.id,
-            subjectTitle: subject.title,
-            subjectNameEn: subject.nameEn,
-            examId: examId,
-          );
-          if (questions.isEmpty) {
-            return EmptyState(
-              icon: Icons.quiz_outlined,
-              message: courseText(
-                'या विषयासाठी MCQ सराव संच लवकरच उपलब्ध होतील.',
-              ),
-            );
-          }
-          final sets = buildSubjectMcqSets(questions);
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Card(
-                color: AppColors.navy,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${questions.length} MCQs · ${sets.length} practice sets',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        key: const ValueKey('quick-random-25'),
-                        onPressed: () => _openSet(
-                          context,
-                          'Quick Random 25 MCQs',
-                          quickRandomSubjectMcqs(questions),
-                        ),
-                        icon: const Icon(Icons.shuffle_rounded),
-                        label: const Text('Quick Random 25 MCQs'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.gold,
-                          side: const BorderSide(color: AppColors.gold),
-                        ),
-                      ),
-                    ],
+        body: FutureBuilder<bool>(
+          future: _paidAccess,
+          builder: (context, access) {
+            if (access.hasError) {
+              return ErrorState(
+                message: 'Could not verify course access: ${access.error}',
+              );
+            }
+            if (!access.hasData) return const LoadingState();
+            return StreamBuilder<List<McqItem>>(
+              stream: source.watchPublished(),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return ErrorState(
+                    message:
+                        '${courseText('MCQ बँक लोड करता आली नाही.')}\n${snapshot.error}',
+                  );
+                }
+                if (!snapshot.hasData) return const LoadingState();
+                final questions = subjectMcqBankQuestions(
+                  items: snapshot.data!.where(
+                    (item) => !_isGroupC || access.data! || item.isFreePreview,
                   ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              for (final set in sets)
-                Card(
-                  child: ListTile(
-                    leading: CircleAvatar(child: Text('${set.number}')),
-                    title: Text(set.title),
-                    subtitle: Text(
-                      '${set.questions.length} questions · Questions '
-                      '${(set.number - 1) * 25 + 1}–'
-                      '${(set.number - 1) * 25 + set.questions.length}',
+                  subjectId: widget.subject.id,
+                  subjectTitle: widget.subject.title,
+                  subjectNameEn: widget.subject.nameEn,
+                  examId: widget.examId,
+                );
+                if (questions.isEmpty) {
+                  return EmptyState(
+                    icon: Icons.quiz_outlined,
+                    message: courseText(
+                      'या विषयासाठी MCQ सराव संच लवकरच उपलब्ध होतील.',
                     ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => _openSet(context, set.title, set.questions),
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
+                  );
+                }
+                final sets = buildSubjectMcqSets(questions);
+                return ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Card(
+                      color: AppColors.navy,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${questions.length} MCQs · ${sets.length} practice sets',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            OutlinedButton.icon(
+                              key: const ValueKey('quick-random-25'),
+                              onPressed: () => _openSet(
+                                context,
+                                'Quick Random 25 MCQs',
+                                quickRandomSubjectMcqs(questions),
+                              ),
+                              icon: const Icon(Icons.shuffle_rounded),
+                              label: const Text('Quick Random 25 MCQs'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.gold,
+                                side: const BorderSide(color: AppColors.gold),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    for (final set in sets)
+                      Card(
+                        child: ListTile(
+                          leading: CircleAvatar(child: Text('${set.number}')),
+                          title: Text(set.title),
+                          subtitle: Text(
+                            '${set.questions.length} questions · Questions '
+                            '${(set.number - 1) * 25 + 1}–'
+                            '${(set.number - 1) * 25 + set.questions.length}',
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () =>
+                              _openSet(context, set.title, set.questions),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }

@@ -6,6 +6,9 @@ class QuestionResult {
     required this.correctIndex,
     required this.selectedIndex,
     this.explanation,
+    this.questionEn = '',
+    this.optionsEn = const [],
+    this.explanationEn = '',
     this.subjectId = '',
     this.subjectTitle = '',
     this.chapterId = '',
@@ -17,6 +20,9 @@ class QuestionResult {
   final int correctIndex;
   final int? selectedIndex;
   final String? explanation;
+  final String questionEn;
+  final List<String> optionsEn;
+  final String explanationEn;
   final String subjectId;
   final String subjectTitle;
   final String chapterId;

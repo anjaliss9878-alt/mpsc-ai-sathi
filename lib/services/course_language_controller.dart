@@ -31,6 +31,7 @@ class CourseLanguageController extends ChangeNotifier {
 
   CourseLanguage get language => _language;
   bool get isEnglish => _language == CourseLanguage.english;
+  bool get isTranslationEnabled => _translator.isTranslationEnabled;
 
   Future<void> _loadLanguage() async {
     try {

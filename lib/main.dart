@@ -33,6 +33,7 @@ import 'package:mpsc_combine_ai/screens/videos_screen.dart';
 import 'package:mpsc_combine_ai/models/notification_item.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/notification_repository.dart';
+import 'package:mpsc_combine_ai/services/play_billing_service.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_brand.dart';
@@ -47,6 +48,7 @@ import 'package:mpsc_combine_ai/widgets/mission_enroll/mission_enroll.dart';
 void main() {
   // Required for Flutter web plugins / Firebase before first frame.
   WidgetsFlutterBinding.ensureInitialized();
+  playBillingService.start();
   runApp(const MpscCombineApp());
 }
 
@@ -177,6 +179,20 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (playBillingService.supported) {
+      playBillingService.setUser(authService.currentUser?.uid);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (playBillingService.supported) playBillingService.setUser(null);
+    super.dispose();
+  }
 
   void _onNavTap(int index) {
     setState(() => _currentIndex = index);

@@ -8,14 +8,161 @@ import 'package:mpsc_combine_ai/admin/seed/group_c_free_demo_seeder.dart';
 import 'package:mpsc_combine_ai/admin/seed/mpsc_curriculum_seeder.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_prelims.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
+import 'package:mpsc_combine_ai/models/test_item.dart';
+import 'package:mpsc_combine_ai/models/mcq_item.dart';
 import 'package:mpsc_combine_ai/screens/crash_course/group_c_crash_course_screen.dart';
 import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
+import 'package:mpsc_combine_ai/services/mcq_repository.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_theme.dart';
 import 'package:mpsc_combine_ai/utils/feature_flags.dart';
 import 'package:mpsc_combine_ai/widgets/header_tab_bar.dart';
+import 'package:mpsc_combine_ai/widgets/play_course_offer.dart';
 
 void main() {
+  testWidgets('Android offer appears only without paid course access', (
+    tester,
+  ) async {
+    final repository = CrashCourseRepository(firestore: FakeFirebaseFirestore());
+
+    await tester.pumpWidget(MaterialApp(
+      home: GroupCCrashCourseScreen(
+        repository: repository,
+        uid: 'student',
+        canAccessPaidContent: (_) async => false,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byType(PlayCourseOffer), findsOneWidget);
+
+    await tester.pumpWidget(MaterialApp(
+      home: GroupCCrashCourseScreen(
+        repository: repository,
+        uid: 'student',
+        canAccessPaidContent: (_) async => true,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byType(PlayCourseOffer), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('course offer stays hidden when access verification fails', (
+    tester,
+  ) async {
+    await tester.pumpWidget(MaterialApp(
+      home: GroupCCrashCourseScreen(
+        repository: CrashCourseRepository(firestore: FakeFirebaseFirestore()),
+        uid: 'student',
+        canAccessPaidContent: (_) async => throw StateError('unavailable'),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byType(PlayCourseOffer), findsNothing);
+    expect(find.text('Could not verify course enrollment.'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('course offer stays hidden on non-Android platforms', (
+    tester,
+  ) async {
+    await tester.pumpWidget(MaterialApp(
+      home: GroupCCrashCourseScreen(
+        repository: CrashCourseRepository(firestore: FakeFirebaseFirestore()),
+        uid: 'student',
+        canAccessPaidContent: (_) async => false,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byType(PlayCourseOffer), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  test('regular MCQ documents round-trip explicit preview metadata', () {
+    final item = McqItem.fromMap(const {
+      'question': 'Question',
+      'options': ['A', 'B'],
+      'correctIndex': 0,
+      'isFreePreview': true,
+    }, 'mcq');
+    expect(item.isFreePreview, isTrue);
+    expect(item.copyWith(isFreePreview: false).isFreePreview, isFalse);
+    expect(item.toMap()['isFreePreview'], isTrue);
+    expect(
+      McqItem.fromMap(const {
+        'question': 'Legacy',
+        'options': [],
+        'correctIndex': 0,
+      }, 'legacy').isFreePreview,
+      isFalse,
+    );
+  });
+
+  test('flattened course MCQs retain explicit parent preview flags', () async {
+    final firestore = FakeFirebaseFirestore();
+    final course = CrashCourseRepository(firestore: firestore);
+    final repository = McqRepository(
+      firestore: firestore,
+      includeGroupCCourseContent: true,
+    );
+    await course.saveNote(
+      id: 'free-note',
+      subjectId: 'polity',
+      subjectTitle: 'Polity',
+      subjectOrder: 0,
+      title: 'Free note',
+      markdown: 'Content',
+      pdfUrl: '',
+      pdfFileName: '',
+      isFreePreview: true,
+      practiceQuestions: const [
+        TestQuestion(
+          question: 'Note question',
+          options: ['A', 'B'],
+          correctIndex: 0,
+          explanation: '',
+        ),
+      ],
+    );
+    await course.saveMcqTest(
+      id: 'paid-test',
+      subjectId: 'polity',
+      subjectTitle: 'Polity',
+      subjectOrder: 0,
+      isFreePreview: false,
+      test: TestItem(
+        id: 'paid-test',
+        title: 'Paid test',
+        subtitle: '',
+        durationSeconds: 60,
+        correctMarks: 1,
+        negativeMarks: 0,
+        order: 0,
+        questions: const [
+          TestQuestion(
+            question: 'Test question',
+            options: ['A', 'B'],
+            correctIndex: 0,
+            explanation: '',
+          ),
+        ],
+      ),
+    );
+
+    final questions = await repository
+        .watchForSubjectId('group_c_starter_polity')
+        .firstWhere((items) => items.length == 2);
+    expect(
+      questions
+          .singleWhere((item) => item.question == 'Note question')
+          .isFreePreview,
+      isTrue,
+    );
+    expect(
+      questions
+          .singleWhere((item) => item.question == 'Test question')
+          .isFreePreview,
+      isFalse,
+    );
+  });
+
   test('free demo seeding is idempotent and preserves edits', () async {
     final firestore = FakeFirebaseFirestore();
     final repository = CrashCourseRepository(firestore: firestore);
@@ -40,7 +187,7 @@ void main() {
     expect((await test.get()).data()?['subtitle'], 'Admin edit');
   });
 
-  testWidgets('demo items and inherited module access bypass a locked course', (
+  testWidgets('demo items remain accessible without inheriting parent access', (
     tester,
   ) async {
     final firestore = FakeFirebaseFirestore();
@@ -49,10 +196,10 @@ void main() {
     final module = repository.course
         .collection('subjects')
         .doc(groupCFreeDemoId);
-    await module.collection('revisionNotes').doc('inherited').set({
+    await module.collection('revisionNotes').doc('child').set({
       'subjectId': groupCFreeDemoId,
-      'title': 'Inherited demo note',
-      'markdown': 'Inherited content',
+      'title': 'Child note',
+      'markdown': 'Child content',
       'order': 2,
     });
     await tester.pumpWidget(
@@ -73,9 +220,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Revision Notes'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Inherited demo note'));
+    await tester.tap(find.text('Child note'));
     await tester.pumpAndSettle();
-    expect(find.text('Inherited content'), findsOneWidget);
+    expect(find.text('Child content'), findsNothing);
+    expect(
+      find.textContaining(
+        'Join today and start from Day 1.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('individual free demo note opens but paid note stays locked', (
@@ -132,14 +285,14 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.tap(find.text('chapter note'));
-    await tester.pumpAndSettle();
-    expect(find.text('chapter content'), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    await tester.pump();
+    expect(find.text('chapter content'), findsNothing);
     await tester.tap(find.text('paid note'));
     await tester.pump();
     expect(
-      find.textContaining('Enrollment opens on 22 December! Batch starts 23 Dec.'),
+      find.textContaining(
+        'Join today and start from Day 1.',
+      ),
       findsOneWidget,
     );
     expect(find.text('paid content'), findsNothing);
@@ -376,10 +529,14 @@ void main() {
       double contrast(Color a, Color b) {
         final la = a.computeLuminance();
         final lb = b.computeLuminance();
-        return (la > lb ? la + 0.05 : lb + 0.05) / (la > lb ? lb + 0.05 : la + 0.05);
+        return (la > lb ? la + 0.05 : lb + 0.05) /
+            (la > lb ? lb + 0.05 : la + 0.05);
       }
 
-      expect(contrast(HeaderTabBar.textColor, Colors.white), greaterThanOrEqualTo(4.5));
+      expect(
+        contrast(HeaderTabBar.textColor, Colors.white),
+        greaterThanOrEqualTo(4.5),
+      );
       await tester.tap(find.text('Revision Notes'));
       await tester.pumpAndSettle();
       expect(find.text(kGroupCHistoryChapters[0]), findsOneWidget);
@@ -458,13 +615,12 @@ service cloud.firestore {
       expect(start, greaterThanOrEqualTo(0));
       expect(end, greaterThan(start));
       final alternate = rules.substring(alternateStart, start);
-      expect(alternate, contains('allow read: if isSignedIn();'));
+      expect(alternate, contains('hasGroupCEntitlement()'));
+      expect(alternate, contains('isExplicitlyFree()'));
       expect(alternate, contains('allow write: if isAdmin();'));
       final course = rules.substring(start, end);
-      expect(
-        RegExp(r'allow read: if isSignedIn\(\);').allMatches(course),
-        hasLength(7),
-      );
+      expect(course, contains('hasGroupCEntitlement()'));
+      expect(course, contains('isExplicitlyFree()'));
       expect(
         RegExp(r'allow write: if isAdmin\(\);').allMatches(course),
         hasLength(7),

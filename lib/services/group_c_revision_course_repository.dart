@@ -1,5 +1,17 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
+import 'package:mpsc_combine_ai/utils/stream_combine.dart';
+
+const kMissionBatchId = 'mission-24-jan-99';
+
+bool hasPaidOrLegacyStatus(Map<String, dynamic>? data) =>
+    data != null && (!data.containsKey('status') || data['status'] == 'PAID');
+
+bool isMissionPaidEntitlement(String uid, Map<String, dynamic>? data) =>
+    data?['uid'] == uid &&
+    data?['batchId'] == kMissionBatchId &&
+    data?['unlocked'] == true &&
+    hasPaidOrLegacyStatus(data);
 
 class GroupCRevisionEnrollment {
   const GroupCRevisionEnrollment({required this.startedAt});
@@ -41,6 +53,12 @@ class GroupCRevisionCourseRepository {
           .doc(uid)
           .collection('revisionCourses')
           .doc(kGroupCRevisionCourseId);
+
+  DocumentReference<Map<String, dynamic>> _entitlementRef(String uid) =>
+      _firestore.collection('entitlements').doc('${uid}_$kMissionBatchId');
+
+  bool _isPaid(String uid, DocumentSnapshot<Map<String, dynamic>> snapshot) =>
+      isMissionPaidEntitlement(uid, snapshot.data());
 
   CollectionReference<Map<String, dynamic>> _dayProgress(String uid) =>
       _firestore
@@ -95,7 +113,11 @@ class GroupCRevisionCourseRepository {
 
   Future<GroupCRevisionEnrollment?> getEnrollment(String uid) async {
     final snapshot = await _enrollmentRef(uid).get();
-    final startedAt = snapshot.data()?['startedAt'];
+    final entitlement = await _entitlementRef(uid).get();
+    if (!_isPaid(uid, entitlement)) return null;
+    final data = snapshot.data();
+    if (!hasPaidOrLegacyStatus(data)) return null;
+    final startedAt = data?['startedAt'];
     if (!snapshot.exists || startedAt is! String) return null;
     final parsed = DateTime.tryParse(startedAt);
     if (parsed == null) {
@@ -107,9 +129,16 @@ class GroupCRevisionCourseRepository {
   }
 
   Stream<GroupCRevisionEnrollment?> watchEnrollment(String uid) =>
-      _enrollmentRef(uid).snapshots().map((snapshot) {
-        if (!snapshot.exists) return null;
-        final startedAt = snapshot.data()?['startedAt'];
+      combineLatest2(
+        _enrollmentRef(uid).snapshots(),
+        _entitlementRef(uid).snapshots(),
+        (snapshot, entitlement) => (snapshot, entitlement),
+      ).map((pair) {
+        final (snapshot, entitlement) = pair;
+        if (!_isPaid(uid, entitlement) || !snapshot.exists) return null;
+        final data = snapshot.data();
+        if (!hasPaidOrLegacyStatus(data)) return null;
+        final startedAt = data?['startedAt'];
         if (startedAt is! String) {
           throw FormatException(
             'Group C revision course enrollment for student $uid has no '

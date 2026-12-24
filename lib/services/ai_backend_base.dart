@@ -2,7 +2,19 @@ import 'package:flutter/foundation.dart';
 
 /// Production Student Netlify origin that already hosts `/rag/*` and `/ai/*`.
 /// Same default as `tool/netlify_build_admin.sh` / `admin-netlify/netlify.toml`.
-const kProductionAiBackendOrigin = 'https://mpscaisathi.co.in';
+const kProductionAiBackendOrigin = 'https://mpscaisaarthi.com';
+
+const bool kEnablePaidAiDoubtAndTranslate = false;
+
+const String kAiToolsPausedMessage =
+    'AI/RAG शंका आणि अभ्यास साधने सध्या तात्पुरती बंद आहेत. '
+    'नोट्स, PYQ आणि चाचण्या उपलब्ध आहेत.';
+
+void requireAiToolsEnabled() {
+  if (!kEnablePaidAiDoubtAndTranslate) {
+    throw StateError(kAiToolsPausedMessage);
+  }
+}
 
 const kLocalClassroomWorkerOrigin = 'http://127.0.0.1:8791';
 

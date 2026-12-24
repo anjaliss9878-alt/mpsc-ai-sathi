@@ -31,6 +31,13 @@ import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
 import 'package:mpsc_combine_ai/services/test_attempt_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/test_repository.dart';
 
+Future<void> _grantMission(FakeFirebaseFirestore firestore, String uid) =>
+    firestore.collection('entitlements').doc('${uid}_$kMissionBatchId').set({
+      'uid': uid,
+      'batchId': kMissionBatchId,
+      'unlocked': true,
+    });
+
 class _EmptySyllabus extends SyllabusProgressTracker {
   @override
   Future<SyllabusProgressSnapshot> load(String uid) async =>
@@ -62,6 +69,46 @@ class _PermissionDeniedProgressRepository
 }
 
 void main() {
+  test(
+    'enrollment requires a matching paid entitlement and valid status',
+    () async {
+      final firestore = FakeFirebaseFirestore();
+      final repository = GroupCRevisionCourseRepository(firestore: firestore);
+      final enrollment = firestore
+          .collection('students')
+          .doc('student')
+          .collection('revisionCourses')
+          .doc(kGroupCRevisionCourseId);
+      await enrollment.set({'startedAt': '2026-12-23T00:00:00.000'});
+      expect(await repository.getEnrollment('student'), isNull);
+      expect(await repository.watchEnrollment('student').first, isNull);
+
+      await _grantMission(firestore, 'student');
+      await enrollment.update({'status': 'PENDING'});
+      expect(await repository.getEnrollment('student'), isNull);
+      expect(await repository.watchEnrollment('student').first, isNull);
+
+      await enrollment.update({'status': null});
+      expect(await repository.getEnrollment('student'), isNull);
+
+      await enrollment.update({'status': 'PAID'});
+      expect(await repository.getEnrollment('student'), isNotNull);
+      expect(await repository.watchEnrollment('student').first, isNotNull);
+
+      await firestore
+          .collection('entitlements')
+          .doc('student_$kMissionBatchId')
+          .update({'status': 'FAILED'});
+      expect(await repository.getEnrollment('student'), isNull);
+      expect(await repository.watchEnrollment('student').first, isNull);
+      await firestore
+          .collection('entitlements')
+          .doc('student_$kMissionBatchId')
+          .update({'status': null});
+      expect(await repository.getEnrollment('student'), isNull);
+    },
+  );
+
   testWidgets('free users see only the preview and cannot self-enroll', (
     tester,
   ) async {
@@ -84,29 +131,17 @@ void main() {
     expect(find.text('English'), findsOneWidget);
     expect(find.textContaining('Admin'), findsNothing);
     expect(find.text('Unlock for ₹99'), findsNothing);
-    expect(find.text('नोंदणी २२ डिसेंबरपासून सुरू'), findsOneWidget);
-    await tester.tap(find.text('नोंदणी २२ डिसेंबरपासून सुरू'));
-    await tester.pump();
-    expect(
-      find.textContaining('नोंदणी २२ डिसेंबरपासून सुरू होत आहे! बॅच २३ डिसेंबरपासून सुरू.'),
-      findsOneWidget,
-    );
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
+    expect(find.text('आत्ताच जॉईन करा'), findsOneWidget);
+    expect(find.text('आधी खरेदी केली? रिस्टोअर करा'), findsOneWidget);
+    expect(find.text('FREE DEMO · Practice note and mini test'), findsNothing);
     await tester.tap(find.text('English'));
     await tester.pumpAndSettle();
-    expect(find.text('Enrollment Opens 22 Dec'), findsOneWidget);
-    await tester.tap(find.text('Enrollment Opens 22 Dec'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(
-      find.textContaining('Enrollment opens on 22 December! Batch starts 23 Dec.'),
-      findsOneWidget,
-    );
+    expect(find.text('Enroll Now'), findsOneWidget);
+    expect(find.text('Restore purchase'), findsOneWidget);
     expect(await repository.getEnrollment('free-student'), isNull);
   });
 
-  testWidgets('revision course tabs are readable white boxes in Marathi and English', (
+  testWidgets('locked day shows a readable notice and returns to the offer', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -118,31 +153,90 @@ void main() {
           repository: GroupCRevisionCourseRepository(
             firestore: FakeFirebaseFirestore(),
           ),
-          uid: 'student',
+          uid: 'free-student',
         ),
       ),
     );
     await tester.pumpAndSettle();
-
-    for (final language in ['Marathi', 'English']) {
-      await tester.tap(find.text(language));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      final bar = find.byType(HeaderTabBar);
-      expect(bar, findsOneWidget);
-      expect(
-        find.descendant(of: bar, matching: find.textContaining('Subject-Wise')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: bar, matching: find.textContaining('30-Day Plan')),
-        findsOneWidget,
-      );
-    }
-    await tester.tap(find.textContaining('Subject-Wise'));
+    final day = find.text('Day 3 · Geography Part 2');
+    final scroll = find
+        .descendant(
+          of: find.byType(ListView).first,
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(day, 300, scrollable: scroll);
+    expect(find.text('Day 3 · Day 3 · Geography Part 2'), findsNothing);
+    await tester.tap(day);
     await tester.pumpAndSettle();
-    expect(find.text('Subject / Mock Tests'), findsWidgets);
+    final notice = find.text(
+      'हा भाग अनलॉक करण्यासाठी वरील "आत्ताच जॉईन करा" बटणावर टॅप करा.',
+    );
+    expect(notice, findsOneWidget);
+    expect(tester.widget<Text>(notice).style?.color, Colors.white);
+    expect(
+      tester.widget<SnackBar>(find.byType(SnackBar)).backgroundColor,
+      isNotNull,
+    );
+    expect(tester.state<ScrollableState>(scroll).position.pixels, 0);
+    await tester.tap(find.text('English'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(day, 300, scrollable: scroll);
+    await tester.tap(day);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Tap "Enroll Now" above to unlock all 30 days.'),
+      findsOneWidget,
+    );
+    expect(tester.state<ScrollableState>(scroll).position.pixels, 0);
   });
+
+  testWidgets(
+    'revision course tabs are readable white boxes in Marathi and English',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await courseLanguageController.select(CourseLanguage.marathi);
+      addTearDown(
+        () => courseLanguageController.select(CourseLanguage.marathi),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GroupCRevisionCourseScreen(
+            repository: GroupCRevisionCourseRepository(
+              firestore: FakeFirebaseFirestore(),
+            ),
+            uid: 'student',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (final language in ['Marathi', 'English']) {
+        await tester.tap(find.text(language));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final bar = find.byType(HeaderTabBar);
+        expect(bar, findsOneWidget);
+        expect(
+          find.descendant(
+            of: bar,
+            matching: find.textContaining('Subject-Wise'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: bar,
+            matching: find.textContaining('30-Day Plan'),
+          ),
+          findsOneWidget,
+        );
+      }
+      await tester.tap(find.textContaining('Subject-Wise'));
+      await tester.pumpAndSettle();
+      expect(find.text('Subject / Mock Tests'), findsWidgets);
+    },
+  );
 
   test('every revision subject maps to its Group C upload subject', () {
     expect(kGroupCRevisionSubjects.map((subject) => subject.courseSubjectId), [
@@ -206,6 +300,7 @@ void main() {
       final firestore = FakeFirebaseFirestore();
       final course = GroupCRevisionCourseRepository(firestore: firestore);
       await course.startCourse('student');
+      await _grantMission(firestore, 'student');
 
       final subject = SubjectItem(
         id: 'group_c_prelims_bhugol',
@@ -434,6 +529,7 @@ void main() {
       final firestore = FakeFirebaseFirestore();
       final repository = _PermissionDeniedProgressRepository(firestore);
       await repository.startCourse('student');
+      await _grantMission(firestore, 'student');
       await tester.pumpWidget(
         MaterialApp(
           home: GroupCRevisionCourseScreen(
@@ -458,6 +554,8 @@ void main() {
   testWidgets(
     'unauthenticated users get default day progress without blocking',
     (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final firestore = FakeFirebaseFirestore();
       await tester.pumpWidget(
         MaterialApp(
@@ -469,6 +567,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Sign in to enroll in this course.'), findsNothing);
+      await tester.ensureVisible(find.text('Day 1 · Geography Part 1'));
       await tester.tap(find.text('Day 1 · Geography Part 1'));
       await tester.pumpAndSettle();
 
@@ -490,6 +589,7 @@ void main() {
       final crash = CrashCourseRepository(firestore: firestore);
       final importer = GroupCWordImporter(firestore: firestore, repo: crash);
       await course.startCourse('student');
+      await _grantMission(firestore, 'student');
       final geography = groupCCrashCourseSubjects.singleWhere(
         (s) => s.id == 'geography',
       );
@@ -643,7 +743,7 @@ void main() {
     },
   );
 
-  testWidgets('revision tests respect free preview and enrollment', (
+  testWidgets('revision tests require an explicit free preview or enrollment', (
     tester,
   ) async {
     openAccessForTesting = false;
@@ -684,6 +784,16 @@ void main() {
       bankName: 'GM1',
       testSize: 10,
       isFreePreview: false,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('GM1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Preview question?'), findsNothing);
+    final uploaded = await crash.mcqTests(subject.id).get();
+    await crash.setMcqTestFreePreview(
+      subject.id,
+      uploaded.docs.single.id,
+      true,
     );
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('GM1'));
@@ -856,6 +966,7 @@ void main() {
       'student-a',
       now: DateTime(2026, 12, 1, 18),
     );
+    await _grantMission(firestore, 'student-a');
     final second = await repository.startCourse(
       'student-a',
       now: DateTime(2026, 12, 5),
@@ -932,6 +1043,7 @@ void main() {
       final progress = StudentProgressRepository(firestore: firestore);
       final course = GroupCRevisionCourseRepository(firestore: firestore);
       await course.startCourse('student-a', now: DateTime(2026, 12, 1));
+      await _grantMission(firestore, 'student-a');
       final service = DailyPlannerService(
         syllabus: _EmptySyllabus(),
         weakness: _FixedWeakness(const WeaknessSnapshot(signals: [])),
@@ -976,6 +1088,7 @@ void main() {
       final course = GroupCRevisionCourseRepository(firestore: firestore);
       final crash = CrashCourseRepository(firestore: firestore);
       await course.startCourse('student-a', now: DateTime(2026, 12, 1));
+      await _grantMission(firestore, 'student-a');
       for (var i = 0; i < 5; i++) {
         await crash.course
             .collection('subjects')

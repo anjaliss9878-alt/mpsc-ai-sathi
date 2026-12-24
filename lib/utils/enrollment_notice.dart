@@ -1,19 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/services/course_language_controller.dart';
+import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/utils/course_labels.dart';
 
 /// Paid enrollment is not live for the first release: every paid trigger shows
 /// this notice instead of a checkout. Remove once the payment gateway ships.
-const kEnrollmentOpensLabel = 'Enrollment Opens 22 Dec';
-const kEnrollmentOpensLabelMr = 'नोंदणी २२ डिसेंबरपासून सुरू';
-const kEnrollmentOpensMessage =
-    'Enrollment opens on 22 December! Batch starts 23 Dec.';
+const kEnrollmentOpensLabel = 'Join today and start from Day 1';
+const kEnrollmentOpensLabelMr =
+    'आजच जॉईन करा आणि पहिल्या दिवसापासून तयारी सुरू करा';
+const kEnrollmentOpensMessage = 'Join today and start from Day 1.';
 const kEnrollmentOpensMessageMr =
-    'नोंदणी २२ डिसेंबरपासून सुरू होत आहे! बॅच २३ डिसेंबरपासून सुरू.';
+    'आजच जॉईन करा आणि पहिल्या दिवसापासून तयारी सुरू करा.';
 
 /// Replaces the former "View ₹99 Mission" button label.
-const kViewMissionLabel = 'View Mission 24 Jan · Starts 23 Dec';
-const kViewMissionLabelMr = 'मिशन २४ जाने पहा · २३ डिसेंबरपासून सुरू';
+const kViewMissionLabel = '30-Day MPSC Group C Crash Course';
+const kViewMissionLabelMr = '30 दिवसांचा MPSC Group C क्रॅश कोर्स';
 
 class ViewMissionLabel extends StatelessWidget {
   const ViewMissionLabel({super.key});
@@ -23,16 +24,23 @@ class ViewMissionLabel extends StatelessWidget {
       const CourseText(kViewMissionLabelMr, english: kViewMissionLabel);
 }
 
-void showEnrollmentOpensNotice(BuildContext context) {
+void showEnrollmentOpensNotice(
+  BuildContext context, {
+  String? marathiMessage,
+  String? englishMessage,
+}) {
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
   messenger.hideCurrentSnackBar();
   messenger.showSnackBar(
     SnackBar(
+      backgroundColor: AppColors.navy,
       content: Text(
         courseLanguageController.isEnglish
-            ? kEnrollmentOpensMessage
-            : '$kEnrollmentOpensMessageMr\n$kEnrollmentOpensMessage',
+            ? englishMessage ?? kEnrollmentOpensMessage
+            : marathiMessage ??
+                  '$kEnrollmentOpensMessageMr\n$kEnrollmentOpensMessage',
+        style: const TextStyle(color: Colors.white),
       ),
     ),
   );

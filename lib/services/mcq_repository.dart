@@ -13,9 +13,7 @@ class McqRepository {
     FirebaseFirestore? firestore,
     this.includeGroupCCourseContent = false,
   }) : _firestore = firestore ?? FirebaseFirestore.instance,
-       _crashCourseRepository = CrashCourseRepository(
-         firestore: firestore ?? FirebaseFirestore.instance,
-       );
+       _crashCourseRepository = CrashCourseRepository(firestore: firestore);
 
   final FirebaseFirestore _firestore;
   final bool includeGroupCCourseContent;
@@ -74,83 +72,24 @@ class McqRepository {
   }
 
   Stream<List<McqItem>> _watchStudentVisible(bool Function(McqItem q) extra) {
-    final root = Stream<List<McqItem>>.multi((controller) {
-      StreamSubscription<List<McqItem>>? sub;
-      var usingFallback = false;
-
-      List<McqItem> filter(List<McqItem> all) =>
-          all.where((q) => q.isStudentVisible && extra(q)).toList();
-
-      void listenPublished({required bool requirePublishedStatus}) {
-        Query<Map<String, dynamic>> query = _ref.where(
-          'published',
-          isEqualTo: true,
-        );
-        if (requirePublishedStatus) {
-          query = query.where('status', isEqualTo: 'published');
-        }
-        sub = query
-            .snapshots()
-            .map((snap) {
-              final items =
-                  snap.docs
-                      .map(
-                        (d) => _normalizeGroupCQuestion(
-                          McqItem.fromMap(d.data(), d.id),
-                        ),
-                      )
-                      .toList()
-                    ..sort((a, b) => a.order.compareTo(b.order));
-              return filter(items);
-            })
-            .listen(
-              controller.add,
-              onError: (Object error, StackTrace stackTrace) {
-                if (!usingFallback &&
-                    !requirePublishedStatus &&
-                    error.toString().contains('permission-denied')) {
-                  usingFallback = true;
-                  sub?.cancel();
-                  listenPublished(requirePublishedStatus: true);
-                  return;
-                }
-                controller.addError(error, stackTrace);
-              },
-              onDone: controller.close,
-            );
-      }
-
-      sub = _ref
-          .snapshots()
-          .map(
-            (snap) => filter(
-              snap.docs
+    final root = _crashCourseRepository
+        .watchAccessibleDocuments(_ref, requireWorkflow: true)
+        .map((documents) {
+          final items =
+              documents
                   .map(
-                    (d) => _normalizeGroupCQuestion(
-                      McqItem.fromMap(d.data(), d.id),
+                    (document) => _normalizeGroupCQuestion(
+                      McqItem.fromMap(document.data(), document.id),
+                      explicitExamId: document.data()['examId'],
                     ),
                   )
-                  .toList(),
-            ),
-          )
-          .listen(
-            controller.add,
-            onError: (Object error, StackTrace stackTrace) {
-              if (!usingFallback &&
-                  error.toString().contains('permission-denied')) {
-                usingFallback = true;
-                sub?.cancel();
-                listenPublished(requirePublishedStatus: false);
-                return;
-              }
-              controller.addError(error, stackTrace);
-            },
-            onDone: controller.close,
-          );
-      controller.onCancel = () async {
-        await sub?.cancel();
-      };
-    });
+                  .where(
+                    (question) => question.isStudentVisible && extra(question),
+                  )
+                  .toList()
+                ..sort((a, b) => a.order.compareTo(b.order));
+          return items;
+        });
     if (!includeGroupCCourseContent) return root;
 
     final courseNotes = withInitialValue(
@@ -196,6 +135,7 @@ class McqRepository {
           correctIndex: note.practiceQuestions[index].correctIndex,
           explanation: note.practiceQuestions[index].explanation,
           order: note.order * 1000 + index,
+          isFreePreview: note.isFreePreview || note.isFreeDemo,
         ),
   ];
 
@@ -212,6 +152,7 @@ class McqRepository {
           chapterId: item.test.questions[index].chapterId.isNotEmpty
               ? item.test.questions[index].chapterId
               : item.test.chapterId,
+          isFreePreview: item.isFreePreview || item.test.isFreeDemo,
           question: item.test.questions[index].question,
           options: item.test.questions[index].options,
           correctIndex: item.test.questions[index].correctIndex,
@@ -231,6 +172,7 @@ class McqRepository {
     required int correctIndex,
     required String explanation,
     required int order,
+    bool isFreePreview = false,
   }) => McqItem(
     id: id,
     setTitle: setTitle,
@@ -245,14 +187,27 @@ class McqRepository {
     chapterId: chapterId,
     examId: kGroupCPrelimsExamId,
     targetGroup: 'groupC',
+    isFreePreview: isFreePreview,
   );
 
-  McqItem _normalizeGroupCQuestion(McqItem item) {
+  McqItem _normalizeGroupCQuestion(McqItem item, {Object? explicitExamId}) {
     final normalizedExamId = item.examId.trim().toLowerCase();
     final normalizedTarget = item.targetGroup.trim().toLowerCase().replaceAll(
       RegExp(r'[\s_-]'),
       '',
     );
+    const groupCExamIds = {
+      kGroupCPrelimsExamId,
+      'group_c_prelims',
+      'group_c',
+      'mpsc_group_c',
+      'mpsc_group_c_combined',
+    };
+    if (explicitExamId is String &&
+        explicitExamId.trim().isNotEmpty &&
+        !groupCExamIds.contains(normalizedExamId)) {
+      return item;
+    }
     final isGroupC =
         isGroupCPrelimsSubjectId(item.subjectId) ||
         groupCCrashCourseSubjects.any(
@@ -260,13 +215,7 @@ class McqRepository {
               subject.id == item.subjectId ||
               subject.pyqSubjectIds.contains(item.subjectId),
         ) ||
-        const {
-          kGroupCPrelimsExamId,
-          'group_c_prelims',
-          'group_c',
-          'mpsc_group_c',
-          'mpsc_group_c_combined',
-        }.contains(normalizedExamId) ||
+        groupCExamIds.contains(normalizedExamId) ||
         normalizedTarget == 'groupc';
     return isGroupC
         ? item.copyWith(examId: kGroupCPrelimsExamId, targetGroup: 'groupC')

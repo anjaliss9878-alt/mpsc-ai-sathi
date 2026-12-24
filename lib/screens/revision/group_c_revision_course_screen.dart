@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/models/chapter_item.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
@@ -27,6 +28,7 @@ import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
 import 'package:mpsc_combine_ai/widgets/header_tab_bar.dart';
 import 'package:mpsc_combine_ai/widgets/mission_enroll/mission_enroll.dart';
+import 'package:mpsc_combine_ai/widgets/play_course_offer.dart';
 
 class GroupCRevisionCourseHeroCard extends StatelessWidget {
   const GroupCRevisionCourseHeroCard({super.key});
@@ -84,8 +86,9 @@ class GroupCRevisionCourseHeroCard extends StatelessWidget {
               const MissionWebOffer(onDark: true)
             else
               const CourseText(
-                'MPSC Combine Group C Prelims · ३० दिवसांचा मार्गदर्शित प्लॅन · नोंदणी २२ डिसेंबरपासून',
-                english: 'MPSC Combine Group C Prelims · 30-day guided plan · Enrollment opens 22 December',
+                '30 दिवसांचा MPSC Group C क्रॅश कोर्स · आजच जॉईन करा आणि पहिल्या दिवसापासून तयारी सुरू करा',
+                english:
+                    '30-Day MPSC Group C Crash Course · Join today and start from Day 1',
                 style: TextStyle(color: Color(0xDBFFFFFF)),
               ),
             const SizedBox(height: 14),
@@ -144,6 +147,7 @@ class _GroupCRevisionCourseScreenState
   late final McqRepository _mcqRepository;
   late final TestRepository _testRepository;
   late final Stream<GroupCRevisionEnrollment?>? _enrollment;
+  final ScrollController _planScrollController = ScrollController();
 
   String? get _uid {
     final suppliedUid = widget.uid;
@@ -170,7 +174,27 @@ class _GroupCRevisionCourseScreenState
     _enrollment = uid == null ? null : _repository.watchEnrollment(uid);
   }
 
-  void _showPaymentSetupNotice() => showEnrollmentOpensNotice(context);
+  @override
+  void dispose() {
+    _planScrollController.dispose();
+    super.dispose();
+  }
+
+  void _showPaymentSetupNotice() {
+    showEnrollmentOpensNotice(
+      context,
+      marathiMessage:
+          'हा भाग अनलॉक करण्यासाठी वरील "आत्ताच जॉईन करा" बटणावर टॅप करा.',
+      englishMessage: 'Tap "Enroll Now" above to unlock all 30 days.',
+    );
+    if (_planScrollController.hasClients) {
+      _planScrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOut,
+      );
+    }
+  }
 
   Future<void> _openDay(GroupCRevisionDay day) async {
     late final Widget screen;
@@ -212,10 +236,10 @@ class _GroupCRevisionCourseScreenState
       leading: CircleAvatar(
         child: Icon(Icons.lock_outline_rounded, color: AppColors.gold),
       ),
-      title: CourseDynamicText(title ?? 'Day ${day.day} · ${_dayTitle(day)}'),
+      title: CourseDynamicText(title ?? _dayTitle(day)),
       subtitle: const CourseText(
-        'लॉक · नोंदणी २२ डिसेंबरपासून सुरू',
-        english: 'Locked · Enrollment Opens 22 Dec',
+        'लॉक · आजच जॉईन करा आणि पहिल्या दिवसापासून तयारी सुरू करा',
+        english: 'Locked · Join today and start from Day 1',
       ),
       trailing: const Icon(Icons.chevron_right_rounded),
       onTap: onTap,
@@ -232,15 +256,17 @@ class _GroupCRevisionCourseScreenState
           title: const Text(kGroupCRevisionCourseTitle),
           bottom: const PreferredSize(
             preferredSize: Size.fromHeight(112),
-            child: Column(children: [
-              CourseLanguageToggle(),
-              HeaderTabBar(
-                labels: [
-                  CourseText('३०-दिवस प्लॅन (30-Day Plan)'),
-                  CourseText('विषयनिहाय (Subject-Wise)'),
-                ],
-              ),
-            ]),
+            child: Column(
+              children: [
+                CourseLanguageToggle(),
+                HeaderTabBar(
+                  labels: [
+                    CourseText('३०-दिवस प्लॅन (30-Day Plan)'),
+                    CourseText('विषयनिहाय (Subject-Wise)'),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
         body: TabBarView(
@@ -250,60 +276,33 @@ class _GroupCRevisionCourseScreenState
     );
   }
 
-  Widget _buildPlanTab(String? uid) => Column(
-    children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-        child: Card(
-          child: ListTile(
-            leading: const Icon(Icons.lock_open_rounded),
-            title: const CourseText('Free Demo / मोफत डेमो चाचणी'),
-            subtitle: const Text('FREE DEMO · Practice note and mini test'),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => GroupCFreeDemoScreen(
-                  repository: _crashCourseRepository,
-                  uid: uid,
-                  canAccessPaidContent: GroupCContentAccess(
-                    enrollmentRepository: _repository,
-                  ).canAccessPaidContent,
+  Widget _buildPlanTab(String? uid) => _enrollment == null
+      ? _buildPlanDays(uid, null)
+      : StreamBuilder<GroupCRevisionEnrollment?>(
+          stream: _enrollment,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(
+                    'Could not load course enrollment.\n${snapshot.error}',
+                  ),
                 ),
-              ),
-            ),
-          ),
-        ),
-      ),
-      Expanded(
-        child: _enrollment == null
-            ? _buildPlanDays(uid, null)
-            : StreamBuilder<GroupCRevisionEnrollment?>(
-                stream: _enrollment,
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Text(
-                          'Could not load course enrollment.\n${snapshot.error}',
-                        ),
-                      ),
-                    );
-                  }
-                  if (snapshot.connectionState == ConnectionState.waiting &&
-                      !snapshot.hasData) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  return _buildPlanDays(uid, snapshot.data);
-                },
-              ),
-      ),
-    ],
-  );
+              );
+            }
+            if (snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            return _buildPlanDays(uid, snapshot.data);
+          },
+        );
 
   Widget _buildPlanDays(String? uid, GroupCRevisionEnrollment? enrollment) {
     final currentDay = enrollment?.dayNumber() ?? 0;
     return ListView(
+      controller: _planScrollController,
       padding: const EdgeInsets.all(16),
       children: [
         Card(
@@ -321,7 +320,8 @@ class _GroupCRevisionCourseScreenState
                   const CourseText(
                     '३० दिवस · ७ विषय · १४ विषय चाचण्या · ३ वीकनेस रिपेअर दिवस · '
                     '३ फुल-लेन्थ CBT मॉक',
-                    english: '30 days · 7 subjects · 14 subject tests · 3 weakness repair days · '
+                    english:
+                        '30 days · 7 subjects · 14 subject tests · 3 weakness repair days · '
                         '3 full-length CBT mocks',
                   ),
                   const SizedBox(height: 12),
@@ -329,12 +329,17 @@ class _GroupCRevisionCourseScreenState
                 ] else ...[
                   const CourseText(
                     '३० दिवस · ७ विषय · १४ विषय चाचण्या · ३ वीकनेस रिपेअर दिवस · '
-                    '३ फुल-लेन्थ CBT मॉक · नोंदणी २२ डिसेंबरपासून',
-                    english: '30 days · 7 subjects · 14 subject tests · 3 weakness repair days · '
-                        '3 full-length CBT mocks · Enrollment opens 22 Dec',
+                    '३ फुल-लेन्थ CBT मॉक · आजच जॉईन करा आणि पहिल्या दिवसापासून तयारी सुरू करा',
+                    english:
+                        '30 days · 7 subjects · 14 subject tests · 3 weakness repair days · '
+                        '3 full-length CBT mocks · Join today and start from Day 1',
                   ),
                   const SizedBox(height: 12),
-                  if (enrollment == null) const EnrollmentOpensButton(),
+                  if (enrollment == null)
+                    if (defaultTargetPlatform == TargetPlatform.android)
+                      const PlayCourseOffer()
+                    else
+                      const EnrollmentOpensButton(),
                 ],
                 if (enrollment == null)
                   const SizedBox.shrink()
@@ -358,6 +363,7 @@ class _GroupCRevisionCourseScreenState
           else if (day.activity == GroupCRevisionActivity.study)
             _GroupCRevisionStudyDayContent(
               day: day,
+              previewOnly: enrollment == null,
               courseRepository: _crashCourseRepository,
               notesRepository: _notesRepository,
               mcqRepository: _mcqRepository,
@@ -365,6 +371,7 @@ class _GroupCRevisionCourseScreenState
               enrollmentRepository: _repository,
               fallback: _GroupCRevisionStudyDayCard(
                 day: day,
+                previewOnly: enrollment == null,
                 courseRepository: _crashCourseRepository,
                 enrollmentRepository: _repository,
                 uid: uid,
@@ -470,6 +477,10 @@ class _GroupCRevisionCourseScreenState
           paperId: kGroupCPrelimsPaper,
           embedded: true,
           repository: _notesRepository,
+          uid: uid,
+          canAccessPaidContent: GroupCContentAccess(
+            enrollmentRepository: _repository,
+          ).canAccessPaidContent,
         ),
       ),
     ],
@@ -503,6 +514,7 @@ String _daySubtitle(GroupCRevisionDay day) {
 class _GroupCRevisionStudyDayContent extends StatelessWidget {
   const _GroupCRevisionStudyDayContent({
     required this.day,
+    required this.previewOnly,
     required this.courseRepository,
     required this.notesRepository,
     required this.mcqRepository,
@@ -514,6 +526,7 @@ class _GroupCRevisionStudyDayContent extends StatelessWidget {
   });
 
   final GroupCRevisionDay day;
+  final bool previewOnly;
   final CrashCourseRepository courseRepository;
   final NotesRepository notesRepository;
   final McqRepository mcqRepository;
@@ -533,6 +546,7 @@ class _GroupCRevisionStudyDayContent extends StatelessWidget {
       if (snapshot.hasError || chapters.isEmpty) return fallback;
       return _LegacyGroupCRevisionStudyDayCard(
         day: day,
+        previewOnly: previewOnly,
         chapters: chapters,
         courseRepository: courseRepository,
         notesRepository: notesRepository,
@@ -549,6 +563,7 @@ class _GroupCRevisionStudyDayContent extends StatelessWidget {
 class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
   const _LegacyGroupCRevisionStudyDayCard({
     required this.day,
+    required this.previewOnly,
     required this.chapters,
     required this.courseRepository,
     required this.notesRepository,
@@ -560,6 +575,7 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
   });
 
   final GroupCRevisionDay day;
+  final bool previewOnly;
   final List<ChapterItem> chapters;
   final CrashCourseRepository courseRepository;
   final NotesRepository notesRepository;
@@ -592,10 +608,20 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => GroupCChapterNoteTitles(
+    repository: courseRepository,
+    subjectId: day.subject!.courseSubjectId,
+    builder: _buildWithNotes,
+  );
+
+  Widget _buildWithNotes(
+    BuildContext context,
+    List<GroupCCrashCourseNote> courseNotes,
+  ) {
     final assigned = groupCRevisionLegacyChaptersForDay(
       day: day,
       orderedChapters: chapters,
+      previewOnly: previewOnly,
     );
     final subjectTests = day.testNumber == null
         ? Stream.value(const <TestItem>[])
@@ -660,6 +686,7 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
                         noteSnapshot.data,
                         index + 1,
                         completed.contains('chapter:${assigned[index].id}'),
+                        courseNotes: courseNotes,
                         noteError: noteSnapshot.hasError
                             ? '${noteSnapshot.error}'
                             : null,
@@ -699,7 +726,6 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
                               ),
                               uid: uid,
                               canAccessPaidContent: canAccessPaidContent,
-                              freePreview: day.day <= 2,
                             ),
                           ),
                         ),
@@ -729,6 +755,7 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
     NoteItem? note,
     int topicNumber,
     bool completed, {
+    required List<GroupCCrashCourseNote> courseNotes,
     String? noteError,
   }) {
     final subjectId = chapter.subjectId;
@@ -740,13 +767,15 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
     return CheckboxListTile(
       value: completed,
       controlAffinity: ListTileControlAffinity.leading,
-      title: CourseTranslatedContent(
-        id: 'chapter:${chapter.id}',
-        original: {'title': chapter.title},
-        english: {'title': chapter.titleEn},
-        builder: (context, text, translating) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [Text(text['title']!), if (translating) const TranslatingIndicator()],
+      title: CourseText(
+        chapter.title,
+        english: groupCChapterEnglishTitle(
+          chapterId: chapter.id,
+          chapterTitle: chapter.title,
+          chapterTitleEn: chapter.titleEn,
+          notes: courseNotes,
+          noteTitle: note?.title ?? '',
+          noteTitleEn: note?.titleEn ?? '',
         ),
       ),
       subtitle: Column(
@@ -769,13 +798,11 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
                                   repository: courseRepository,
                                   uid: uid,
                                   canAccessPaidContent: canAccessPaidContent,
-                                  forceFreePreview: day.day <= 2,
                                 )
                               : NotesDetailScreen(
                                   subjectTitle: day.subject!.title,
                                   chapter: chapter,
                                   topicNumber: topicNumber,
-                                  inheritedFreeDemo: day.day <= 2,
                                   repository: notesRepository,
                                   mcqRepository: mcqRepository,
                                 ),
@@ -790,9 +817,16 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
                   MaterialPageRoute<void>(
                     builder: (_) => McqPracticeScreen(
                       subjectId: subjectId,
-                      chapterId: chapter.id,
+                      chapterId:
+                          previewOnly &&
+                              note?.source ==
+                                  'crashCourses/$groupCCrashCourseId'
+                          ? note!.chapterId
+                          : chapter.id,
                       examId: kGroupCPrelimsExamId,
                       repository: mcqRepository,
+                      uid: uid,
+                      canAccessPaidContent: canAccessPaidContent,
                     ),
                   ),
                 ),
@@ -830,7 +864,6 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
                           ),
                           uid: uid,
                           canAccessPaidContent: canAccessPaidContent,
-                          freePreview: day.day <= 2,
                         ),
                       ),
                     ),
@@ -860,6 +893,7 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
 class _GroupCRevisionStudyDayCard extends StatelessWidget {
   const _GroupCRevisionStudyDayCard({
     required this.day,
+    required this.previewOnly,
     required this.courseRepository,
     required this.enrollmentRepository,
     required this.uid,
@@ -867,6 +901,7 @@ class _GroupCRevisionStudyDayCard extends StatelessWidget {
   });
 
   final GroupCRevisionDay day;
+  final bool previewOnly;
   final CrashCourseRepository courseRepository;
   final GroupCRevisionCourseRepository enrollmentRepository;
   final String? uid;
@@ -899,9 +934,11 @@ class _GroupCRevisionStudyDayCard extends StatelessWidget {
     CrashCourseItem chapter,
   ) => notes.where((note) {
     final title = chapter.title.trim().toLowerCase();
-    return note.chapterId == chapter.id ||
-        note.chapterTitle.trim().toLowerCase() == title ||
-        note.title.trim().toLowerCase() == title;
+    return note.isStudentVisible &&
+        (note.id == chapter.id ||
+            note.chapterId == chapter.id ||
+            note.chapterTitle.trim().toLowerCase() == title ||
+            note.title.trim().toLowerCase() == title);
   }).firstOrNull;
 
   String _curriculumSubjectId() => groupCRevisionSubjectIdForDay(day);
@@ -934,6 +971,7 @@ class _GroupCRevisionStudyDayCard extends StatelessWidget {
         final chapters = groupCRevisionChaptersForDay(
           day: day,
           orderedChapters: chapterSnapshot.data!,
+          previewOnly: previewOnly,
         );
         return StreamBuilder<List<GroupCCrashCourseNote>>(
           stream: courseRepository.notes(subject.courseSubjectId),
@@ -1036,13 +1074,13 @@ class _GroupCRevisionStudyDayCard extends StatelessWidget {
   }) => CheckboxListTile(
     value: completed,
     controlAffinity: ListTileControlAffinity.leading,
-    title: CourseTranslatedContent(
-      id: 'course-chapter:${day.subject!.courseSubjectId}:${chapter.id}',
-      original: {'title': chapter.title},
-      english: {'title': chapter.nameEn},
-      builder: (context, text, translating) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [Text(text['title']!), if (translating) const TranslatingIndicator()],
+    title: CourseText(
+      chapter.title,
+      english: groupCChapterEnglishTitle(
+        chapterId: chapter.id,
+        chapterTitle: chapter.title,
+        chapterTitleEn: chapter.nameEn,
+        notes: note == null ? const [] : [note],
       ),
     ),
     subtitle: Column(
@@ -1063,7 +1101,6 @@ class _GroupCRevisionStudyDayCard extends StatelessWidget {
                           repository: courseRepository,
                           uid: uid,
                           canAccessPaidContent: canAccessPaidContent,
-                          forceFreePreview: day.day <= 2,
                         ),
                       ),
                     ),
@@ -1085,7 +1122,6 @@ class _GroupCRevisionStudyDayCard extends StatelessWidget {
                     crashCourseSubjectId: day.subject!.courseSubjectId,
                     uid: uid,
                     canAccessPaidContent: canAccessPaidContent,
-                    freePreview: day.day <= 2,
                   ),
                 ),
               ),
@@ -1137,7 +1173,6 @@ class _GroupCRevisionStudyDayCard extends StatelessWidget {
             crashCourseSubjectId: subject.courseSubjectId,
             uid: uid,
             canAccessPaidContent: canAccessPaidContent,
-            freePreview: day.day <= 2,
           ),
         ),
       ),

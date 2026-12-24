@@ -5,6 +5,7 @@ import 'dart:developer' as developer;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mpsc_combine_ai/models/chat_message.dart';
+import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_service.dart';
 import 'package:mpsc_combine_ai/services/translation_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -85,14 +86,18 @@ class ContentTranslatorService {
   ContentTranslatorService({
     CourseTranslator? translator,
     TranslationStore? store,
+    bool aiEnabled = true,
     this.retryDelays = const [Duration(milliseconds: 1500), Duration(seconds: 4)],
   }) : _translator = translator ?? translateWithAiBackend,
-       _store = store ?? FirestoreTranslationStore();
+       _store = store ?? FirestoreTranslationStore() {
+    _aiEnabled = aiEnabled;
+  }
 
   static const _maxChunkChars = 2800;
 
   final CourseTranslator _translator;
   final TranslationStore _store;
+  late bool _aiEnabled;
 
   /// Waits before each silent retry of a failed or mixed-language batch.
   @visibleForTesting
@@ -106,6 +111,8 @@ class ContentTranslatorService {
   /// Lets widget tests drive the app-wide [contentTranslatorService].
   @visibleForTesting
   CourseTranslator? translatorOverride;
+
+  bool get isTranslationEnabled => _aiEnabled || translatorOverride != null;
 
   @visibleForTesting
   void clearMemoryCache() => _memory.clear();
@@ -141,6 +148,16 @@ class ContentTranslatorService {
     required Map<String, String> original,
     required Map<String, String> english,
   }) async {
+    if (!isTranslationEnabled) {
+      return ContentTranslation(
+        fields: {
+          for (final entry in original.entries)
+            entry.key: english[entry.key]?.trim().isNotEmpty == true
+                ? english[entry.key]!
+                : entry.value,
+        },
+      );
+    }
     final result = <String, String>{};
     final missing = <String, String>{};
     SharedPreferences? prefs;
@@ -167,7 +184,6 @@ class ContentTranslatorService {
       }
     }
     if (missing.isEmpty) return ContentTranslation(fields: result);
-
     Future<void> remember(String field, String value) async {
       final key = _key(id, field, original[field]!);
       _memory[key] = value;
@@ -452,7 +468,7 @@ natural MPSC-standard English. Keep every JSON key unchanged. Preserve Markdown
 nouns. Reply with ONLY one JSON object of string values — no code fences.
 ''';
 
-/// Uses the same AI endpoint as AI Teacher (`/ai/doubt` on mpscaisathi.co.in,
+/// Uses the same AI endpoint as AI Teacher (`/ai/doubt` on mpscaisaarthi.com,
 /// or Gemini directly where an in-process key is configured).
 Future<Map<String, String>> translateWithAiBackend(
   Map<String, String> fields,
@@ -485,4 +501,5 @@ Map<String, String> parseTranslationReply(String reply, Iterable<String> keys) {
   };
 }
 
-final contentTranslatorService = ContentTranslatorService();
+final contentTranslatorService =
+    ContentTranslatorService(aiEnabled: kEnablePaidAiDoubtAndTranslate);

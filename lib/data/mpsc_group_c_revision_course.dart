@@ -177,13 +177,67 @@ bool _isMathsChapter(CrashCourseItem chapter) {
   return knownMathTitles.contains(title);
 }
 
+const _previewChapterIdsByDay = <int, List<(String, String)>>{
+  1: [
+    (
+      'group_c_prelims_bhugol_group_c_prelims_bhugol-t1709533129',
+      'grpc_note_geography_36ee2146ca2dcc2f',
+    ),
+    (
+      'group_c_prelims_bhugol_group_c_prelims_bhugol-t2022100733',
+      'grpc_note_geography_9c8d371484479f85',
+    ),
+    (
+      'group_c_prelims_bhugol_group_c_prelims_bhugol-t973011968',
+      'grpc_note_geography_0df0d72a44bf7084',
+    ),
+  ],
+  2: [
+    (
+      'group_c_prelims_bhugol_group_c_prelims_bhugol-t1194479755',
+      'grpc_note_geography_6f042fb85e9ab1c2',
+    ),
+    (
+      'group_c_prelims_bhugol_group_c_prelims_bhugol-t1193866065',
+      'grpc_note_geography_d14d59d106141433',
+    ),
+  ],
+};
+
+List<T> _previewChaptersForDay<T>(
+  int day,
+  List<T> chapters,
+  String Function(T) chapterId,
+) {
+  final available = chapters.map(chapterId).toSet();
+  final selected = <String>{
+    for (final (rootId, noteId)
+        in _previewChapterIdsByDay[day] ?? const <(String, String)>[])
+      if (available.contains(rootId))
+        rootId
+      else if (available.contains(noteId))
+        noteId,
+  };
+  return chapters
+      .where((chapter) => selected.contains(chapterId(chapter)))
+      .toList();
+}
+
 List<CrashCourseItem> groupCRevisionChaptersForDay({
   required GroupCRevisionDay day,
   required List<CrashCourseItem> orderedChapters,
+  bool previewOnly = false,
 }) {
   final subject = day.subject;
   if (subject == null || day.activity != GroupCRevisionActivity.study) {
     return const [];
+  }
+  if (previewOnly) {
+    return _previewChaptersForDay(
+      day.day,
+      orderedChapters,
+      (chapter) => chapter.id,
+    );
   }
   var candidates = orderedChapters;
   if (day.allocation == GroupCChapterAllocation.maths) {
@@ -213,6 +267,7 @@ List<CrashCourseItem> groupCRevisionChaptersForDay({
 List<ChapterItem> groupCRevisionLegacyChaptersForDay({
   required GroupCRevisionDay day,
   required List<ChapterItem> orderedChapters,
+  bool previewOnly = false,
 }) {
   if (day.subject == null || day.activity != GroupCRevisionActivity.study) {
     return const [];
@@ -220,6 +275,9 @@ List<ChapterItem> groupCRevisionLegacyChaptersForDay({
   final candidates = orderedChapters
       .where((chapter) => chapter.published && !chapter.isGroupingChapter)
       .toList();
+  if (previewOnly) {
+    return _previewChaptersForDay(day.day, candidates, (chapter) => chapter.id);
+  }
   final phaseItems = switch (day.allocation) {
     GroupCChapterAllocation.firstHalf =>
       candidates.take((candidates.length + 1) ~/ 2).toList(),

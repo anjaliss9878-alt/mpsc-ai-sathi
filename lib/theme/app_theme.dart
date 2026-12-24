@@ -99,7 +99,7 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         backgroundColor:
             brightness == Brightness.dark ? AppColors.nightSurfaceRaised : AppColors.navy,
-        contentTextStyle: TextStyle(color: onSurface),
+        contentTextStyle: const TextStyle(color: Colors.white),
       ),
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
         backgroundColor: surface,

@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:mpsc_combine_ai/models/pyq_video_item.dart';
 import 'package:mpsc_combine_ai/models/test_item.dart';
 import 'package:mpsc_combine_ai/utils/pyq_subjects.dart';
@@ -6,6 +10,22 @@ import 'package:mpsc_combine_ai/utils/stream_combine.dart';
 import 'package:mpsc_combine_ai/utils/student_media.dart' show youtubeVideoId;
 
 const groupCCrashCourseId = 'group_c';
+
+class _GroupCStudentAccess {
+  const _GroupCStudentAccess({
+    required this.uid,
+    required this.ready,
+    required this.entitled,
+    required this.admin,
+    required this.legacyAdmin,
+  });
+
+  final String? uid;
+  final bool ready;
+  final bool entitled;
+  final bool admin;
+  final bool legacyAdmin;
+}
 
 class GroupCCoursePricing {
   const GroupCCoursePricing({
@@ -292,7 +312,10 @@ class GroupCCrashCourseNote {
       title: title.trim(),
       markdown: markdown,
       titleEn: data['titleEn'] as String? ?? '',
-      markdownEn: data['contentMarkdownEn'] as String? ?? data['markdownEn'] as String? ?? '',
+      markdownEn:
+          data['contentMarkdownEn'] as String? ??
+          data['markdownEn'] as String? ??
+          '',
       pdfUrl: pdfUrl,
       pdfFileName: data['pdfFileName'] as String? ?? '',
       isFreePreview: data['isFreePreview'] == true,
@@ -319,12 +342,27 @@ class GroupCMcqTest {
 }
 
 class CrashCourseRepository {
-  CrashCourseRepository({FirebaseFirestore? firestore})
-    : _firestore = firestore ?? FirebaseFirestore.instance;
+  CrashCourseRepository({
+    FirebaseFirestore? firestore,
+    this.auth,
+    bool? useStudentAccessQueries,
+  }) : _firestore = firestore ?? FirebaseFirestore.instance,
+       _useStudentAccessQueries = useStudentAccessQueries ?? true;
 
   final FirebaseFirestore _firestore;
+  final FirebaseAuth? auth;
+  final bool _useStudentAccessQueries;
+  late final Stream<_GroupCStudentAccess> _studentAccess =
+      _watchStudentAccess();
+  _GroupCStudentAccess? _latestStudentAccess;
 
   FirebaseFirestore get firestore => _firestore;
+
+  FirebaseAuth? get _resolvedAuth =>
+      auth ??
+      (_useStudentAccessQueries && Firebase.apps.isNotEmpty
+          ? FirebaseAuth.instance
+          : null);
 
   DocumentReference<Map<String, dynamic>> get course =>
       _firestore.collection('crashCourses').doc(groupCCrashCourseId);
@@ -352,9 +390,9 @@ class CrashCourseRepository {
       course.collection('subjects').doc(subjectId).collection('mcqTests');
 
   Stream<List<GroupCMcqTest>> watchMcqTests(String subjectId) =>
-      mcqTests(subjectId).snapshots().map((snapshot) {
+      watchAccessibleDocuments(mcqTests(subjectId)).map((documents) {
         final items = [
-          for (final doc in snapshot.docs)
+          for (final doc in documents)
             GroupCMcqTest(
               test: TestItem.fromMap(doc.data(), doc.id),
               isFreePreview: doc.data()['isFreePreview'] == true,
@@ -364,11 +402,16 @@ class CrashCourseRepository {
       });
 
   Stream<List<GroupCMcqTest>> watchPublishedMcqTests(String subjectId) =>
-      mcqTests(subjectId).snapshots().map((snapshot) {
+      watchAccessibleDocuments(mcqTests(subjectId)).map((documents) {
         final items = <GroupCMcqTest>[];
-        for (final doc in snapshot.docs) {
+        for (final doc in documents) {
           final data = doc.data();
-          final test = TestItem.fromMap(data, doc.id);
+          final parsed = TestItem.fromMap(data, doc.id);
+          // The parent subject folder is authoritative when the test document
+          // does not carry its own subjectId.
+          final test = parsed.subjectId.trim().isEmpty
+              ? parsed.copyWith(subjectId: subjectId)
+              : parsed;
           if (!test.isStudentVisible || data['isPublished'] == false) continue;
           items.add(
             GroupCMcqTest(
@@ -404,7 +447,7 @@ class CrashCourseRepository {
 
   Future<void> updateMcqTest(String subjectId, TestItem test) =>
       mcqTests(subjectId).doc(test.id).update({
-        ...test.toMap(),
+        ...(test.toMap()..remove('isFreePreview')),
         'isPublished': test.isStudentVisible,
       });
 
@@ -418,45 +461,46 @@ class CrashCourseRepository {
   /// shared `pyq_videos` that resolve to the same subject, so videos added
   /// from the PYQ video manager also appear inside the course.
   Stream<List<GroupCCrashCourseVideo>> videos(String subjectId) {
-    final legacy = pyqVideos(subjectId).snapshots().map((snapshot) {
-      return snapshot.docs.map(GroupCCrashCourseVideo.fromDocument).toList();
+    final legacy = watchAccessibleDocuments(pyqVideos(subjectId)).map((docs) {
+      return docs.map(GroupCCrashCourseVideo.fromDocument).toList();
     });
-    final shared = _firestore
-        .collection('pyq_videos')
-        .where('published', isEqualTo: true)
-        .snapshots()
-        .map((snapshot) {
-          final items = <GroupCCrashCourseVideo>[];
-          for (final doc in snapshot.docs) {
-            final item = PyqVideoItem.fromMap(doc.data(), doc.id);
-            final videoId = youtubeVideoId(item.videoUrl);
-            if (!item.isStudentVisible ||
-                item.year == null ||
-                item.title.trim().isEmpty ||
-                videoId == null ||
-                pyqSubjectFor(
-                      subjectId: item.subjectId,
-                      subject: item.subject,
-                    )?.id !=
-                    subjectId) {
-              continue;
-            }
-            items.add(
-              GroupCCrashCourseVideo(
-                id: doc.id,
-                subjectId: subjectId,
-                title: item.title.trim(),
-                year: item.year!,
-                videoUrl: item.videoUrl.trim(),
-                videoId: videoId,
-                summary: item.description,
-                isFreePreview: item.isFreePreview,
-              ),
-            );
-          }
-          return items;
-        })
-        .handleError((Object _) {});
+    final shared =
+        watchAccessibleDocuments(
+              _firestore.collection('pyq_videos'),
+              requireWorkflow: true,
+            )
+            .map((documents) {
+              final items = <GroupCCrashCourseVideo>[];
+              for (final doc in documents) {
+                final item = PyqVideoItem.fromMap(doc.data(), doc.id);
+                final videoId = youtubeVideoId(item.videoUrl);
+                if (!item.isStudentVisible ||
+                    item.year == null ||
+                    item.title.trim().isEmpty ||
+                    videoId == null ||
+                    pyqSubjectFor(
+                          subjectId: item.subjectId,
+                          subject: item.subject,
+                        )?.id !=
+                        subjectId) {
+                  continue;
+                }
+                items.add(
+                  GroupCCrashCourseVideo(
+                    id: doc.id,
+                    subjectId: subjectId,
+                    title: item.title.trim(),
+                    year: item.year!,
+                    videoUrl: item.videoUrl.trim(),
+                    videoId: videoId,
+                    summary: item.description,
+                    isFreePreview: item.isFreePreview,
+                  ),
+                );
+              }
+              return items;
+            })
+            .handleError((Object _) {});
     return combineLatest2<
       List<GroupCCrashCourseVideo>,
       List<GroupCCrashCourseVideo>,
@@ -476,15 +520,14 @@ class CrashCourseRepository {
   }
 
   Stream<List<GroupCCrashCourseNote>> notes(String subjectId) =>
-      revisionNotes(subjectId).snapshots().map((snapshot) {
-        final items =
-            snapshot.docs.map(GroupCCrashCourseNote.fromDocument).toList()
-              ..sort((a, b) {
-                final byOrder = (a.order == 0 ? 1 << 30 : a.order).compareTo(
-                  b.order == 0 ? 1 << 30 : b.order,
-                );
-                return byOrder != 0 ? byOrder : a.title.compareTo(b.title);
-              });
+      watchAccessibleDocuments(revisionNotes(subjectId)).map((documents) {
+        final items = documents.map(GroupCCrashCourseNote.fromDocument).toList()
+          ..sort((a, b) {
+            final byOrder = (a.order == 0 ? 1 << 30 : a.order).compareTo(
+              b.order == 0 ? 1 << 30 : b.order,
+            );
+            return byOrder != 0 ? byOrder : a.title.compareTo(b.title);
+          });
         return items;
       });
 
@@ -614,6 +657,7 @@ class CrashCourseRepository {
           CrashCourseItem(
             id: id,
             title: title,
+            nameEn: note.titleEn,
             order: note.order,
             section: note.section,
             isFreeDemo: note.isFreeDemo,
@@ -652,12 +696,358 @@ class CrashCourseRepository {
 
   Stream<List<CrashCourseItem>> _watch(
     CollectionReference<Map<String, dynamic>> collection,
-  ) => collection.snapshots().map((snapshot) {
-    final items = snapshot.docs.map(CrashCourseItem.fromDocument).toList()
+  ) => watchAccessibleDocuments(collection).map((documents) {
+    final items = documents.map(CrashCourseItem.fromDocument).toList()
       ..sort((a, b) {
         final byOrder = a.order.compareTo(b.order);
         return byOrder != 0 ? byOrder : a.title.compareTo(b.title);
       });
     return items;
   });
+
+  Stream<_GroupCStudentAccess> _watchStudentAccess() {
+    final auth = _resolvedAuth;
+    if (auth == null) return const Stream<_GroupCStudentAccess>.empty();
+    final source = Stream<_GroupCStudentAccess>.multi((controller) {
+      StreamSubscription<User?>? authSubscription;
+      final subscriptions = <StreamSubscription<dynamic>>[];
+      String? currentUid;
+      var authGeneration = 0;
+      var enrollmentReady = false;
+      var entitlementReady = false;
+      var adminReady = false;
+      var legacyAdminReady = false;
+      var enrollmentExists = false;
+      var entitlementExists = false;
+      var adminExists = false;
+      var legacyAdminExists = false;
+      Map<String, dynamic>? enrollmentData;
+      Map<String, dynamic>? entitlementData;
+
+      void emit(String uid) {
+        if (uid != currentUid) return;
+        final ready =
+            enrollmentReady &&
+            entitlementReady &&
+            adminReady &&
+            legacyAdminReady;
+        final startedAt = enrollmentData?['startedAt'];
+        final enrollmentStatus = enrollmentData?['status'];
+        final entitlementStatus = entitlementData?['status'];
+        final entitled =
+            enrollmentExists &&
+            entitlementExists &&
+            startedAt is String &&
+            DateTime.tryParse(startedAt) != null &&
+            (enrollmentData != null &&
+                (!enrollmentData!.containsKey('status') ||
+                    enrollmentStatus == 'PAID')) &&
+            entitlementData?['uid'] == uid &&
+            entitlementData?['batchId'] == 'mission-24-jan-99' &&
+            entitlementData?['unlocked'] == true &&
+            (entitlementData != null &&
+                (!entitlementData!.containsKey('status') ||
+                    entitlementStatus == 'PAID'));
+        final state = _GroupCStudentAccess(
+          uid: uid,
+          ready: ready,
+          entitled: entitled,
+          admin: adminExists,
+          legacyAdmin: legacyAdminExists,
+        );
+        _latestStudentAccess = state;
+        controller.add(state);
+      }
+
+      authSubscription = auth.userChanges().listen((user) async {
+        final generation = ++authGeneration;
+        currentUid = user?.uid;
+        final pending = subscriptions.toList();
+        subscriptions.clear();
+        final initial = _GroupCStudentAccess(
+          uid: currentUid,
+          ready: false,
+          entitled: false,
+          admin: false,
+          legacyAdmin: false,
+        );
+        _latestStudentAccess = initial;
+        controller.addSync(initial);
+        await Future.wait(pending.map((subscription) => subscription.cancel()));
+        if (generation != authGeneration) return;
+        enrollmentReady = false;
+        entitlementReady = false;
+        adminReady = false;
+        legacyAdminReady = false;
+        enrollmentExists = false;
+        entitlementExists = false;
+        adminExists = false;
+        legacyAdminExists = false;
+        enrollmentData = null;
+        entitlementData = null;
+        if (user == null) {
+          const state = _GroupCStudentAccess(
+            uid: null,
+            ready: true,
+            entitled: false,
+            admin: false,
+            legacyAdmin: false,
+          );
+          _latestStudentAccess = state;
+          controller.add(state);
+          return;
+        }
+        final uid = user.uid;
+        subscriptions
+          ..add(
+            _firestore
+                .collection('students')
+                .doc(uid)
+                .collection('revisionCourses')
+                .doc('mpsc_group_c_revision_40_day')
+                .snapshots()
+                .listen((snapshot) {
+                  if (generation != authGeneration) return;
+                  enrollmentReady = true;
+                  enrollmentExists = snapshot.exists;
+                  enrollmentData = snapshot.data();
+                  emit(uid);
+                }),
+          )
+          ..add(
+            _firestore
+                .collection('entitlements')
+                .doc('${uid}_mission-24-jan-99')
+                .snapshots()
+                .listen((snapshot) {
+                  if (generation != authGeneration) return;
+                  entitlementReady = true;
+                  entitlementExists = snapshot.exists;
+                  entitlementData = snapshot.data();
+                  emit(uid);
+                }),
+          )
+          ..add(
+            _firestore.collection('admin').doc(uid).snapshots().listen((
+              snapshot,
+            ) {
+              if (generation != authGeneration) return;
+              adminReady = true;
+              adminExists = snapshot.exists;
+              emit(uid);
+            }),
+          )
+          ..add(
+            _firestore.collection('admins').doc(uid).snapshots().listen((
+              snapshot,
+            ) {
+              if (generation != authGeneration) return;
+              legacyAdminReady = true;
+              legacyAdminExists = snapshot.exists;
+              emit(uid);
+            }),
+          );
+      });
+      controller.onCancel = () async {
+        authGeneration++;
+        await authSubscription?.cancel();
+        final pending = subscriptions.toList();
+        subscriptions.clear();
+        await Future.wait(pending.map((subscription) => subscription.cancel()));
+      };
+    });
+    StreamSubscription<_GroupCStudentAccess>? upstream;
+    late final StreamController<_GroupCStudentAccess> shared;
+    shared = StreamController<_GroupCStudentAccess>.broadcast(
+      sync: true,
+      onListen: () {
+        upstream = source.listen(
+          shared.add,
+          onError: shared.addError,
+        );
+      },
+      onCancel: () {
+        _latestStudentAccess = null;
+        final subscription = upstream;
+        upstream = null;
+        subscription?.cancel();
+      },
+    );
+    return shared.stream;
+  }
+
+  Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+  watchAccessibleDocuments(
+    CollectionReference<Map<String, dynamic>> collection, {
+    bool requireWorkflow = false,
+  }) {
+    if (_resolvedAuth == null) {
+      return collection.snapshots().map((snap) => snap.docs);
+    }
+    return Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>.multi((
+      controller,
+    ) {
+      StreamSubscription<_GroupCStudentAccess>? accessSubscription;
+      final contentSubscriptions = <StreamSubscription<dynamic>>[];
+      String? currentUid;
+      var entitled = false;
+      var admin = false;
+      var legacyAdmin = false;
+      var accessReady = false;
+      var cancelled = false;
+      var hasEmitted = false;
+      var refreshGeneration = 0;
+      Future<void> refreshQueue = Future<void>.value();
+
+      Future<void> cancelContent() async {
+        final pending = contentSubscriptions.toList();
+        contentSubscriptions.clear();
+        await Future.wait(pending.map((subscription) => subscription.cancel()));
+      }
+
+      List<Query<Map<String, dynamic>>> accessibleQueries() {
+        Query<Map<String, dynamic>> workflow(
+          Query<Map<String, dynamic>> query,
+        ) => requireWorkflow
+            ? query
+                  .where('published', isEqualTo: true)
+                  .where('status', isEqualTo: 'published')
+            : query;
+        final isCourseContent =
+            collection.path.startsWith('crashCourses/group_c/') ||
+            collection.path.startsWith('group_c_crash_courses/');
+        final isCatalog =
+            collection.path == 'subjects' || collection.path == 'chapters';
+        if (isCourseContent) {
+          return entitled || admin || legacyAdmin
+              ? [collection]
+              : [
+                  collection.where('isFreePreview', isEqualTo: true),
+                  collection.where('isFreeDemo', isEqualTo: true),
+                ];
+        }
+        final classificationField = isCatalog ? 'examId' : 'targetGroup';
+        final groupBValues = isCatalog
+            ? const ['mpsc_combine', 'mpsc_group_b_combined']
+            : const ['groupB'];
+        final groupCValues = isCatalog
+            ? const ['mpsc_group_c_prelims']
+            : const ['groupC', 'both'];
+        final queries = <Query<Map<String, dynamic>>>[
+          for (final value in groupBValues)
+            workflow(collection.where(classificationField, isEqualTo: value)),
+        ];
+        if (entitled || admin || legacyAdmin) {
+          queries.addAll([
+            for (final value in groupCValues)
+              workflow(collection.where(classificationField, isEqualTo: value)),
+          ]);
+        } else {
+          for (final value in groupCValues) {
+            queries
+              ..add(
+                workflow(
+                  collection
+                      .where(classificationField, isEqualTo: value)
+                      .where('isFreePreview', isEqualTo: true),
+                ),
+              )
+              ..add(
+                workflow(
+                  collection
+                      .where(classificationField, isEqualTo: value)
+                      .where('isFreeDemo', isEqualTo: true),
+                ),
+              );
+          }
+        }
+        return queries;
+      }
+
+      Future<void> setContentQueries(int generation, String? uid) async {
+        if (cancelled || generation != refreshGeneration || uid != currentUid) {
+          return;
+        }
+        await cancelContent();
+        if (cancelled || generation != refreshGeneration || uid != currentUid) {
+          return;
+        }
+        if (!accessReady || uid == null) return;
+        final queries = accessibleQueries();
+        final snapshots = List<List<QueryDocumentSnapshot<Map<String, dynamic>>>?>
+            .filled(queries.length, null);
+        for (var index = 0; index < queries.length; index++) {
+          contentSubscriptions.add(
+            queries[index].snapshots().listen((snapshot) {
+              if (cancelled ||
+                  generation != refreshGeneration ||
+                  uid != currentUid) {
+                return;
+              }
+              snapshots[index] = snapshot.docs;
+              if (snapshots.any((documents) => documents == null)) return;
+              final byPath =
+                  <String, QueryDocumentSnapshot<Map<String, dynamic>>>{};
+              for (final documents in snapshots) {
+                for (final document in documents!) {
+                  byPath[document.reference.path] = document;
+                }
+              }
+              controller.addSync(
+                byPath.values.toList()..sort((a, b) => a.id.compareTo(b.id)),
+              );
+              hasEmitted = true;
+            }, onError: controller.addError),
+          );
+        }
+      }
+
+      void scheduleContentQueries() {
+        final generation = ++refreshGeneration;
+        final uid = currentUid;
+        refreshQueue = refreshQueue.then(
+          (_) => setContentQueries(generation, uid),
+          onError: (_) => setContentQueries(generation, uid),
+        );
+      }
+
+      void applyAccess(_GroupCStudentAccess access) {
+        if (cancelled) return;
+        final invalidated =
+            currentUid != access.uid ||
+            (accessReady && !access.ready) ||
+            (entitled && !access.entitled) ||
+            (admin && !access.admin) ||
+            (legacyAdmin && !access.legacyAdmin);
+        refreshGeneration++;
+        currentUid = access.uid;
+        accessReady = access.ready;
+        entitled = access.entitled;
+        admin = access.admin;
+        legacyAdmin = access.legacyAdmin;
+        if ((invalidated && hasEmitted) ||
+            (access.ready && access.uid == null && !hasEmitted)) {
+          controller.addSync(const []);
+          hasEmitted = true;
+        }
+        scheduleContentQueries();
+      }
+
+      accessSubscription = _studentAccess.listen(applyAccess);
+      final initialAccess = _latestStudentAccess;
+      if (initialAccess != null) {
+        Future<void>.microtask(() {
+          if (identical(initialAccess, _latestStudentAccess)) {
+            applyAccess(initialAccess);
+          }
+        });
+      }
+      controller.onCancel = () async {
+        cancelled = true;
+        refreshGeneration++;
+        await accessSubscription?.cancel();
+        await cancelContent();
+      };
+    });
+  }
 }

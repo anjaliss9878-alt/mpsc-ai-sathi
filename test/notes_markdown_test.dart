@@ -123,8 +123,11 @@ void main() {
     controller.jumpTo(controller.position.maxScrollExtent);
     await tester.pumpAndSettle();
     final end = find.byWidgetPredicate(
-      (widget) => widget is SelectableText &&
-          (widget.textSpan?.toPlainText() ?? widget.data ?? '').contains('FinalEnd'),
+      (widget) =>
+          widget is SelectableText &&
+          (widget.textSpan?.toPlainText() ?? widget.data ?? '').contains(
+            'FinalEnd',
+          ),
     );
     expect(end, findsOneWidget);
     expect(tester.getRect(end).bottom, lessThanOrEqualTo(600));
@@ -136,38 +139,71 @@ void main() {
         '# Section $i मराठी\n\n${'English मराठी $i<br>' * 30}\n\n'
             '| Header | माहिती |\n| --- | --- |\n| Row $i | तपशील |\n',
     ].join('\n');
-    final imported = parseGroupCNotesMarkdown(Uint8List.fromList(utf8.encode(source)));
+    final imported = parseGroupCNotesMarkdown(
+      Uint8List.fromList(utf8.encode(source)),
+    );
     expect(imported.markdown, source);
     final firestore = FakeFirebaseFirestore();
     final repository = CrashCourseRepository(firestore: firestore);
     final subject = groupCCrashCourseSubjects.first;
     await GroupCWordImporter(firestore: firestore).importNotes(
-      imported, subject: subject, chapterTitle: 'Markdown note', isFreePreview: true,
+      imported,
+      subject: subject,
+      chapterTitle: 'Markdown note',
+      isFreePreview: true,
     );
-    expect((await repository.notes(subject.id).first).single.markdown, source.trim());
-    final rendered = html.parseFragment(md.markdownToHtml(
-      prepareNotesMarkdown(imported.markdown),
-      extensionSet: md.ExtensionSet.gitHubFlavored,
-    )).text ?? '';
+    expect(
+      (await repository.notes(subject.id).first).single.markdown,
+      source.trim(),
+    );
+    final rendered =
+        html
+            .parseFragment(
+              md.markdownToHtml(
+                prepareNotesMarkdown(imported.markdown),
+                extensionSet: md.ExtensionSet.gitHubFlavored,
+              ),
+            )
+            .text ??
+        '';
     for (var i = 0; i < 30; i++) {
       expect(rendered, contains('Section $i मराठी'));
       expect(rendered, contains('Row $i'));
-      expect(RegExp('English मराठी $i(?:\\s|\$)').allMatches(rendered).length, 30);
+      expect(
+        RegExp('English मराठी $i(?:\\s|\$)').allMatches(rendered).length,
+        30,
+      );
     }
   });
 
-  testWidgets('HTML list blocks do not hide the rest of a note', (tester) async {
-    const source = '<div><h2>HTMLHeading</h2><ul><li>HTMLItem<br>HTMLBreak'
+  testWidgets('HTML list blocks do not hide the rest of a note', (
+    tester,
+  ) async {
+    const source =
+        '<div><h2>HTMLHeading</h2><ul><li>HTMLItem<br>HTMLBreak'
         '<span>SpanContent</span></li>'
         '</ul></div>\n\n<table><tr><td>HTMLTable</td></tr></table>\n\n'
         'AfterHTML';
-    await tester.pumpWidget(const MaterialApp(
-      home: Scaffold(body: SingleChildScrollView(child: NotesMarkdown(data: source))),
-    ));
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: NotesMarkdown(data: source)),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
-    final text = tester.widgetList<SelectableText>(find.byType(SelectableText))
-        .map((w) => w.textSpan?.toPlainText() ?? w.data ?? '').join('\n');
-    for (final marker in ['HTMLHeading', 'HTMLItem', 'HTMLBreak', 'SpanContent', 'HTMLTable', 'AfterHTML']) {
+    final text = tester
+        .widgetList<SelectableText>(find.byType(SelectableText))
+        .map((w) => w.textSpan?.toPlainText() ?? w.data ?? '')
+        .join('\n');
+    for (final marker in [
+      'HTMLHeading',
+      'HTMLItem',
+      'HTMLBreak',
+      'SpanContent',
+      'HTMLTable',
+      'AfterHTML',
+    ]) {
       expect(text, contains(marker));
     }
   });
@@ -179,12 +215,14 @@ void main() {
     final archive = Archive()
       ..addFile(ArchiveFile('word/document.xml', xml.length, xml));
     expect(
-      () => parseGroupCNotesDocx(Uint8List.fromList(ZipEncoder().encode(archive))),
+      () => parseGroupCNotesDocx(
+        Uint8List.fromList(ZipEncoder().encode(archive)),
+      ),
       throwsA(isA<GroupCWordFormatException>()),
     );
   });
 
-  testWidgets('breaks and tables wrap in a narrow printable page', (
+  testWidgets('breaks and tables render in a narrow printable page', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(320, 900));
@@ -229,7 +267,56 @@ First<br/>Second
     expect(richText.toLowerCase(), isNot(contains('<br')));
     expect(find.byType(Table), findsNWidgets(2));
     for (final table in tester.widgetList<Table>(find.byType(Table))) {
-      expect(table.defaultColumnWidth, isA<FlexColumnWidth>());
+      expect(table.defaultColumnWidth, isA<IntrinsicColumnWidth>());
     }
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('section bars and wide tables work in $brightness', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(brightness: brightness),
+          home: const Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 260,
+                child: NotesMarkdown(
+                  data:
+                      '## Section heading\n\n'
+                      '| First column | Second column | Third column |\n'
+                      '| --- | --- | --- |\n'
+                      '| A long value here | Another long value | Final value |',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Section heading'), findsOneWidget);
+      expect(find.byType(Table), findsOneWidget);
+      final horizontal = find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable && widget.axisDirection == AxisDirection.right,
+      );
+      final state = tester.state<ScrollableState>(horizontal);
+      expect(state.position.maxScrollExtent, greaterThan(0));
+      final finalValue = find.byWidgetPredicate(
+        (widget) =>
+            widget is SelectableText &&
+            (widget.textSpan?.toPlainText() ?? widget.data ?? '').contains(
+              'Final value',
+            ),
+      );
+      expect(tester.getRect(finalValue).right, greaterThan(260));
+      await tester.drag(horizontal, Offset(-state.position.maxScrollExtent, 0));
+      await tester.pumpAndSettle();
+      expect(state.position.pixels, state.position.maxScrollExtent);
+      expect(tester.getRect(finalValue).right, lessThanOrEqualTo(260));
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

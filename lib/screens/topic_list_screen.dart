@@ -3,9 +3,11 @@ import 'package:mpsc_combine_ai/data/student_curriculum.dart';
 import 'package:mpsc_combine_ai/models/chapter_item.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/subject_item.dart';
+import 'package:mpsc_combine_ai/screens/crash_course/group_c_crash_course_screen.dart';
 import 'package:mpsc_combine_ai/screens/notes_detail_screen.dart';
 import 'package:mpsc_combine_ai/screens/subject_mcq_bank_screen.dart';
 import 'package:mpsc_combine_ai/services/mcq_repository.dart';
+import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
@@ -17,19 +19,21 @@ class TopicListScreen extends StatefulWidget {
     required this.subject,
     this.syllabusAreaId = '',
     this.parentChapter,
-    this.inheritedFreeDemo = false,
     this.repository,
     this.mcqRepository,
     this.examId = '',
+    this.uid,
+    this.canAccessPaidContent,
   });
 
   final SubjectItem subject;
   final String syllabusAreaId;
   final ChapterItem? parentChapter;
-  final bool inheritedFreeDemo;
   final NotesRepository? repository;
   final McqRepository? mcqRepository;
   final String examId;
+  final String? uid;
+  final Future<bool> Function(String uid)? canAccessPaidContent;
 
   @override
   State<TopicListScreen> createState() => _TopicListScreenState();
@@ -39,6 +43,9 @@ class _TopicListScreenState extends State<TopicListScreen> {
   String _query = '';
 
   NotesRepository get _repository => widget.repository ?? notesRepository;
+  late final CrashCourseRepository _courseRepository = CrashCourseRepository(
+    firestore: _repository.firestore,
+  );
   String get _effectiveExamId =>
       widget.examId.isNotEmpty ? widget.examId : widget.subject.examId;
   McqRepository get _mcqRepository =>
@@ -73,13 +80,11 @@ class _TopicListScreenState extends State<TopicListScreen> {
             subject: widget.subject,
             syllabusAreaId: widget.syllabusAreaId,
             parentChapter: chapter,
-            inheritedFreeDemo:
-                widget.inheritedFreeDemo ||
-                widget.subject.isFreeDemo ||
-                chapter.isFreeDemo,
             repository: _repository,
             mcqRepository: _mcqRepository,
             examId: _effectiveExamId,
+            uid: widget.uid,
+            canAccessPaidContent: widget.canAccessPaidContent,
           ),
         ),
       );
@@ -93,8 +98,6 @@ class _TopicListScreenState extends State<TopicListScreen> {
               : widget.subject.title,
           chapter: chapter,
           topicNumber: topicNumber,
-          inheritedFreeDemo:
-              widget.inheritedFreeDemo || widget.subject.isFreeDemo,
           repository: _repository,
           mcqRepository: _mcqRepository,
         ),
@@ -159,6 +162,16 @@ class _TopicListScreenState extends State<TopicListScreen> {
               groups.length > 1;
           final showingChapters =
               scoped.isNotEmpty && scoped.every((c) => c.isGroupingChapter);
+          final courseSubjects = groupCCrashCourseSubjects.where(
+            (item) =>
+                item.id == subject.id ||
+                item.pyqSubjectIds.contains(subject.id),
+          );
+          final courseSubjectId =
+              _effectiveExamId == kGroupCPrelimsExamId &&
+                  courseSubjects.isNotEmpty
+              ? courseSubjects.first.id
+              : null;
           return ResponsiveScrollView(
             children: [
               NotesHeaderCard(
@@ -197,6 +210,8 @@ class _TopicListScreenState extends State<TopicListScreen> {
                   subject: subject,
                   examId: _effectiveExamId,
                   repository: _mcqRepository,
+                  uid: widget.uid,
+                  canAccessPaidContent: widget.canAccessPaidContent,
                 ),
                 const SizedBox(height: 16),
               ],
@@ -237,6 +252,20 @@ class _TopicListScreenState extends State<TopicListScreen> {
                   message:
                       'शोध निकष जुळले नाहीत.\n(No topics match your search.)',
                   icon: Icons.search_off_rounded,
+                )
+              else if (courseSubjectId != null)
+                GroupCChapterNoteTitles(
+                  repository: _courseRepository,
+                  subjectId: courseSubjectId,
+                  builder: (context, notes) => Column(
+                    children: _chapterTiles(
+                      groups: groups,
+                      showAreaHeaders: showAreaHeaders,
+                      all: scoped,
+                      subject: subject,
+                      courseNotes: notes,
+                    ),
+                  ),
                 )
               else
                 ..._chapterTiles(
@@ -308,6 +337,7 @@ class _TopicListScreenState extends State<TopicListScreen> {
     required bool showAreaHeaders,
     required List<ChapterItem> all,
     required SubjectItem subject,
+    List<GroupCCrashCourseNote>? courseNotes,
   }) {
     final out = <Widget>[];
     for (final group in groups) {
@@ -327,7 +357,14 @@ class _TopicListScreenState extends State<TopicListScreen> {
             padding: const EdgeInsets.only(bottom: 12),
             child: NotesListTile(
               title: chapter.title,
-              titleEn: chapter.titleEn,
+              titleEn: courseNotes == null
+                  ? chapter.titleEn
+                  : groupCChapterEnglishTitle(
+                      chapterId: chapter.id,
+                      chapterTitle: chapter.title,
+                      chapterTitleEn: chapter.titleEn,
+                      notes: courseNotes,
+                    ),
               subtitle: minutes > 0
                   ? 'अध्याय $topicNumber · ~$minutes मिनिटे'
                   : 'अध्याय $topicNumber',

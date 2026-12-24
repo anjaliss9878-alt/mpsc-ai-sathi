@@ -5,6 +5,7 @@ import 'package:mpsc_combine_ai/models/mcq_item.dart';
 import 'package:mpsc_combine_ai/models/note_item.dart';
 import 'package:mpsc_combine_ai/models/pyq_item.dart';
 import 'package:mpsc_combine_ai/models/teaching_slide_deck_item.dart';
+import 'package:mpsc_combine_ai/models/test_result.dart';
 import 'package:mpsc_combine_ai/screens/ai_teacher_classroom/ai_teacher_classroom_screen.dart';
 import 'package:mpsc_combine_ai/screens/ai_teacher_classroom/widgets/ai_lesson_studio.dart';
 import 'package:mpsc_combine_ai/screens/mcq_set_screen.dart';
@@ -40,23 +41,25 @@ class NotesDetailScreen extends StatefulWidget {
     required this.subjectTitle,
     required this.chapter,
     required this.topicNumber,
-    this.inheritedFreeDemo = false,
     this.repository,
     this.mcqRepository,
     this.auth,
     this.slideRepository,
     this.pyqRepository,
+    this.progressRepository,
+    this.canAccessPaidContent,
   });
 
   final String subjectTitle;
   final ChapterItem chapter;
   final int topicNumber;
-  final bool inheritedFreeDemo;
   final NotesRepository? repository;
   final McqRepository? mcqRepository;
   final AuthService? auth;
   final TeachingSlideRepository? slideRepository;
   final PyqRepository? pyqRepository;
+  final StudentProgressRepository? progressRepository;
+  final Future<bool> Function(String uid)? canAccessPaidContent;
 
   @override
   State<NotesDetailScreen> createState() => _NotesDetailScreenState();
@@ -66,24 +69,24 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
   AuthService get _auth => widget.auth ?? authService;
   late Stream<NoteItem?> _noteStream;
 
-  Stream<NoteItem?> _watchNote() => _notesRepository.watchPublishedNoteForChapter(
-    widget.chapter.id,
-    chapterTitle: widget.chapter.title,
-    subjectId: widget.chapter.subjectId,
-  );
+  Stream<NoteItem?> _watchNote() =>
+      _notesRepository.watchPublishedNoteForChapter(
+        widget.chapter.id,
+        chapterTitle: widget.chapter.title,
+        subjectId: widget.chapter.subjectId,
+      );
 
   void _languageChanged() {
     if (mounted) setState(() {});
   }
+
   NotesRepository get _notesRepository => widget.repository ?? notesRepository;
-  McqRepository get _mcqRepository =>
-      widget.mcqRepository ?? mcqRepository;
+  McqRepository get _mcqRepository => widget.mcqRepository ?? mcqRepository;
+  StudentProgressRepository get _progress =>
+      widget.progressRepository ?? studentProgressRepository;
 
   bool? _hasGroupCAccess;
   bool _groupCAccessCheckStarted = false;
-  bool? _inheritedDemo;
-  String? _inheritanceError;
-  bool _inheritanceStarted = false;
 
   @override
   void initState() {
@@ -93,14 +96,14 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
     _trackOpen();
     if (isGroupCPrelimsSubjectId(widget.chapter.subjectId)) {
       _loadGroupCAccess();
-      _loadInheritedDemo();
     }
   }
 
   @override
   void didUpdateWidget(covariant NotesDetailScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.chapter != widget.chapter || oldWidget.repository != widget.repository) {
+    if (oldWidget.chapter != widget.chapter ||
+        oldWidget.repository != widget.repository) {
       _noteStream = _watchNote();
     }
   }
@@ -109,33 +112,6 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
   void dispose() {
     courseLanguageController.removeListener(_languageChanged);
     super.dispose();
-  }
-
-  Future<void> _loadInheritedDemo() async {
-    if (_inheritanceStarted) return;
-    _inheritanceStarted = true;
-    try {
-      final subject = await _notesRepository.getSubject(
-        widget.chapter.subjectId,
-      );
-      var isDemo = subject?.isFreeDemo == true;
-      var parentId = widget.chapter.parentChapterId;
-      final visited = <String>{widget.chapter.id};
-      while (!isDemo && parentId.isNotEmpty) {
-        if (!visited.add(parentId)) {
-          throw StateError('Chapter ancestry contains a cycle.');
-        }
-        final parent = await _notesRepository.getChapter(parentId);
-        if (parent == null) {
-          throw StateError('Parent chapter $parentId was not found.');
-        }
-        isDemo = parent.isFreeDemo;
-        parentId = parent.parentChapterId;
-      }
-      if (mounted) setState(() => _inheritedDemo = isDemo);
-    } catch (error) {
-      if (mounted) setState(() => _inheritanceError = '$error');
-    }
   }
 
   Future<void> _loadGroupCAccess() async {
@@ -147,7 +123,8 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
       return;
     }
     try {
-      final canAccess = await groupCContentAccess.canAccessPaidContent(uid);
+      final canAccess = await (widget.canAccessPaidContent ??
+          groupCContentAccess.canAccessPaidContent)(uid);
       if (mounted) setState(() => _hasGroupCAccess = canAccess);
     } catch (e) {
       if (!mounted) return;
@@ -183,7 +160,8 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
               const CourseText(
                 'हा सशुल्क भाग नोंदणी केलेल्या विद्यार्थ्यांसाठी आहे. '
                 'नोंदणी लवकरच सुरू होत आहे.',
-                english: 'This paid item is available to enrolled students. '
+                english:
+                    'This paid item is available to enrolled students. '
                     'Enrollment opens soon.',
                 textAlign: TextAlign.center,
               ),
@@ -200,14 +178,14 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
     final uid = _auth.currentUser?.uid;
     if (uid == null) return;
     try {
-      await studentProgressRepository.markGoalTask(
+      await _progress.markGoalTask(
         uid: uid,
         task: 'notes',
         done: true,
         sessionType: 'notes',
         sessionTitle: widget.chapter.title,
       );
-      await studentProgressRepository.upsertContinueSession(
+      await _progress.upsertContinueSession(
         uid: uid,
         id: 'chapter_${widget.chapter.id}',
         type: 'notes',
@@ -231,7 +209,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
       return;
     }
     try {
-      await studentProgressRepository.toggleBookmark(
+      await _progress.toggleBookmark(
         uid: uid,
         id: 'chapter_${widget.chapter.id}',
         type: 'note',
@@ -279,7 +257,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
           ),
           if (uid != null)
             StreamBuilder<bool>(
-              stream: studentProgressRepository.watchIsBookmarked(
+              stream: _progress.watchIsBookmarked(
                 uid,
                 'chapter_${widget.chapter.id}',
               ),
@@ -317,27 +295,15 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
           final isGroupCContent =
               notes?.examId == kGroupCPrelimsExamId ||
               isGroupCPrelimsSubjectId(chapter.subjectId);
-          final isDemo =
-              widget.inheritedFreeDemo ||
-              _inheritedDemo == true ||
-              chapter.isFreeDemo ||
-              notes?.isFreeDemo == true ||
-              notes?.isFreePreview == true;
+          final isDemo = notes == null
+              ? chapter.isFreeDemo
+              : notes.isFreeDemo || notes.isFreePreview;
           if (isGroupCContent && !(isDemo && _auth.currentUser != null)) {
             if (_hasGroupCAccess == null) {
               _loadGroupCAccess();
               return const LoadingState();
             }
             if (!_hasGroupCAccess!) {
-              _loadInheritedDemo();
-              if (_inheritanceError != null) {
-                return ErrorState(
-                  message: 'Could not verify demo access: $_inheritanceError',
-                );
-              }
-              if (_inheritedDemo == null) {
-                return const LoadingState();
-              }
               return _groupCLockedView();
             }
           }
@@ -418,7 +384,8 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
             hideWhileLoading: true,
             original: {
               'title': notes?.title.trim().isNotEmpty == true
-                  ? notes!.title.trim() : chapter.title,
+                  ? notes!.title.trim()
+                  : chapter.title,
               'contentMarkdown': notes?.contentMarkdown ?? '',
               'description': chapterDescription,
               'aiSummary': aiSummary,
@@ -432,190 +399,82 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
             },
             english: {
               'title': notes?.title.trim().isNotEmpty == true
-                  ? notes!.titleEn : chapter.titleEn,
+                  ? notes!.titleEn
+                  : chapter.titleEn,
               'contentMarkdown': notes?.contentMarkdownEn ?? '',
             },
             builder: (context, translated, translating) => ResponsiveScrollView(
-            children: [
-              const Align(alignment: Alignment.centerLeft, child: CourseLanguageToggle()),
-              const TranslatingIndicator(loadingMessage: 'Translating note to English...'),
-              _ChapterHero(
-                chapter: widget.chapter,
-                topicNumber: widget.topicNumber,
-                title: translated['title']!,
-                subtitle: courseText(widget.subjectTitle),
-                updatedAt: updatedAt,
-              ),
-              if (isDemo) ...[
-                const SizedBox(height: 10),
-                Align(
+              children: [
+                const Align(
                   alignment: Alignment.centerLeft,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.green.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Text(
-                      'FREE DEMO',
-                      style: TextStyle(
-                        color: Colors.green,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
+                  child: CourseLanguageToggle(),
+                ),
+                const TranslatingIndicator(
+                  loadingMessage: 'Translating note to English...',
+                ),
+                _ChapterHero(
+                  chapter: widget.chapter,
+                  topicNumber: widget.topicNumber,
+                  title: translated['title']!,
+                  subtitle: courseText(widget.subjectTitle),
+                  updatedAt: updatedAt,
+                ),
+                if (isDemo) ...[
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.green.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Text(
+                        'FREE DEMO',
+                        style: TextStyle(
+                          color: Colors.green,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
-              if (chapterDescription.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                CourseTranslatableText(
-                  translated['description']!,
-                  loading: translating,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppColors.textSecondary,
-                    height: 1.45,
-                  ),
-                ),
-              ],
-              if (notes == null &&
-                  aiSummary.isEmpty &&
-                  pdfs.isEmpty &&
-                  videoUrl.isEmpty &&
-                  revisionExtra.isEmpty) ...[
-                const SizedBox(height: 16),
-                const Text(
-                  'Detailed notes for this topic will be available soon.',
-                  style: TextStyle(color: AppColors.textSecondary, height: 1.5),
-                ),
-              ],
-              const SizedBox(height: 16),
-              _ChapterAiActions(
-                chapter: widget.chapter,
-                subjectTitle: widget.subjectTitle,
-                repository: widget.pyqRepository,
-              ),
-              if (aiSummary.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _notesHeading('AI सारांश', 'AI Summary'),
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
-                              ),
-                        ),
-                        const SizedBox(height: 10),
-                        translating && translated['aiSummary']!.isEmpty
-                            ? const TranslationShimmer(lines: 4)
-                            : NotesMarkdown(data: translated['aiSummary']!),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-              if (revisionExtra.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Revision Notes',
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
-                              ),
-                        ),
-                        const SizedBox(height: 10),
-                        translating && translated['revisionNotes']!.isEmpty
-                            ? const TranslationShimmer(lines: 4)
-                            : NotesMarkdown(
-                                data: translated['revisionNotes']!,
-                                textStyle: const TextStyle(height: 1.45),
-                              ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-              if (notes != null || pdfs.isNotEmpty || videoUrl.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                if (primaryPdf != null) ...[
-                  TopicPdfViewer(
-                    url: primaryPdf.url,
-                    storagePath: notes?.pdfUrl == primaryPdf.url
-                        ? (notes?.pdfStoragePath ?? '')
-                        : '',
-                    fileName: primaryPdf.name,
-                    title: 'PDF Notes',
-                    height: 220,
-                  ),
-                  for (final extra in extraPdfs) ...[
-                    const SizedBox(height: 12),
-                    TopicPdfViewer(
-                      url: extra.url,
-                      fileName: extra.name,
-                      title: 'More notes',
-                      height: 180,
-                    ),
-                  ],
-                  const SizedBox(height: 16),
                 ],
-                if (videoUrl.isNotEmpty) ...[
-                  LessonVideoPlayer(
-                    source: videoUrl,
-                    progressId: 'note_${widget.chapter.id}',
-                    title: widget.chapter.title,
-                    subjectTitle: widget.subjectTitle,
-                    thumbnailUrl: widget.chapter.thumbnailUrl,
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                // 2. Rich text notes (optional secondary)
-                if (notes != null &&
-                    (translated['contentMarkdown']!.trim().isNotEmpty ||
-                        (translating && notes.contentMarkdown.trim().isNotEmpty)))
-                  _MarkdownSection(
-                    markdown: translated['contentMarkdown']!,
-                    loading: translating && translated['contentMarkdown']!.isEmpty,
-                  ),
-                if (notes != null && notes.importantPoints.isNotEmpty) ...[
-                  if (notes.contentMarkdown.trim().isNotEmpty)
-                    const SizedBox(height: 16),
-                  _ContentSection(
-                    title: _notesHeading('महत्त्वाचे मुद्दे', 'Important Points'),
-                    icon: Icons.star_rounded,
-                    points: [
-                      for (var i = 0; i < notes.importantPoints.length; i++)
-                        translated['point$i']!,
-                    ],
+                if (chapterDescription.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  CourseTranslatableText(
+                    translated['description']!,
                     loading: translating,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppColors.textSecondary,
+                      height: 1.45,
+                    ),
                   ),
                 ],
-                // 3. Images
-                if (images.isNotEmpty) ...[
+                if (notes == null &&
+                    aiSummary.isEmpty &&
+                    pdfs.isEmpty &&
+                    videoUrl.isEmpty &&
+                    revisionExtra.isEmpty) ...[
                   const SizedBox(height: 16),
-                  _ImagesSection(images: images),
+                  const Text(
+                    'Detailed notes for this topic will be available soon.',
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      height: 1.5,
+                    ),
+                  ),
                 ],
-                if (otherFiles.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  _OtherFilesSection(files: otherFiles),
-                ],
-                // Keywords
-                if (notes != null && notes.keywords.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                _ChapterAiActions(
+                  chapter: widget.chapter,
+                  subjectTitle: widget.subjectTitle,
+                  repository: widget.pyqRepository,
+                ),
+                if (aiSummary.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   Card(
                     child: Padding(
@@ -624,7 +483,7 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Keywords',
+                            _notesHeading('AI सारांश', 'AI Summary'),
                             style: Theme.of(context).textTheme.titleMedium
                                 ?.copyWith(
                                   fontWeight: FontWeight.w700,
@@ -632,82 +491,222 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                                 ),
                           ),
                           const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (var i = 0; i < notes.keywords.length; i++)
-                                if (translated['keyword$i']!.isNotEmpty)
-                                  Chip(
-                                    label: Text(translated['keyword$i']!),
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                            ],
-                          ),
+                          translating && translated['aiSummary']!.isEmpty
+                              ? const TranslationShimmer(lines: 4)
+                              : NotesMarkdown(data: translated['aiSummary']!),
                         ],
                       ),
                     ),
                   ),
                 ],
-                // 4. Summary
-                if (notes != null && notes.revisionSummary.isNotEmpty) ...[
+                if (revisionExtra.isNotEmpty) ...[
                   const SizedBox(height: 16),
-                  _ContentSection(
-                    title: _notesHeading('पुनरावलोकन सारांश', 'Revision Summary'),
-                    icon: Icons.summarize_rounded,
-                    points: [
-                      for (var i = 0; i < notes.revisionSummary.length; i++)
-                        translated['summary$i']!,
-                    ],
-                    loading: translating,
-                  ),
-                ],
-                // Chapter-authored MCQs
-                if (notes != null && notes.mcqs.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  _ChapterMcqsSection(noteId: notes.id, mcqs: notes.mcqs),
-                ],
-              ],
-              // Related subject MCQs (from MCQ Practice sets)
-              const SizedBox(height: 16),
-              _RelatedMcqsSection(
-                subjectTitle: widget.subjectTitle,
-                subjectId: widget.chapter.subjectId,
-                chapterId: widget.chapter.id,
-                repository: _mcqRepository,
-              ),
-              const SizedBox(height: 16),
-              StreamBuilder<TeachingSlideDeckItem?>(
-                stream: (widget.slideRepository ?? teachingSlideRepository).watchForChapter(
-                  widget.chapter.id,
-                ),
-                builder: (context, slideSnapshot) {
-                  final deck = slideSnapshot.data;
-                  if (deck == null || deck.slides.isEmpty) {
-                    return const SizedBox.shrink();
-                  }
-                  return Card(
-                    child: ListTile(
-                      leading: const Icon(
-                        Icons.slideshow_rounded,
-                        color: AppColors.orange,
-                      ),
-                      title: const Text(
-                        'शिक्षण स्लाइड्स पहा (View Teaching Slides)',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text('${deck.slides.length} slides'),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => showTeachingSlideViewer(
-                        context,
-                        title: deck.title,
-                        slides: deck.slides,
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Revision Notes',
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                          ),
+                          const SizedBox(height: 10),
+                          translating && translated['revisionNotes']!.isEmpty
+                              ? const TranslationShimmer(lines: 4)
+                              : NotesMarkdown(
+                                  data: translated['revisionNotes']!,
+                                  textStyle: const TextStyle(height: 1.45),
+                                ),
+                        ],
                       ),
                     ),
-                  );
-                },
-              ),
-            ],
+                  ),
+                ],
+                if (notes != null ||
+                    pdfs.isNotEmpty ||
+                    videoUrl.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  if (primaryPdf != null) ...[
+                    TopicPdfViewer(
+                      url: primaryPdf.url,
+                      storagePath: notes?.pdfUrl == primaryPdf.url
+                          ? (notes?.pdfStoragePath ?? '')
+                          : '',
+                      fileName: primaryPdf.name,
+                      title: 'PDF Notes',
+                      height: 220,
+                    ),
+                    for (final extra in extraPdfs) ...[
+                      const SizedBox(height: 12),
+                      TopicPdfViewer(
+                        url: extra.url,
+                        fileName: extra.name,
+                        title: 'More notes',
+                        height: 180,
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                  ],
+                  if (videoUrl.isNotEmpty) ...[
+                    LessonVideoPlayer(
+                      source: videoUrl,
+                      progressId: 'note_${widget.chapter.id}',
+                      title: widget.chapter.title,
+                      subjectTitle: widget.subjectTitle,
+                      thumbnailUrl: widget.chapter.thumbnailUrl,
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  // 2. Rich text notes (optional secondary)
+                  if (notes != null &&
+                      (translated['contentMarkdown']!.trim().isNotEmpty ||
+                          (translating &&
+                              notes.contentMarkdown.trim().isNotEmpty)))
+                    _MarkdownSection(
+                      markdown: translated['contentMarkdown']!,
+                      loading:
+                          translating && translated['contentMarkdown']!.isEmpty,
+                    ),
+                  if (notes != null && notes.importantPoints.isNotEmpty) ...[
+                    if (notes.contentMarkdown.trim().isNotEmpty)
+                      const SizedBox(height: 16),
+                    _ContentSection(
+                      title: _notesHeading(
+                        'महत्त्वाचे मुद्दे',
+                        'Important Points',
+                      ),
+                      icon: Icons.star_rounded,
+                      points: [
+                        for (var i = 0; i < notes.importantPoints.length; i++)
+                          translated['point$i']!,
+                      ],
+                      loading: translating,
+                    ),
+                  ],
+                  // 3. Images
+                  if (images.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    _ImagesSection(images: images),
+                  ],
+                  if (otherFiles.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    _OtherFilesSection(files: otherFiles),
+                  ],
+                  // Keywords
+                  if (notes != null && notes.keywords.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Keywords',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textPrimary,
+                                  ),
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (var i = 0; i < notes.keywords.length; i++)
+                                  if (translated['keyword$i']!.isNotEmpty)
+                                    Chip(
+                                      label: Text(translated['keyword$i']!),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                  // 4. Summary
+                  if (notes != null && notes.revisionSummary.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    _ContentSection(
+                      title: _notesHeading(
+                        'पुनरावलोकन सारांश',
+                        'Revision Summary',
+                      ),
+                      icon: Icons.summarize_rounded,
+                      points: [
+                        for (var i = 0; i < notes.revisionSummary.length; i++)
+                          translated['summary$i']!,
+                      ],
+                      loading: translating,
+                    ),
+                  ],
+                  // Chapter-authored MCQs
+                  if (notes != null && notes.mcqs.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    _ChapterMcqsSection(
+                      key: ValueKey(notes.id),
+                      noteId: notes.id,
+                      title: notes.title.trim().isEmpty
+                          ? chapter.title
+                          : notes.title,
+                      subjectId: chapter.subjectId,
+                      subjectTitle: widget.subjectTitle,
+                      chapterId: chapter.id,
+                      mcqs: notes.mcqs,
+                      currentUid: () => _auth.currentUser?.uid,
+                      progress: _progress,
+                      canAccessPaidContent: widget.canAccessPaidContent ??
+                          groupCContentAccess.canAccessPaidContent,
+                    ),
+                  ],
+                ],
+                // Related subject MCQs (from MCQ Practice sets)
+                const SizedBox(height: 16),
+                _RelatedMcqsSection(
+                  subjectTitle: widget.subjectTitle,
+                  subjectId: widget.chapter.subjectId,
+                  chapterId: widget.chapter.id,
+                  repository: _mcqRepository,
+                ),
+                const SizedBox(height: 16),
+                StreamBuilder<TeachingSlideDeckItem?>(
+                  stream: (widget.slideRepository ?? teachingSlideRepository)
+                      .watchForChapter(widget.chapter.id),
+                  builder: (context, slideSnapshot) {
+                    final deck = slideSnapshot.data;
+                    if (deck == null || deck.slides.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    return Card(
+                      child: ListTile(
+                        leading: const Icon(
+                          Icons.slideshow_rounded,
+                          color: AppColors.orange,
+                        ),
+                        title: const Text(
+                          'शिक्षण स्लाइड्स पहा (View Teaching Slides)',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text('${deck.slides.length} slides'),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => showTeachingSlideViewer(
+                          context,
+                          title: deck.title,
+                          slides: deck.slides,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
             ),
           );
         },
@@ -734,7 +733,7 @@ class _MarkdownSection extends StatelessWidget {
               _notesHeading('नोट्स', 'Notes'),
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
+                color: Theme.of(context).colorScheme.onSurface,
               ),
             ),
             const SizedBox(height: 12),
@@ -849,7 +848,7 @@ class _ChapterHero extends StatelessWidget {
               Positioned.fill(
                 child: thumb.isNotEmpty
                     ? StorageImage(storedUrl: thumb, fit: BoxFit.cover)
-                    : const ColoredBox(color: AppColors.navy),
+                    : const ColoredBox(color: Color(0xFF0F2942)),
               ),
               const Positioned.fill(
                 child: DecoratedBox(
@@ -857,13 +856,13 @@ class _ChapterHero extends StatelessWidget {
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [Color(0x33071530), Color(0xE60A1F44)],
+                      colors: [Color(0xE60F2942), Color(0xF20F2942)],
                     ),
                   ),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 48, 16, 16),
+                padding: const EdgeInsets.fromLTRB(16, 24, 16, 20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -895,14 +894,17 @@ class _ChapterHero extends StatelessWidget {
                         height: 1.25,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontWeight: FontWeight.w600,
+                    if (subtitle.trim().isNotEmpty &&
+                        subtitle.trim() != title.trim()) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -910,7 +912,7 @@ class _ChapterHero extends StatelessWidget {
           ),
           if (updatedAt != null)
             ColoredBox(
-              color: Colors.white,
+              color: const Color(0xFF0F2942),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
                 child: Text(
@@ -918,7 +920,7 @@ class _ChapterHero extends StatelessWidget {
                   '${updatedAt!.month.toString().padLeft(2, '0')}/'
                   '${updatedAt!.year}',
                   style: const TextStyle(
-                    color: AppColors.textSecondary,
+                    color: Colors.white70,
                     fontSize: 12,
                   ),
                 ),
@@ -974,10 +976,28 @@ class _OtherFilesSection extends StatelessWidget {
 }
 
 class _ChapterMcqsSection extends StatefulWidget {
-  const _ChapterMcqsSection({required this.noteId, required this.mcqs});
+  const _ChapterMcqsSection({
+    super.key,
+    required this.noteId,
+    required this.title,
+    required this.subjectId,
+    required this.subjectTitle,
+    required this.chapterId,
+    required this.mcqs,
+    required this.currentUid,
+    required this.progress,
+    required this.canAccessPaidContent,
+  });
 
   final String noteId;
+  final String title;
+  final String subjectId;
+  final String subjectTitle;
+  final String chapterId;
   final List<NoteMcq> mcqs;
+  final String? Function() currentUid;
+  final StudentProgressRepository progress;
+  final Future<bool> Function(String uid) canAccessPaidContent;
 
   @override
   State<_ChapterMcqsSection> createState() => _ChapterMcqsSectionState();
@@ -986,6 +1006,78 @@ class _ChapterMcqsSection extends StatefulWidget {
 class _ChapterMcqsSectionState extends State<_ChapterMcqsSection> {
   final Map<int, int?> _selected = {};
   final Set<int> _revealed = {};
+  final Map<int, String> _attemptIds = {};
+  final Map<int, DateTime> _attemptTimes = {};
+  final Set<int> _saving = {};
+  final Set<int> _saved = {};
+
+  Future<void> _saveAnswer(int index, String uid) async {
+    if (_saving.contains(index) || _saved.contains(index)) return;
+    _saving.add(index);
+    try {
+      if (!await widget.canAccessPaidContent(uid)) return;
+      if (widget.currentUid() != uid) {
+        throw StateError('The signed-in account changed.');
+      }
+      final mcq = widget.mcqs[index];
+      final selected = _selected[index]!;
+      final correct = selected == mcq.correctIndex;
+      final attemptId = _attemptIds.putIfAbsent(
+        index,
+        () => widget.progress.newTestAttemptId(uid),
+      );
+      final dateTime = _attemptTimes.putIfAbsent(index, DateTime.now);
+      await widget.progress.saveTestAttempt(
+        uid,
+        TestResult(
+          testTitle: widget.title,
+          dateTime: dateTime,
+          totalQuestions: 1,
+          attempted: 1,
+          correct: correct ? 1 : 0,
+          wrong: correct ? 0 : 1,
+          score: correct ? 1 : 0,
+          maxScore: 1,
+          percentage: correct ? 100 : 0,
+          timeTakenSeconds: 0,
+          questionResults: [
+            QuestionResult(
+              question: mcq.question,
+              options: mcq.options,
+              correctIndex: mcq.correctIndex,
+              selectedIndex: selected,
+              explanation: mcq.explanation,
+              questionEn: mcq.questionEn,
+              optionsEn: mcq.optionsEn,
+              explanationEn: mcq.explanationEn,
+              subjectId: widget.subjectId,
+              subjectTitle: widget.subjectTitle,
+              chapterId: widget.chapterId,
+            ),
+          ],
+        ),
+        attemptId: attemptId,
+        kind: 'mcq',
+        subjectId: widget.subjectId,
+        chapterId: widget.chapterId,
+      );
+      _saved.add(index);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not save practice answer: $error'),
+            action: SnackBarAction(
+              label: 'Retry',
+              onPressed: () => _saveAnswer(index, uid),
+            ),
+          ),
+        );
+      }
+    } finally {
+      _saving.remove(index);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1010,78 +1102,91 @@ class _ChapterMcqsSectionState extends State<_ChapterMcqsSection> {
               return CourseTranslatedContent(
                 id: 'notes:${widget.noteId}:mcq:$qi',
                 hideWhileLoading: true,
-                original: courseQuestionFields(mcq.question, mcq.options, mcq.explanation),
-                english: courseQuestionEnglish(mcq.questionEn, mcq.optionsEn, mcq.explanationEn, mcq.options.length),
+                original: courseQuestionFields(
+                  mcq.question,
+                  mcq.options,
+                  mcq.explanation,
+                ),
+                english: courseQuestionEnglish(
+                  mcq.questionEn,
+                  mcq.optionsEn,
+                  mcq.explanationEn,
+                  mcq.options.length,
+                ),
                 builder: (context, translated, translating) => Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    translating && translated['question']!.isEmpty
-                        ? const TranslationShimmer(lines: 2)
-                        : Text(
-                            '${qi + 1}. ${translated['question']}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              height: 1.35,
-                            ),
-                          ),
-                    const TranslatingIndicator(),
-                    const SizedBox(height: 8),
-                    RadioGroup<int>(
-                      groupValue: selected,
-                      onChanged: (v) {
-                        setState(() {
-                          _selected[qi] = v;
-                          _revealed.add(qi);
-                        });
-                      },
-                      child: Column(
-                        children: List.generate(mcq.options.length, (oi) {
-                          final isCorrect = oi == mcq.correctIndex;
-                          final isSelected = selected == oi;
-                          Color? color;
-                          if (revealed && isCorrect) color = Colors.green;
-                          if (revealed && isSelected && !isCorrect) {
-                            color = Colors.red;
-                          }
-                          return RadioListTile<int>(
-                            dense: true,
-                            enabled: !revealed,
-                            contentPadding: EdgeInsets.zero,
-                            value: oi,
-                            title: CourseTranslatableText(
-                              translated['option$oi']!,
-                              loading: translating,
-                              lines: 1,
-                              style: TextStyle(
-                                color: color,
-                                fontWeight: revealed && isCorrect
-                                    ? FontWeight.w700
-                                    : null,
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      translating && translated['question']!.isEmpty
+                          ? const TranslationShimmer(lines: 2)
+                          : Text(
+                              '${qi + 1}. ${translated['question']}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                height: 1.35,
                               ),
                             ),
-                          );
-                        }),
-                      ),
-                    ),
-                    if (revealed &&
-                        (translated['explanation']!.isNotEmpty ||
-                            (translating && mcq.explanation.trim().isNotEmpty)))
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: CourseTranslatableText(
-                          translated['explanation']!,
-                          loading: translating,
-                          lines: 2,
-                          style: const TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 13,
-                          ),
+                      const TranslatingIndicator(),
+                      const SizedBox(height: 8),
+                      RadioGroup<int>(
+                        groupValue: selected,
+                        onChanged: (v) {
+                          if (v == null || _revealed.contains(qi)) return;
+                          setState(() {
+                            _selected[qi] = v;
+                            _revealed.add(qi);
+                          });
+                          final uid = widget.currentUid();
+                          if (uid != null) _saveAnswer(qi, uid);
+                        },
+                        child: Column(
+                          children: List.generate(mcq.options.length, (oi) {
+                            final isCorrect = oi == mcq.correctIndex;
+                            final isSelected = selected == oi;
+                            Color? color;
+                            if (revealed && isCorrect) color = Colors.green;
+                            if (revealed && isSelected && !isCorrect) {
+                              color = Colors.red;
+                            }
+                            return RadioListTile<int>(
+                              dense: true,
+                              enabled: !revealed,
+                              contentPadding: EdgeInsets.zero,
+                              value: oi,
+                              title: CourseTranslatableText(
+                                translated['option$oi']!,
+                                loading: translating,
+                                lines: 1,
+                                style: TextStyle(
+                                  color: color,
+                                  fontWeight: revealed && isCorrect
+                                      ? FontWeight.w700
+                                      : null,
+                                ),
+                              ),
+                            );
+                          }),
                         ),
                       ),
-                  ],
-                ),
+                      if (revealed &&
+                          (translated['explanation']!.isNotEmpty ||
+                              (translating &&
+                                  mcq.explanation.trim().isNotEmpty)))
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: CourseTranslatableText(
+                            translated['explanation']!,
+                            loading: translating,
+                            lines: 2,
+                            style: const TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               );
             }),
@@ -1274,12 +1379,13 @@ class _ContentSection extends StatelessWidget {
                       child: loading && point.isEmpty
                           ? const TranslationShimmer(lines: 1)
                           : NotesMarkdown(
-                        data: point,
-                        textStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppColors.textSecondary,
-                          height: 1.45,
-                        ),
-                      ),
+                              data: point,
+                              textStyle: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(
+                                    color: AppColors.textSecondary,
+                                    height: 1.45,
+                                  ),
+                            ),
                     ),
                   ],
                 ),
@@ -1293,7 +1399,11 @@ class _ContentSection extends StatelessWidget {
 }
 
 class _ChapterAiActions extends StatelessWidget {
-  const _ChapterAiActions({required this.chapter, required this.subjectTitle, this.repository});
+  const _ChapterAiActions({
+    required this.chapter,
+    required this.subjectTitle,
+    this.repository,
+  });
 
   final ChapterItem chapter;
   final String subjectTitle;

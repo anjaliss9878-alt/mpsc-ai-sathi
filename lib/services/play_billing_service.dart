@@ -1,0 +1,340 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:in_app_purchase/in_app_purchase.dart';
+import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
+import 'package:mpsc_combine_ai/services/backend_request_headers.dart';
+
+const kPlayCourseProductId = 'mpsc_group_c_prelims_2027';
+const kPlayUnavailableMessage =
+    'Google Play वर हा कोर्स सध्या उपलब्ध नाही. कृपया नंतर पुन्हा प्रयत्न करा.';
+const kPlayPendingMessage =
+    'खरेदी प्रलंबित आहे. स्थिती तपासण्यासाठी रिस्टोअर करा.';
+const kPlayNoCallbackMessage =
+    'खरेदीची स्थिती मिळाली नाही. रिस्टोअर करा किंवा पुन्हा प्रयत्न करा.';
+
+abstract class PlayStore {
+  Stream<List<PurchaseDetails>> get purchases;
+  Future<bool> isAvailable();
+  Future<ProductDetailsResponse> queryProductDetails(Set<String> ids);
+  Future<bool> buy(PurchaseParam param);
+  Future<void> restore(String accountId);
+  Future<void> complete(PurchaseDetails purchase);
+}
+
+class _GooglePlayStore implements PlayStore {
+  final InAppPurchase _iap = InAppPurchase.instance;
+
+  @override
+  Stream<List<PurchaseDetails>> get purchases => _iap.purchaseStream;
+  @override
+  Future<bool> isAvailable() => _iap.isAvailable();
+  @override
+  Future<ProductDetailsResponse> queryProductDetails(Set<String> ids) =>
+      _iap.queryProductDetails(ids);
+  @override
+  Future<bool> buy(PurchaseParam param) =>
+      _iap.buyNonConsumable(purchaseParam: param);
+  @override
+  Future<void> restore(String accountId) =>
+      _iap.restorePurchases(applicationUserName: accountId);
+  @override
+  Future<void> complete(PurchaseDetails purchase) =>
+      _iap.completePurchase(purchase);
+}
+
+class PlayBillingService extends ChangeNotifier {
+  PlayBillingService({
+    PlayStore? store,
+    http.Client? client,
+    IdTokenProvider? idToken,
+    this._androidForTesting,
+  }) : _storeOverride = store,
+       _client = client ?? http.Client(),
+       _idToken = idToken ?? defaultBackendIdToken;
+
+  final PlayStore? _storeOverride;
+  final http.Client _client;
+  final IdTokenProvider _idToken;
+  final bool? _androidForTesting;
+  late final PlayStore _store = _storeOverride ?? _GooglePlayStore();
+  StreamSubscription<List<PurchaseDetails>>? _subscription;
+  Timer? _purchaseFlowTimer;
+  final Map<String, PurchaseDetails> _waiting = {};
+  final Set<String> _inFlight = {};
+  String? _uid;
+  bool _disposed = false;
+  bool loading = false;
+  bool busy = false;
+  bool purchasePending = false;
+  ProductDetails? product;
+  String? message;
+  int verifiedCount = 0;
+
+  bool get supported =>
+      _androidForTesting ??
+      (!kIsWeb && defaultTargetPlatform == TargetPlatform.android);
+
+  void _update() {
+    if (!_disposed) notifyListeners();
+  }
+
+  void start() {
+    if (!supported || _subscription != null) return;
+    _subscription = _store.purchases.listen(
+      _onPurchases,
+      onError: (Object _) {
+        _purchaseFlowTimer?.cancel();
+        busy = _inFlight.isNotEmpty;
+        message = 'Google Play शी संपर्क झाला नाही. कृपया पुन्हा प्रयत्न करा.';
+        _update();
+      },
+    );
+  }
+
+  void setUser(String? uid) {
+    if (_uid != uid) message = purchasePending ? kPlayPendingMessage : null;
+    _uid = uid;
+    if (uid != null && uid.isNotEmpty) {
+      for (final purchase in _waiting.values.toList()) {
+        unawaited(_verify(purchase));
+      }
+    }
+  }
+
+  Future<void> loadProduct() async {
+    if (!supported || loading) return;
+    loading = true;
+    if (!busy && !purchasePending) message = null;
+    _update();
+    try {
+      start();
+      if (!await _store.isAvailable().timeout(const Duration(seconds: 10))) {
+        product = null;
+        message = kPlayUnavailableMessage;
+      } else {
+        final response = await _store
+            .queryProductDetails({kPlayCourseProductId})
+            .timeout(const Duration(seconds: 10));
+        final matches = response.productDetails.where(
+          (item) => item.id == kPlayCourseProductId,
+        );
+        if (response.error != null || matches.isEmpty) {
+          product = null;
+          message = kPlayUnavailableMessage;
+        } else {
+          product = matches.first;
+        }
+      }
+    } catch (_) {
+      product = null;
+      message = kPlayUnavailableMessage;
+    } finally {
+      loading = false;
+      _update();
+    }
+  }
+
+  String _accountId(String uid) => sha256.convert(utf8.encode(uid)).toString();
+
+  Future<void> buy() async {
+    final uid = _uid;
+    final item = product;
+    if (!supported || busy) return;
+    if (purchasePending) {
+      message = kPlayPendingMessage;
+      _update();
+      return;
+    }
+    if (uid == null || uid.isEmpty) {
+      message = 'खरेदी करण्यापूर्वी लॉगिन करा.';
+      _update();
+      return;
+    }
+    if (item == null) {
+      message = kPlayUnavailableMessage;
+      _update();
+      return;
+    }
+    busy = true;
+    message = 'खरेदी सुरू करत आहोत…';
+    _update();
+    try {
+      final started = await _store
+          .buy(
+            PurchaseParam(
+              productDetails: item,
+              applicationUserName: _accountId(uid),
+            ),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (!started) {
+        busy = _inFlight.isNotEmpty;
+        message = 'खरेदी सुरू झाली नाही. कृपया पुन्हा प्रयत्न करा.';
+      } else if (busy && _inFlight.isEmpty && !purchasePending) {
+        message = 'खरेदीची स्थिती तपासत आहोत…';
+        _purchaseFlowTimer?.cancel();
+        _purchaseFlowTimer = Timer(const Duration(seconds: 20), () {
+          busy = _inFlight.isNotEmpty;
+          if (!busy && !purchasePending) {
+            message = kPlayNoCallbackMessage;
+          }
+          _update();
+        });
+      }
+    } catch (_) {
+      busy = _inFlight.isNotEmpty;
+      message = kPlayNoCallbackMessage;
+    }
+    _update();
+  }
+
+  Future<void> restore() async {
+    final uid = _uid;
+    if (!supported || busy) return;
+    if (uid == null || uid.isEmpty) {
+      message = 'खरेदी पुनर्संचयित करण्यापूर्वी लॉगिन करा.';
+      _update();
+      return;
+    }
+    busy = true;
+    message = 'पूर्वीची खरेदी तपासत आहोत…';
+    _update();
+    try {
+      await _store
+          .restore(_accountId(uid))
+          .timeout(const Duration(seconds: 20));
+      if (_inFlight.isEmpty) {
+        message = purchasePending
+            ? kPlayPendingMessage
+            : 'पूर्वीची खरेदी असल्यास तिची पडताळणी केली जाईल.';
+      }
+    } catch (_) {
+      message = 'खरेदी पुनर्संचयित करता आली नाही. कृपया पुन्हा प्रयत्न करा.';
+    } finally {
+      busy = _inFlight.isNotEmpty;
+      _update();
+    }
+  }
+
+  void _onPurchases(List<PurchaseDetails> purchases) {
+    for (final purchase in purchases) {
+      if (purchase.productID != kPlayCourseProductId) continue;
+      _purchaseFlowTimer?.cancel();
+      switch (purchase.status) {
+        case PurchaseStatus.pending:
+          purchasePending = true;
+          busy = _inFlight.isNotEmpty;
+          message = kPlayPendingMessage;
+        case PurchaseStatus.purchased:
+        case PurchaseStatus.restored:
+          purchasePending = false;
+          final token = purchase.verificationData.serverVerificationData.trim();
+          if (token.isEmpty) {
+            busy = _inFlight.isNotEmpty;
+            message = 'खरेदीची पडताळणी करता आली नाही. खरेदी पुनर्संचयित करा.';
+          } else {
+            _waiting[token] = purchase;
+            if (_uid == null || _uid!.isEmpty) {
+              busy = _inFlight.isNotEmpty;
+              message = 'खरेदी पडताळण्यासाठी लॉगिन करा.';
+            } else {
+              unawaited(_verify(purchase));
+            }
+          }
+        case PurchaseStatus.canceled:
+          purchasePending = false;
+          busy = _inFlight.isNotEmpty;
+          message = 'खरेदी रद्द झाली.';
+        case PurchaseStatus.error:
+          purchasePending = false;
+          busy = _inFlight.isNotEmpty;
+          message = 'खरेदी पूर्ण झाली नाही. कृपया पुन्हा प्रयत्न करा.';
+      }
+    }
+    _update();
+  }
+
+  Future<void> _verify(PurchaseDetails purchase) async {
+    final uid = _uid;
+    final token = purchase.verificationData.serverVerificationData.trim();
+    if (uid == null || uid.isEmpty || token.isEmpty || !_inFlight.add(token)) {
+      return;
+    }
+    busy = true;
+    message = 'खरेदीची पडताळणी सुरू आहे…';
+    _update();
+    try {
+      final idToken = (await _idToken().timeout(
+        const Duration(seconds: 15),
+      ))?.trim();
+      if (_uid != uid || idToken == null || idToken.isEmpty) {
+        throw StateError('Sign in before verifying the purchase.');
+      }
+      final response = await _client
+          .post(
+            Uri.parse('$kProductionAiBackendOrigin/verify-play-purchase'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $idToken',
+            },
+            body: jsonEncode({
+              'productId': kPlayCourseProductId,
+              'purchaseToken': token,
+              'orderId': purchase.purchaseID ?? '',
+            }),
+          )
+          .timeout(const Duration(seconds: 45));
+      final body = jsonDecode(response.body);
+      if (response.statusCode != 200 ||
+          body is! Map ||
+          body['unlocked'] != true ||
+          body['status'] != 'PAID') {
+        if (_uid == uid) {
+          if (response.statusCode == 409 || response.statusCode == 403) {
+            message =
+                'ही खरेदी दुसऱ्या खात्याशी संबंधित आहे किंवा पूर्ण झालेली नाही.';
+          } else {
+            message =
+                'पडताळणी झाली नाही. खरेदी पुनर्संचयित करून पुन्हा प्रयत्न करा.';
+          }
+        }
+        return;
+      }
+      if (purchase.pendingCompletePurchase) {
+        await _store.complete(purchase).timeout(const Duration(seconds: 15));
+      }
+      _waiting.remove(token);
+      if (_uid == uid) {
+        verifiedCount++;
+        message = 'खरेदी पडताळली आहे. कोर्स उपलब्ध आहे.';
+      }
+    } catch (_) {
+      if (_uid == uid) {
+        message =
+            'पडताळणी झाली नाही. खरेदी पुनर्संचयित करून पुन्हा प्रयत्न करा.';
+      }
+    } finally {
+      _inFlight.remove(token);
+      busy = _inFlight.isNotEmpty;
+      _update();
+      if (!_disposed && _uid != uid && _waiting.containsKey(token)) {
+        unawaited(_verify(_waiting[token]!));
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _purchaseFlowTimer?.cancel();
+    _subscription?.cancel();
+    _client.close();
+    super.dispose();
+  }
+}
+
+final playBillingService = PlayBillingService();

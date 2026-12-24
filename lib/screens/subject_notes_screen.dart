@@ -21,6 +21,8 @@ class SubjectNotesScreen extends StatefulWidget {
     this.paperId = '',
     this.embedded = false,
     this.repository,
+    this.uid,
+    this.canAccessPaidContent,
   });
 
   final String examId;
@@ -28,6 +30,8 @@ class SubjectNotesScreen extends StatefulWidget {
   final String paperId;
   final bool embedded;
   final NotesRepository? repository;
+  final String? uid;
+  final Future<bool> Function(String uid)? canAccessPaidContent;
 
   @override
   State<SubjectNotesScreen> createState() => _SubjectNotesScreenState();
@@ -78,6 +82,8 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
           subject: forPaper.first,
           examId: exam.id,
           repository: _repository,
+          uid: widget.uid,
+          canAccessPaidContent: widget.canAccessPaidContent,
         ),
       );
       return;
@@ -88,6 +94,8 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
         stageId: stage.id,
         paperId: paper.id,
         repository: _repository,
+        uid: widget.uid,
+        canAccessPaidContent: widget.canAccessPaidContent,
       ),
     );
   }
@@ -162,7 +170,12 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
                     : (exam.stages.isEmpty ? 'विषय' : 'पूर्व / मुख्य'),
                 leading: _iconBox(Icons.school_rounded),
                 onTap: () => _open(
-                  SubjectNotesScreen(examId: exam.id, repository: _repository),
+                  SubjectNotesScreen(
+                    examId: exam.id,
+                    repository: _repository,
+                    uid: widget.uid,
+                    canAccessPaidContent: widget.canAccessPaidContent,
+                  ),
                 ),
               );
             }),
@@ -188,6 +201,8 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
                 examId: exam.id,
                 stageId: stage.id,
                 repository: _repository,
+                uid: widget.uid,
+                canAccessPaidContent: widget.canAccessPaidContent,
               ),
             ),
           );
@@ -230,6 +245,8 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
                       syllabusAreaId: areaId,
                       examId: exam.id,
                       repository: _repository,
+                      uid: widget.uid,
+                      canAccessPaidContent: widget.canAccessPaidContent,
                     ),
                   ),
                 );
@@ -318,6 +335,8 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
                   subject: subject,
                   examId: exam.id,
                   repository: _repository,
+                  uid: widget.uid,
+                  canAccessPaidContent: widget.canAccessPaidContent,
                 ),
               ),
             ),
@@ -325,6 +344,8 @@ class _SubjectNotesScreenState extends State<SubjectNotesScreen> {
               subject: subject,
               examId: exam.id,
               repository: _mcqRepository,
+              uid: widget.uid,
+              canAccessPaidContent: widget.canAccessPaidContent,
             ),
           ],
         );
