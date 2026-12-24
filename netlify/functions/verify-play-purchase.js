@@ -4,6 +4,7 @@ const { withAuth } = require('../lib/auth');
 const { json } = require('../lib/cors');
 const {
   db, firebaseAdmin, BATCH_ID, REVISION_COURSE_ID, enrollmentStartedAt,
+  envValue, normalizePrivateKey,
 } = require('./_lib/payments');
 
 const PRODUCT_ID = 'mpsc_group_c_prelims_2027';
@@ -30,6 +31,9 @@ function credentials() {
     } catch (_) {
       throw new PlayError(500, 'play_config_invalid', 'Play billing configuration is invalid.');
     }
+  } else if (process.env.FIREBASE_CLIENT_EMAIL || process.env.FIREBASE_PRIVATE_KEY) {
+    email = envValue('FIREBASE_CLIENT_EMAIL');
+    key = normalizePrivateKey(envValue('FIREBASE_PRIVATE_KEY'));
   }
   if (!email || !key) {
     throw new PlayError(500, 'play_config_missing', 'Play billing is not configured.');
