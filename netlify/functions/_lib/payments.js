@@ -107,7 +107,8 @@ function db() {
 }
 
 function cashfreeMode() {
-  const mode = envValue('CASHFREE_ENV').toLowerCase() || 'sandbox';
+  requireEnv(['CASHFREE_ENV']);
+  const mode = envValue('CASHFREE_ENV').toLowerCase();
   if (mode !== 'production' && mode !== 'sandbox') {
     throw new PaymentError(500, 'invalid_env', 'Payment environment is invalid. Contact support.');
   }
@@ -188,6 +189,10 @@ function enrollmentStartedAt(now = new Date()) {
 
 function entitlementId(uid) {
   return `${uid}_${BATCH_ID}`;
+}
+
+function hasPaidOrLegacyStatus(data) {
+  return !Object.hasOwn(data, 'status') || data.status === 'PAID';
 }
 
 function siteUrl() {
@@ -281,7 +286,9 @@ async function unlockOrderIfPaid(orderId) {
   const existing = await paymentRef.get();
   if (!existing.exists) return { status: 'NOT_FOUND', unlocked: false };
   if (existing.data().unlocked === true) {
-    return { status: 'PAID', unlocked: true };
+    return hasPaidOrLegacyStatus(existing.data())
+      ? { status: 'PAID', unlocked: true }
+      : { status: 'INVALID_PAYMENT', unlocked: false };
   }
 
   const order = await cashfreeRequest(
@@ -292,7 +299,7 @@ async function unlockOrderIfPaid(orderId) {
   if (status !== 'PAID') return { status, unlocked: false };
   if (
     Number(order.order_amount) !== AMOUNT_INR ||
-    (order.order_currency && order.order_currency !== 'INR')
+    order.order_currency !== 'INR'
   ) {
     console.error('payment amount mismatch', orderId, order.order_amount);
     return { status: 'AMOUNT_MISMATCH', unlocked: false };
@@ -303,7 +310,11 @@ async function unlockOrderIfPaid(orderId) {
     const snap = await tx.get(paymentRef);
     if (!snap.exists) return { status: 'NOT_FOUND', unlocked: false };
     const payment = snap.data();
-    if (payment.unlocked === true) return { status: 'PAID', unlocked: true };
+    if (payment.unlocked === true) {
+      return hasPaidOrLegacyStatus(payment)
+        ? { status: 'PAID', unlocked: true }
+        : { status: 'INVALID_PAYMENT', unlocked: false };
+    }
     if (payment.amount !== AMOUNT_INR || payment.batchId !== BATCH_ID) {
       return { status: 'INVALID_PAYMENT', unlocked: false };
     }
@@ -330,26 +341,26 @@ async function unlockOrderIfPaid(orderId) {
       uid,
       batchId: BATCH_ID,
       unlocked: true,
+      status: 'PAID',
       orderId,
       paidAt: FieldValue.serverTimestamp(),
     });
-    // Unlocks the course in the app. An existing valid enrollment keeps its
-    // startedAt untouched. Extra fields are ignored by the Dart parser, which
-    // only reads `startedAt`.
+    // An existing valid enrollment keeps its startedAt.
     const existing = enrollmentSnap.exists ? enrollmentSnap.data() : null;
-    if (!existing || typeof existing.startedAt !== 'string') {
-      tx.set(
-        enrollmentRef,
-        {
-          courseId: REVISION_COURSE_ID,
-          startedAt: enrollmentStartedAt(),
-          updatedAt: new Date().toISOString(),
-          paymentOrderId: orderId,
-          source: 'cashfree-web',
-        },
-        { merge: true },
-      );
-    }
+    const hasValidStart = existing && typeof existing.startedAt === 'string' &&
+      Number.isFinite(Date.parse(existing.startedAt));
+    tx.set(
+      enrollmentRef,
+      {
+        courseId: REVISION_COURSE_ID,
+        ...(!hasValidStart ? { startedAt: enrollmentStartedAt() } : {}),
+        status: 'PAID',
+        updatedAt: new Date().toISOString(),
+        paymentOrderId: orderId,
+        source: 'cashfree-web',
+      },
+      { merge: true },
+    );
     return { status: 'PAID', unlocked: true };
   });
 }
@@ -367,6 +378,7 @@ module.exports = {
   cashfreeMode,
   cashfreeRequest,
   entitlementId,
+  hasPaidOrLegacyStatus,
   enrollmentStartedAt,
   REVISION_COURSE_ID,
   siteUrl,

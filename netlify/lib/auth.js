@@ -7,6 +7,7 @@
 
 const crypto = require('crypto');
 const { json, optionsResponse } = require('./cors');
+const { enforceRateLimit } = require('./rate_limit');
 
 const CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
@@ -16,6 +17,7 @@ let certCache = { certs: null, expiresAt: 0 };
 const hooks = {
   getCerts: defaultGetCerts,
   lookupAdmin: defaultLookupAdmin,
+  rateLimit: enforceRateLimit,
 };
 
 function firebaseProjectId() {
@@ -34,11 +36,13 @@ function setAuthHooksForTests(next = {}) {
   }
   if (next.getCerts) hooks.getCerts = next.getCerts;
   if (next.lookupAdmin) hooks.lookupAdmin = next.lookupAdmin;
+  if (next.rateLimit) hooks.rateLimit = next.rateLimit;
 }
 
 function resetAuthHooksForTests() {
   hooks.getCerts = defaultGetCerts;
   hooks.lookupAdmin = defaultLookupAdmin;
+  hooks.rateLimit = enforceRateLimit;
   certCache = { certs: null, expiresAt: 0 };
 }
 
@@ -187,6 +191,8 @@ async function withAuth(event, { admin = false, method = 'POST' } = {}) {
   }
   try {
     const user = await authorize(event, { admin });
+    const limit = await hooks.rateLimit(user.uid, event);
+    if (limit) return { halt: limit };
     return { user };
   } catch (e) {
     if (e.statusCode === 401) {

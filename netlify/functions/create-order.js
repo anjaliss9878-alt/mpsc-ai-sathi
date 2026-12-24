@@ -8,6 +8,7 @@ const {
   cashfreeMode,
   cashfreeRequest,
   entitlementId,
+  hasPaidOrLegacyStatus,
   siteUrl,
   requireUser,
   validatePaymentConfig,
@@ -54,6 +55,10 @@ exports.handler = async (event) => {
       .doc(entitlementId(uid))
       .get();
     if (entitlement.exists && entitlement.data().unlocked === true) {
+      const data = entitlement.data();
+      if (data.uid !== uid || data.batchId !== BATCH_ID || !hasPaidOrLegacyStatus(data)) {
+        throw new PaymentError(500, 'invalid_entitlement', 'Payment access could not be verified. Contact support.');
+      }
       return json(409, { error: 'already enrolled' }, event);
     }
 

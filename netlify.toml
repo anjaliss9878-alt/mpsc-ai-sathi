@@ -3,6 +3,7 @@
   publish = "build/web"
 
 [build.environment]
+SECRETS_SCAN_OMIT_PATHS = "android/app/google-services.json,lib/firebase_options.dart"
   NODE_VERSION = "20"
   FLUTTER_VERSION = "3.44.4"
 
@@ -59,6 +60,11 @@
 [[redirects]]
   from = "/rag/vertex-learn"
   to = "/.netlify/functions/rag-vertex-learn"
+  status = 200
+
+[[redirects]]
+  from = "/verify-play-purchase"
+  to = "/.netlify/functions/verify-play-purchase"
   status = 200
 
 # Payment functions (create-order, verify-order, cashfree-webhook) must never

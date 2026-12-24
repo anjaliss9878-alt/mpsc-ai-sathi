@@ -1,6 +1,8 @@
 const { json, optionsResponse } = require('../lib/cors');
 const {
   db,
+  BATCH_ID,
+  hasPaidOrLegacyStatus,
   entitlementId,
   requireUser,
   unlockOrderIfPaid,
@@ -32,7 +34,10 @@ exports.handler = async (event) => {
         .collection('entitlements')
         .doc(entitlementId(uid))
         .get();
-      const unlocked = entitlement.exists && entitlement.data().unlocked === true;
+      const data = entitlement.exists ? entitlement.data() : null;
+      const unlocked = entitlement.exists && data.uid === uid &&
+        data.batchId === BATCH_ID && data.unlocked === true &&
+        hasPaidOrLegacyStatus(data);
       return json(200, { status: unlocked ? 'PAID' : 'NONE', unlocked }, event);
     }
 
@@ -46,7 +51,11 @@ exports.handler = async (event) => {
       return json(404, { error: 'order not found' }, event);
     }
     if (payment.data().unlocked === true) {
-      return json(200, { status: 'PAID', unlocked: true }, event);
+      const unlocked = hasPaidOrLegacyStatus(payment.data());
+      return json(200, {
+        status: unlocked ? 'PAID' : 'INVALID_PAYMENT',
+        unlocked,
+      }, event);
     }
 
     const result = await unlockOrderIfPaid(orderId);
