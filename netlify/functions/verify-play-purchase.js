@@ -91,7 +91,7 @@ async function reserveToken(firestore, tokenRef, uid, orderId) {
   });
 }
 
-async function grantPurchase(firestore, tokenRef, uid, orderId, playOrderId) {
+async function grantPurchase(firestore, tokenRef, uid, orderId, playOrderId, purchaseToken) {
   const enrollmentRef = firestore.collection('students').doc(uid)
     .collection('revisionCourses').doc(REVISION_COURSE_ID);
   const entitlementRef = firestore.collection('entitlements').doc(`${uid}_${BATCH_ID}`);
@@ -110,22 +110,33 @@ async function grantPurchase(firestore, tokenRef, uid, orderId, playOrderId) {
       Number.isFinite(Date.parse(enrollment.startedAt));
     const entitlement = entitlementSnap.exists ? entitlementSnap.data() : null;
     if (tokenSnap.data().status === 'PAID' && hasStart &&
+        enrollment.status === 'PAID' && enrollment.isPurchased === true &&
+        enrollment.purchaseToken === purchaseToken &&
         entitlement && entitlement.uid === uid && entitlement.batchId === BATCH_ID &&
-        entitlement.status === 'PAID' && entitlement.unlocked === true) return;
+        entitlement.status === 'PAID' && entitlement.unlocked === true &&
+        entitlement.courseId === REVISION_COURSE_ID && entitlement.isPurchased === true &&
+        entitlement.purchaseToken === purchaseToken && entitlement.purchasedAt) return;
+    const purchasedAt = entitlement?.purchasedAt || entitlement?.paidAt || timestamp;
+    const purchaseFields = {
+      courseId: REVISION_COURSE_ID, isPurchased: true, purchaseToken, orderId,
+      playOrderId, purchasedAt,
+    };
     tx.set(tokenRef, { uid, productId: PRODUCT_ID, orderId, status: 'PAID' });
     tx.set(entitlementRef, {
-      uid, batchId: BATCH_ID, unlocked: true, status: 'PAID', orderId, paidAt: timestamp,
-    });
+      ...purchaseFields,
+      uid, batchId: BATCH_ID, unlocked: true, status: 'PAID', orderId,
+      paidAt: entitlement?.paidAt || purchasedAt,
+    }, { merge: true });
     tx.set(enrollmentRef, {
-      courseId: REVISION_COURSE_ID,
+      ...purchaseFields,
       ...(!hasStart ? { startedAt: enrollmentStartedAt() } : {}),
       status: 'PAID', updatedAt: new Date().toISOString(),
       paymentOrderId: orderId, source: 'google_play',
     }, { merge: true });
     tx.set(paymentRef, {
-      uid, batchId: BATCH_ID, courseId: REVISION_COURSE_ID,
-      provider: 'google_play', status: 'PAID', unlocked: true, paidAt: timestamp,
-      playOrderId, productId: PRODUCT_ID, amountInr: 99,
+      ...purchaseFields, uid, batchId: BATCH_ID,
+      provider: 'google_play', status: 'PAID', unlocked: true, paidAt: purchasedAt,
+      productId: PRODUCT_ID, amountInr: 99,
     });
   });
 }
@@ -175,7 +186,7 @@ exports.handler = async (event) => {
       await playRequest(`${base}:acknowledge`, 'POST', accessToken);
     }
     await grantPurchase(firestore, tokenRef, gated.user.uid, orderId,
-      typeof purchase.orderId === 'string' ? purchase.orderId : '');
+      typeof purchase.orderId === 'string' ? purchase.orderId : '', token);
     return json(200, { status: 'PAID', unlocked: true, orderId }, event);
   } catch (error) {
     if (error instanceof PlayError) {
