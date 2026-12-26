@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/models/chapter_item.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
@@ -34,6 +35,7 @@ import 'package:mpsc_combine_ai/widgets/course_language.dart';
 import 'package:mpsc_combine_ai/utils/course_labels.dart';
 import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:mpsc_combine_ai/services/course_language_controller.dart';
+import 'package:mpsc_combine_ai/widgets/mission_enroll/mission_enroll.dart';
 
 class NotesDetailScreen extends StatefulWidget {
   const NotesDetailScreen({
@@ -159,14 +161,17 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
               const SizedBox(height: 8),
               const CourseText(
                 'हा सशुल्क भाग नोंदणी केलेल्या विद्यार्थ्यांसाठी आहे. '
-                'नोंदणी लवकरच सुरू होत आहे.',
+                'प्रवेशासाठी नोंदणी करा.',
                 english:
                     'This paid item is available to enrolled students. '
-                    'Enrollment opens soon.',
+                    'Enroll to unlock access.',
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 12),
-              const EnrollmentOpensButton(),
+              if (kIsWeb)
+                const MissionWebOffer()
+              else
+                const EnrollmentOpensButton(),
             ],
           ),
         ),

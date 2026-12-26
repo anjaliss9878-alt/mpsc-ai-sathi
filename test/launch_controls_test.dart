@@ -111,11 +111,9 @@ void main() {
     late DailyAiUsageRepository repository;
 
     setUp(() {
-      openAccessForTesting = false;
       firestore = FakeFirebaseFirestore();
       repository = DailyAiUsageRepository(firestore: firestore);
     });
-    tearDown(() => openAccessForTesting = false);
 
     test('allows five daily queries for a free user', () async {
       await firestore.collection('students').doc('free-user').set({

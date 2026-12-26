@@ -92,15 +92,15 @@ class GroupCRevisionCourseHeroCard extends StatelessWidget {
                 style: TextStyle(color: Color(0xDBFFFFFF)),
               ),
             const SizedBox(height: 14),
-            FilledButton(
+            OutlinedButton(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => const GroupCRevisionCourseScreen(),
                 ),
               ),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.gold,
-                foregroundColor: AppColors.navyDark,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.gold,
+                side: const BorderSide(color: AppColors.gold),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 18,
                   vertical: 10,
@@ -110,8 +110,14 @@ class GroupCRevisionCourseHeroCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   DefaultTextStyle(
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                    child: ViewMissionLabel(),
+                    style: TextStyle(
+                      color: AppColors.gold,
+                      fontWeight: FontWeight.w800,
+                    ),
+                    child: CourseText(
+                      'अभ्यासक्रम / मोफत प्रीव्ह्यू पहा',
+                      english: 'View syllabus / Free preview',
+                    ),
                   ),
                   CourseText(
                     '३०-दिवसांचा स्मार्ट रिव्हिजन',

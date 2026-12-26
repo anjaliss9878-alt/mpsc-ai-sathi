@@ -1,7 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
 import 'package:mpsc_combine_ai/rag/rag_exceptions.dart';
-import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 
 class DailyAiUsageRepository {
   DailyAiUsageRepository({FirebaseFirestore? firestore})
@@ -24,7 +23,7 @@ class DailyAiUsageRepository {
     await _firestore.runTransaction<void>((transaction) async {
       final enrollmentSnapshot = await transaction.get(enrollmentRef);
       final usageSnapshot = await transaction.get(usageRef);
-      final isEnrolled = enrollmentSnapshot.exists || openAccessForTesting;
+      final isEnrolled = enrollmentSnapshot.exists;
       final limit = isEnrolled ? 25 : 5;
       final count = (usageSnapshot.data()?['count'] as num?)?.toInt() ?? 0;
       if (count >= limit) {

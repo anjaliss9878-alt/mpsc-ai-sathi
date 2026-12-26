@@ -23,7 +23,27 @@ import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 import 'package:mpsc_combine_ai/widgets/notes_markdown.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
 import 'package:mpsc_combine_ai/widgets/header_tab_bar.dart';
+import 'package:mpsc_combine_ai/widgets/mission_enroll/mission_enroll.dart';
 import 'package:mpsc_combine_ai/widgets/play_course_offer.dart';
+
+void _showEnrollmentOffer(BuildContext context) {
+  if (!kIsWeb) {
+    showEnrollmentOpensNotice(context);
+    return;
+  }
+  showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      content: const MissionWebOffer(),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const CourseText('बंद करा', english: 'Close'),
+        ),
+      ],
+    ),
+  );
+}
 
 class GroupCChapterNoteTitles extends StatelessWidget {
   const GroupCChapterNoteTitles({
@@ -105,8 +125,8 @@ class GroupCCrashCourseCard extends StatelessWidget {
       leading: const Icon(Icons.school_outlined),
       title: const Text(kGroupCRevisionCourseTitle),
       subtitle: const CourseText(
-        '30 दिवसांचा MPSC Group C क्रॅश कोर्स',
-        english: '30-Day MPSC Group C Crash Course',
+        'अभ्यासक्रम / मोफत प्रीव्ह्यू पहा',
+        english: 'View syllabus / Free preview',
       ),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => Navigator.of(context).push(
@@ -310,7 +330,9 @@ class GroupCCrashCourseNoteScreen extends StatelessWidget {
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 12),
-                    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                    if (kIsWeb)
+                      const MissionWebOffer()
+                    else if (defaultTargetPlatform == TargetPlatform.android)
                       PlayCourseOffer(onVerified: () => refresh(() {}))
                     else
                       const EnrollmentOpensButton(),
@@ -379,7 +401,17 @@ class _GroupCCrashCourseScreenState extends State<GroupCCrashCourseScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+    if (kIsWeb) {
+      return _courseListPage(
+        const Card(
+          child: Padding(
+            padding: EdgeInsets.all(16),
+            child: MissionWebOffer(),
+          ),
+        ),
+      );
+    }
+    if (defaultTargetPlatform != TargetPlatform.android) {
       return _courseListPage();
     }
     return FutureBuilder<bool>(
@@ -508,7 +540,7 @@ class _GroupCSubjectContentScreenState
     if (!_accessLoaded) await _accessFuture;
     if (_hasPaidAccess) return true;
     if (!mounted) return false;
-    showEnrollmentOpensNotice(context);
+    _showEnrollmentOffer(context);
     return false;
   }
 
@@ -910,7 +942,7 @@ class _GroupCPyqsTab extends StatelessWidget {
                   if (item.isFreePreview || hasPaidAccess) {
                     onOpen();
                   } else {
-                    showEnrollmentOpensNotice(context);
+                    _showEnrollmentOffer(context);
                   }
                 },
               ),

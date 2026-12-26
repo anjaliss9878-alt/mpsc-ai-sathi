@@ -5,6 +5,11 @@ A new Flutter project.
 ## Mission web checkout
 
 The Home offer and the Mission 30-Day Plan use the same web-only Cashfree flow.
+The crash-course browser and paid-content lock screens also show this ₹99
+checkout offer. "View syllabus / Free preview" only opens the course browser;
+it does not grant paid access. Free PYQ practice is unchanged.
+Production access has no testing override; tests inject access callbacks or
+seed enrollment and entitlement records.
 Checkout redirects in the current tab (`_self`); Android/iOS keep the no-op
 enrollment stub. A mobile-OTP customer does not need an email for checkout;
 internal mobile-login email aliases are not sent as customer email addresses.
