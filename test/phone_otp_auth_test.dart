@@ -7,14 +7,36 @@ import 'package:mpsc_combine_ai/screens/auth/phone_otp_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/profile_repository.dart';
 
+class _Provider extends Fake implements UserInfo {
+  _Provider(this.providerId);
+
+  @override
+  final String providerId;
+}
+
 class _User extends Fake implements User {
   int deletes = 0;
+  bool passwordLinked = false;
+  String? linkedPassword;
+  @override
+  String? email;
   @override
   String get uid => 'phone-user';
   @override
   String? get phoneNumber => '+919876543210';
   @override
-  List<UserInfo> get providerData => [];
+  List<UserInfo> get providerData => [
+    _Provider('phone'),
+    if (passwordLinked) _Provider('password'),
+  ];
+  @override
+  Future<UserCredential> linkWithCredential(AuthCredential credential) async {
+    final passwordCredential = credential as EmailAuthCredential;
+    email = passwordCredential.email;
+    linkedPassword = passwordCredential.password;
+    passwordLinked = true;
+    return _UserCredential();
+  }
   @override
   Future<void> delete() async {
     deletes++;
@@ -43,6 +65,8 @@ class _Confirmation extends Fake implements ConfirmationResult {
 
 class _FirebaseAuth extends Fake implements FirebaseAuth {
   final confirmation = _Confirmation();
+  @override
+  User? currentUser;
   String? phone;
   String? errorCode;
   int? resendToken;
@@ -103,6 +127,9 @@ class _ScreenAuth extends Fake implements AuthService {
   int signOuts = 0;
   final verifiedUser = _User();
   bool? isNewUser = false;
+  bool canCompleteSignup = true;
+  bool signupCheckFails = false;
+  AuthService? signupService;
   void Function(PhoneVerificationSession)? autoVerified;
 
   @override
@@ -135,7 +162,18 @@ class _ScreenAuth extends Fake implements AuthService {
     String smsCode = '',
   }) async {
     confirmations++;
-    return PhoneOtpResult(user: verifiedUser, isNewUser: isNewUser);
+    final wasNewUser = isNewUser;
+    if (isNewUser == true) isNewUser = false;
+    return PhoneOtpResult(user: verifiedUser, isNewUser: wasNewUser);
+  }
+
+  @override
+  Future<bool> canCompletePhoneSignup(String mobile) async {
+    if (signupCheckFails) throw StateError('Profile unavailable');
+    final service = signupService;
+    return service == null
+        ? canCompleteSignup
+        : service.canCompletePhoneSignup(mobile);
   }
 
   @override
@@ -150,8 +188,14 @@ class _ScreenAuth extends Fake implements AuthService {
     required String name,
     required String password,
   }) async {
+    await signupService?.completePhoneSignup(
+      mobile: mobile,
+      name: name,
+      password: password,
+    );
     completedName = name;
     completedPassword = password;
+    verifiedUser.passwordLinked = true;
   }
 
   @override
@@ -377,8 +421,43 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
-    expect(find.text('Mobile number (+91)'), findsOneWidget);
+    expect(find.text('Mobile number (+91) / Email'), findsOneWidget);
     expect(find.text('Continue with Phone (OTP)'), findsNothing);
+  });
+
+  testWidgets('signup is visible on a small screen and opens OTP', (tester) async {
+    tester.view.physicalSize = const Size(320, 400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final auth = _ScreenAuth();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 400),
+            padding: EdgeInsets.only(top: 24, bottom: 24),
+          ),
+          child: LoginScreen(auth: auth),
+        ),
+      ),
+    );
+
+    final button = find.widgetWithText(
+      OutlinedButton,
+      'खाते नाही? नवीन नोंदणी करा\nNew user? Sign Up',
+    );
+    final heading = find.text('Log In');
+    expect(heading, findsOneWidget);
+    expect(tester.getRect(heading).bottom, lessThan(tester.getRect(button).top));
+    expect(button, findsOneWidget);
+    expect(tester.getRect(button).top, greaterThanOrEqualTo(24));
+    expect(tester.getRect(button).bottom, lessThanOrEqualTo(376));
+    expect(button.hitTestable(), findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.byType(PhoneOtpScreen), findsOneWidget);
+    expect(find.text('Send OTP'), findsOneWidget);
   });
 
   testWidgets('validates OTP and enforces the resend countdown', (
@@ -441,6 +520,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: LoginScreen(auth: auth)));
     await tester.enterText(find.byType(TextFormField).first, '9876543210');
     await tester.enterText(find.byType(TextFormField).last, 'secret');
+    await tester.ensureVisible(find.text('लॉगिन करा').last);
     await tester.tap(find.text('लॉगिन करा').last);
     await tester.pump();
     expect(auth.login, '9876543210');
@@ -452,6 +532,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: LoginScreen(auth: auth)));
     await tester.enterText(find.byType(TextFormField).first, '+919185004694');
     await tester.enterText(find.byType(TextFormField).last, 'secret');
+    await tester.ensureVisible(find.text('लॉगिन करा').last);
     await tester.tap(find.text('लॉगिन करा').last);
     await tester.pump();
     expect(auth.login, '+919185004694');
@@ -526,8 +607,57 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('existing phone users are directed to login or reset', (tester) async {
+  testWidgets('cancelled signup can be completed on retry', (tester) async {
+    final auth = _ScreenAuth()..isNewUser = true;
+    final db = FakeFirebaseFirestore();
+    auth.signupService = AuthService(
+      auth: _FirebaseAuth()..currentUser = auth.verifiedUser,
+      firestore: db,
+    );
+    await tester.pumpWidget(MaterialApp(home: LoginScreen(auth: auth)));
+    final signup = find.text('खाते नाही? नवीन नोंदणी करा\nNew user? Sign Up');
+
+    Future<void> verify() async {
+      await tester.enterText(find.byType(TextField), '9876543210');
+      await tester.tap(find.text('Send OTP'));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), '123456');
+      await tester.tap(find.text('Verify & Continue'));
+      await tester.pump();
+    }
+
+    await tester.tap(signup);
+    await tester.pumpAndSettle();
+    await verify();
+    expect(find.text('Complete sign up'), findsOneWidget);
+    await tester.tap(find.text('Cancel and sign out'));
+    await tester.pumpAndSettle();
+    expect(auth.signOuts, 1);
+    expect(auth.isNewUser, isFalse);
+
+    await tester.tap(signup);
+    await tester.pumpAndSettle();
+    await verify();
+    expect(find.text('Complete sign up'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'Student');
+    await tester.enterText(find.byType(TextField).last, 'newsecret');
+    await tester.tap(find.text('Create account'));
+    await tester.pumpAndSettle();
+    expect(auth.sent, ['+919876543210', '+919876543210']);
+    expect(auth.completedName, 'Student');
+    expect(auth.completedPassword, 'newsecret');
+    expect(auth.verifiedUser.passwordLinked, isTrue);
+    expect(auth.verifiedUser.linkedPassword, 'newsecret');
+    expect(
+      (await db.collection('students').doc('phone-user').get()).data()?['name'],
+      'Student',
+    );
+    expect(auth.phoneFlowActive.value, isFalse);
+  });
+
+  testWidgets('completed phone users are directed to login or reset', (tester) async {
     final auth = _ScreenAuth()..isNewUser = false;
+    auth.verifiedUser.passwordLinked = true;
     await tester.pumpWidget(MaterialApp(home: PhoneOtpScreen(auth: auth)));
     await tester.enterText(find.byType(TextField), '9876543210');
     await tester.tap(find.text('Send OTP'));
@@ -538,6 +668,24 @@ void main() {
     expect(auth.signOuts, 1);
     expect(find.textContaining('Log in or use Forgot Password'), findsOneWidget);
     expect(find.text('Create account'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('profile check failures cannot complete signup', (tester) async {
+    final auth = _ScreenAuth()
+      ..isNewUser = false
+      ..signupCheckFails = true;
+    await tester.pumpWidget(MaterialApp(home: PhoneOtpScreen(auth: auth)));
+    await tester.enterText(find.byType(TextField), '9876543210');
+    await tester.tap(find.text('Send OTP'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '123456');
+    await tester.tap(find.text('Verify & Continue'));
+    await tester.pump();
+    expect(find.textContaining('Could not complete sign-in'), findsOneWidget);
+    expect(find.text('Create account'), findsNothing);
+    expect(find.text('Cancel and sign out'), findsOneWidget);
+    expect(auth.phoneFlowActive.value, isTrue);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

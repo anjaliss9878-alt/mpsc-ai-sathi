@@ -162,6 +162,7 @@ class _AdminPyqFormScreenState extends State<AdminPyqFormScreen> {
       source: _sourceController.text.trim(),
       status: _status,
       isFreePreview: _isFreePreview,
+      isFreeDemo: widget.existing?.isFreeDemo ?? false,
     );
   }
 

@@ -82,9 +82,20 @@ String prepareNotesMarkdown(String source) {
     ),
     '\n\n',
   );
-  return withoutBlockTags.replaceAll(
+  final withBreaks = withoutBlockTags.replaceAll(
     RegExp(r'<\s*/?\s*br\b[^>]*>', caseSensitive: false),
     '&#10;',
+  );
+  return withBreaks.replaceAllMapped(
+    RegExp(
+      r'^[ \t]*\|[ \t]*([^|\n]+?)[ \t]*\|[ \t]*\r?\n'
+      r'[ \t]*\|[ \t]*:?-{3,}:?[ \t]*\|[ \t]*(?:\r?\n(?![ \t]*\|)|(?![\s\S]))',
+      multiLine: true,
+    ),
+    (match) => RegExp(r'\bMPSC\s+COMBINE\b', caseSensitive: false)
+            .hasMatch(match[1]!)
+        ? '## ${match[1]!.trim()}\n\n'
+        : match[0]!,
   );
 }
 

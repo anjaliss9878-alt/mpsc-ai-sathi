@@ -120,7 +120,7 @@ class _MissionAccess extends ValueNotifier<bool?> {
   _MissionAccess() : super(null);
 
   String? _loadedUid;
-  bool _loading = false;
+  String? _loadingUid;
 
   /// Reads the saved entitlement through verify-order (no order_id), so paid
   /// students stay unlocked on future logins and other devices.
@@ -128,19 +128,23 @@ class _MissionAccess extends ValueNotifier<bool?> {
     final uid = authService.currentUser?.uid;
     if (uid == null) {
       _loadedUid = null;
+      _loadingUid = null;
       value = null;
       return;
     }
-    if (_loading || _loadedUid == uid) return;
-    _loading = true;
+    if (_loadedUid == uid || _loadingUid == uid) return;
+    _loadedUid = null;
+    _loadingUid = uid;
+    value = null;
     try {
       final status = await client.verify();
+      if (_loadingUid != uid || authService.currentUser?.uid != uid) return;
       _loadedUid = uid;
       value = status.unlocked;
     } catch (_) {
       // Leave unknown; the Enroll button stays usable and the server decides.
     } finally {
-      _loading = false;
+      if (_loadingUid == uid) _loadingUid = null;
     }
   }
 
@@ -198,8 +202,8 @@ class _MissionWebOfferState extends State<MissionWebOffer> {
       _busy = true;
       _error = null;
     });
+    final user = authService.currentUser;
     try {
-      final user = authService.currentUser;
       if (user == null) {
         _showError(_t('कृपया आधी लॉगिन करा.', 'Please log in first.'));
         if (mounted) {
@@ -226,7 +230,9 @@ class _MissionWebOfferState extends State<MissionWebOffer> {
       final order = await _client.createOrder(phone: phone);
       await _openCheckout(order);
     } on MissionPaymentException catch (e) {
-      if (e.alreadyEnrolled) {
+      if (e.alreadyEnrolled &&
+          user != null &&
+          authService.currentUser?.uid == user.uid) {
         _access.markUnlocked();
       } else if (e.code == 'id_token_failed') {
         _showError(
@@ -368,8 +374,8 @@ class _MissionWebOfferState extends State<MissionWebOffer> {
             const SizedBox(height: 6),
             Text(
               _t(
-                'नोंदणी २२ डिसेंबरपासून · बॅच २३ डिसेंबरपासून सुरू',
-                'Registration from 22 Dec · Batch starts 23 Dec',
+                'आजच जॉईन करा आणि पहिल्या दिवसापासून तयारी सुरू करा',
+                'Join today and start from Day 1',
               ),
               style: TextStyle(color: textColor, fontWeight: FontWeight.w600),
             ),
@@ -382,8 +388,8 @@ class _MissionWebOfferState extends State<MissionWebOffer> {
                   Flexible(
                     child: Text(
                       _t(
-                        'नोंदणी पूर्ण झाली · बॅच २३ डिसेंबरपासून',
-                        'Enrolled · Batch starts 23 Dec',
+                        'नोंदणी पूर्ण झाली · पहिल्या दिवसापासून तयारी सुरू करा',
+                        'Enrolled · Start from Day 1',
                       ),
                       style: TextStyle(
                         color: accent,
@@ -551,11 +557,14 @@ class _MissionPaymentReturnGateState extends State<MissionPaymentReturnGate> {
   }
 
   Future<void> _poll(String orderId) async {
+    final uid = authService.currentUser?.uid;
     for (var attempt = 0; attempt < _maxAttempts; attempt++) {
       if (_disposed) return;
       try {
         final status = await _client.verify(orderId: orderId);
-        if (_disposed) return;
+        if (_disposed || uid == null || authService.currentUser?.uid != uid) {
+          return;
+        }
         if (status.unlocked) {
           _access.markUnlocked();
           setState(() => _state = _VerifyState.unlocked);
@@ -602,8 +611,8 @@ class _MissionPaymentReturnGateState extends State<MissionPaymentReturnGate> {
             Colors.green,
             _t('पेमेंट यशस्वी!', 'Payment successful!'),
             _t(
-              'तुमची नोंदणी पूर्ण झाली. बॅच २३ डिसेंबरपासून सुरू होईल.',
-              'You are enrolled. The batch starts on 23 Dec.',
+              'तुमची नोंदणी पूर्ण झाली. पहिल्या दिवसापासून तयारी सुरू करा.',
+              'You are enrolled. Start from Day 1.',
             ),
           ),
           _VerifyState.failed => (

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/test_item.dart';
@@ -7,9 +8,11 @@ import 'package:mpsc_combine_ai/screens/result_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/daily_planner_service.dart';
 import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
+import 'package:mpsc_combine_ai/services/course_language_controller.dart';
 import 'package:mpsc_combine_ai/services/test_attempt_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/test_result_repository.dart';
 import 'package:mpsc_combine_ai/utils/mcq_option_shuffle.dart';
+import 'package:mpsc_combine_ai/widgets/course_language.dart';
 
 /// Full-screen timed CBT/mock test attempt.
 ///
@@ -189,6 +192,13 @@ class _CbtTestScreenState extends State<CbtTestScreen>
         correctIndex: order.indexOf(q.correctIndex),
         selectedIndex: selected == null ? null : order.indexOf(selected),
         explanation: q.explanation,
+        questionEn: q.questionEn,
+        optionsEn: q.optionsEn.length == q.options.length &&
+                q.optionsEn.isNotEmpty &&
+                q.optionsEn.every((option) => option.trim().isNotEmpty)
+            ? [for (final index in order) q.optionsEn[index]]
+            : const [],
+        explanationEn: q.explanationEn,
         subjectId: q.subjectId,
         subjectTitle: q.subjectTitle,
         chapterId: q.chapterId,
@@ -206,7 +216,10 @@ class _CbtTestScreenState extends State<CbtTestScreen>
     final percentage = maxScore == 0 ? 0.0 : (score / maxScore) * 100;
 
     final result = _pendingResult ??= TestResult(
-      testTitle: widget.test.title,
+      testTitle: courseLanguageController.isEnglish &&
+              widget.test.titleEn.trim().isNotEmpty
+          ? widget.test.titleEn
+          : widget.test.title,
       dateTime: DateTime.now(),
       totalQuestions: questions.length,
       attempted: attempted,
@@ -234,7 +247,11 @@ class _CbtTestScreenState extends State<CbtTestScreen>
         setState(
           () {
             _submitting = false;
-            _attemptError = 'Could not save your result. Please submit again: $error';
+            _attemptError = error is FirebaseException &&
+                    error.code == 'permission-denied'
+                ? 'Could not save your result: permission denied. '
+                      'Please sign in again or contact support.'
+                : 'Could not save your result. Please submit again: $error';
           },
         );
       }
@@ -313,13 +330,27 @@ class _CbtTestScreenState extends State<CbtTestScreen>
   Widget build(BuildContext context) {
     if (!_attemptReady) {
       return Scaffold(
-        appBar: AppBar(title: Text(widget.test.title)),
+        appBar: AppBar(
+          title: Text(
+            courseLanguageController.isEnglish &&
+                    widget.test.titleEn.trim().isNotEmpty
+                ? widget.test.titleEn
+                : widget.test.title,
+          ),
+        ),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
     if (questions.isEmpty) {
       return Scaffold(
-        appBar: AppBar(title: Text(widget.test.title)),
+        appBar: AppBar(
+          title: Text(
+            courseLanguageController.isEnglish &&
+                    widget.test.titleEn.trim().isNotEmpty
+                ? widget.test.titleEn
+                : widget.test.title,
+          ),
+        ),
         body: const Center(child: Text('This test has no questions yet.')),
       );
     }
@@ -354,7 +385,17 @@ class _CbtTestScreenState extends State<CbtTestScreen>
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(widget.test.title, overflow: TextOverflow.ellipsis),
+          title: Text(
+            courseLanguageController.isEnglish &&
+                    widget.test.titleEn.trim().isNotEmpty
+                ? widget.test.titleEn
+                : widget.test.title,
+            overflow: TextOverflow.ellipsis,
+          ),
+          bottom: const PreferredSize(
+            preferredSize: Size.fromHeight(48),
+            child: CourseLanguageToggle(),
+          ),
           actions: [
             Padding(
               padding: const EdgeInsets.all(16),
@@ -370,69 +411,87 @@ class _CbtTestScreenState extends State<CbtTestScreen>
             ),
           ],
         ),
-        body: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                "Question ${currentQuestion + 1}/${questions.length}",
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 20),
-              Text(question.question, style: const TextStyle(fontSize: 20)),
-              if (_attemptError != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _attemptError!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ],
-              const SizedBox(height: 20),
-              Expanded(
-                child: RadioGroup<int>(
-                  groupValue: selectedAnswers[currentQuestion],
-                  onChanged: (value) {
-                    setState(() {
-                      selectedAnswers[currentQuestion] = value;
-                    });
-                    _saveProgress();
-                  },
-                  child: ListView(
-                    children: _optionOrders[currentQuestion]
-                        .map(
-                          (index) => RadioListTile<int>(
-                            title: Text(question.options[index]),
-                            value: index,
-                          ),
-                        )
-                        .toList(),
-                  ),
-                ),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        body: ListenableBuilder(
+          listenable: courseLanguageController,
+          builder: (context, _) {
+            final english = courseLanguageController.isEnglish;
+            final questionText = english && question.questionEn.trim().isNotEmpty
+                ? question.questionEn
+                : question.question;
+            final options = english &&
+                    question.optionsEn.isNotEmpty &&
+                    question.optionsEn.length == question.options.length &&
+                    question.optionsEn.every((option) => option.trim().isNotEmpty)
+                ? question.optionsEn
+                : question.options;
+            return Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ElevatedButton(
-                    onPressed: currentQuestion == 0 ? null : previousQuestion,
-                    child: const Text("Previous"),
+                  Text(
+                    "Question ${currentQuestion + 1}/${questions.length}",
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                  currentQuestion == questions.length - 1
-                      ? ElevatedButton(
-                          onPressed: _submitting ? null : submitTest,
-                          child: const Text("Submit"),
-                        )
-                      : ElevatedButton(
-                          onPressed: nextQuestion,
-                          child: const Text("Next"),
-                        ),
+                  const SizedBox(height: 20),
+                  Text(questionText, style: const TextStyle(fontSize: 20)),
+                  if (_attemptError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _attemptError!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  Expanded(
+                    child: RadioGroup<int>(
+                      groupValue: selectedAnswers[currentQuestion],
+                      onChanged: (value) {
+                        setState(() {
+                          selectedAnswers[currentQuestion] = value;
+                        });
+                        _saveProgress();
+                      },
+                      child: ListView(
+                        children: _optionOrders[currentQuestion]
+                            .map(
+                              (index) => RadioListTile<int>(
+                                title: Text(options[index]),
+                                value: index,
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ),
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      ElevatedButton(
+                        onPressed:
+                            currentQuestion == 0 ? null : previousQuestion,
+                        child: const Text("Previous"),
+                      ),
+                      currentQuestion == questions.length - 1
+                          ? ElevatedButton(
+                              onPressed: _submitting ? null : submitTest,
+                              child: const Text("Submit"),
+                            )
+                          : ElevatedButton(
+                              onPressed: nextQuestion,
+                              child: const Text("Next"),
+                            ),
+                    ],
+                  ),
                 ],
               ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );

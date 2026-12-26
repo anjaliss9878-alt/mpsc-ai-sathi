@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:mpsc_combine_ai/models/content_index.dart';
+import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/test_item.dart';
 import 'package:mpsc_combine_ai/screens/answer_analysis_screen.dart';
 import 'package:mpsc_combine_ai/screens/cbt_test_screen.dart';
@@ -8,26 +10,108 @@ import 'package:mpsc_combine_ai/screens/pyq_screen.dart';
 import 'package:mpsc_combine_ai/screens/result_screen.dart';
 import 'package:mpsc_combine_ai/screens/weakness/ai_weakness_tracker_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
+import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
+import 'package:mpsc_combine_ai/services/test_attempt_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/test_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
+import 'package:mpsc_combine_ai/services/course_language_controller.dart';
 
 /// Tests bottom-nav tab: upcoming tests, attempt history, rank/analytics.
-class TestsTabScreen extends StatelessWidget {
-  const TestsTabScreen({super.key, this.embeddedInTab = true});
+class TestsTabScreen extends StatefulWidget {
+  const TestsTabScreen({
+    super.key,
+    this.embeddedInTab = true,
+    this.repository,
+    this.progressRepository,
+    this.attemptProgressRepository,
+    this.currentUid,
+    this.canAccessPaidContent,
+  });
 
   /// When true (bottom-nav tab), the back button is hidden.
   /// When false (pushed from Home), the AppBar shows a back button.
   final bool embeddedInTab;
+  final TestRepository? repository;
+  final StudentProgressRepository? progressRepository;
+  final TestAttemptProgressRepository? attemptProgressRepository;
+  final String? Function()? currentUid;
+  final Future<bool> Function(String uid)? canAccessPaidContent;
+
+  @override
+  State<TestsTabScreen> createState() => _TestsTabScreenState();
+}
+
+class _TestsTabScreenState extends State<TestsTabScreen> {
+  bool _checkingAccess = false;
+
+  String? get _currentUid => widget.currentUid == null
+      ? authService.currentUser?.uid
+      : widget.currentUid!();
+
+  Future<void> _openTest(TestItem test) async {
+    final isGroupC =
+        test.examId == kGroupCPrelimsExamId ||
+        targetGroupFromString(test.targetGroup) == TargetGroup.groupC;
+    if (isGroupC && !test.isFreeDemo && !test.isFreePreview) {
+      if (_checkingAccess) return;
+      final uid = _currentUid;
+      if (uid == null || uid.isEmpty) {
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Sign in to open this test.')),
+        );
+        return;
+      }
+
+      setState(() => _checkingAccess = true);
+      bool hasAccess;
+      try {
+        hasAccess =
+            await (widget.canAccessPaidContent ??
+                groupCContentAccess.canAccessPaidContent)(uid);
+      } catch (_) {
+        if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+          final messenger = ScaffoldMessenger.of(context);
+          messenger.hideCurrentSnackBar();
+          messenger.showSnackBar(
+            const SnackBar(
+              content: Text('Could not verify course enrollment.'),
+            ),
+          );
+        }
+        return;
+      } finally {
+        if (mounted) setState(() => _checkingAccess = false);
+      }
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (_currentUid != uid) return;
+      if (!hasAccess) {
+        showEnrollmentOpensNotice(context);
+        return;
+      }
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CbtTestScreen(
+          test: test,
+          attemptProgressRepository: widget.attemptProgressRepository,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final uid = authService.currentUser?.uid;
+    final uid = _currentUid;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Tests'),
-        automaticallyImplyLeading: !embeddedInTab,
+        automaticallyImplyLeading: !widget.embeddedInTab,
         actions: [
           IconButton(
             tooltip: 'Analytics',
@@ -77,7 +161,7 @@ class TestsTabScreen extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           StreamBuilder<List<TestItem>>(
-            stream: testRepository.watchPublished(),
+            stream: (widget.repository ?? testRepository).watchPublished(),
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return ErrorState(
@@ -101,7 +185,10 @@ class TestsTabScreen extends StatelessWidget {
                         color: AppColors.navy,
                       ),
                       title: Text(
-                        test.title,
+                        courseLanguageController.isEnglish &&
+                                test.titleEn.trim().isNotEmpty
+                            ? test.titleEn
+                            : test.title,
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       subtitle: Text(
@@ -115,11 +202,7 @@ class TestsTabScreen extends StatelessWidget {
                       ),
                       onTap: test.questions.isEmpty
                           ? null
-                          : () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => CbtTestScreen(test: test),
-                              ),
-                            ),
+                          : () => _openTest(test),
                     ),
                   );
                 }).toList(),
@@ -138,7 +221,8 @@ class TestsTabScreen extends StatelessWidget {
             const Text('Sign in to sync attempt history.')
           else
             StreamBuilder<List<PersistedTestAttempt>>(
-              stream: studentProgressRepository.watchTestAttempts(uid),
+              stream: (widget.progressRepository ?? studentProgressRepository)
+                  .watchTestAttempts(uid),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
                   return Text('Could not load history.\n${snapshot.error}');

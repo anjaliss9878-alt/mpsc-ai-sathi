@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mpsc_combine_ai/models/test_result.dart';
@@ -35,18 +36,38 @@ class _SavingResults extends Fake implements TestResultRepository {
   );
 }
 
+class _DeniedResults extends Fake implements TestResultRepository {
+  @override
+  Future<void> saveResult(
+    TestResult result, {
+    String? testId,
+    String kind = 'test',
+    String subjectId = '',
+    String chapterId = '',
+    bool recordMistakes = true,
+  }) async {
+    throw FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied');
+  }
+}
+
 QuestionResult _question({
   String text = 'भारताची राजधानी? / Capital of India?',
   int? selected,
   List<String> options = const ['Delhi / दिल्ली', 'Mumbai / मुंबई'],
   int correct = 0,
   int? year,
+  String questionEn = '',
+  List<String> optionsEn = const [],
+  String explanationEn = '',
 }) => QuestionResult(
   question: text,
   options: options,
   correctIndex: correct,
   selectedIndex: selected,
   explanation: 'दिल्ली ही राजधानी आहे. / Delhi is the capital.',
+  questionEn: questionEn,
+  optionsEn: optionsEn,
+  explanationEn: explanationEn,
   subjectId: 'group_c_starter_polity',
   subjectTitle: 'Polity',
   examYear: year,
@@ -67,6 +88,88 @@ TestResult _result(List<QuestionResult> questions, DateTime time) => TestResult(
 );
 
 void main() {
+  test('economy formulas are readable without changing other notation', () {
+    expect(
+      readableMistakeFormula(r'$NNP_{FC}$ = $NNP_{MP}$ - tax; x_{1}'),
+      'NNP (FC) = NNP (MP) - tax; x_{1}',
+    );
+    expect(readableMistakeFormula(r'NNP_{fc}'), 'NNP (FC)');
+  });
+
+  testWidgets('mistake review and practice show readable economy formulas', (tester) async {
+    final db = FakeFirebaseFirestore();
+    final repo = MistakeBookRepository(firestore: db);
+    await StudentProgressRepository(firestore: db).saveTestAttempt(
+      'student',
+      _result([
+        _question(
+          text: r'Compare $NNP_{FC}$',
+          options: const [r'$NNP_{MP}$', 'Other'],
+          selected: 1,
+        ),
+      ], DateTime(2026, 1, 1)),
+      attemptId: 'economy',
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: MistakeBookScreen(
+        uid: 'student',
+        repository: repo,
+        canAccessPaidContent: (_) async => true,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Compare NNP (FC)'), findsOneWidget);
+    await tester.ensureVisible(find.text('Compare NNP (FC)'));
+    await tester.tap(find.text('Compare NNP (FC)'));
+    await tester.pumpAndSettle();
+    expect(find.text('A. NNP (MP)'), findsOneWidget);
+    await tester.ensureVisible(find.text('Practice Mistakes (Re-test) · 1'));
+    await tester.tap(find.text('Practice Mistakes (Re-test) · 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Compare NNP (FC)'), findsOneWidget);
+    expect(find.text('A. NNP (MP)'), findsOneWidget);
+    expect((await repo.watch('student').first).single.questionText,
+        r'Compare $NNP_{FC}$');
+  });
+
+  test('Mistake Book preserves English fields and reads old Marathi-only docs', () async {
+    final db = FakeFirebaseFirestore();
+    final progress = StudentProgressRepository(firestore: db);
+    final repo = MistakeBookRepository(firestore: db);
+    final bilingual = _question(
+      selected: 1,
+      questionEn: 'What is the capital of India?',
+      optionsEn: const ['Delhi', 'Mumbai'],
+      explanationEn: 'Delhi is the capital.',
+    );
+    await progress.saveTestAttempt(
+      'student',
+      _result([bilingual], DateTime(2026, 1, 1)),
+      attemptId: 'bilingual',
+    );
+    final bilingualItem = (await repo.watch('student').first).single;
+    expect(bilingualItem.questionEn, 'What is the capital of India?');
+    expect(bilingualItem.optionsEn, ['Delhi', 'Mumbai']);
+    expect(bilingualItem.explanationEn, 'Delhi is the capital.');
+
+    await db.collection('students').doc('old').collection('mistakeBook').doc('old-one').set({
+      'questionText': 'जुना मराठी प्रश्न',
+      'options': ['एक', 'दोन'],
+      'correctIndex': 0,
+      'lastSelectedIndex': 1,
+      'explanation': 'पुराना कारण',
+      'subjectId': 'polity',
+      'subjectName': 'Polity',
+      'status': 'wrong',
+      'mistakeCount': 1,
+      'isMastered': false,
+    });
+    final oldItem = (await repo.watch('old').first).single;
+    expect(oldItem.questionText, 'जुना मराठी प्रश्न');
+    expect(oldItem.questionEn, '');
+    expect(oldItem.optionsEn, isEmpty);
+  });
+
   test('mistake book and retry markers are owner-only in Firestore rules', () {
     final rules = File('firestore.rules').readAsStringSync();
     expect(rules, contains('match /mistakeBook/{questionId}'));
@@ -242,6 +345,98 @@ void main() {
     );
 
     expect(await mistakes.watch('free-student').first, isEmpty);
+    final attempts = await progress.getTestAttempts('free-student');
+    expect(attempts, hasLength(1));
+    expect(attempts.single.wrong, 1);
+  });
+
+  testWidgets('unpaid CBT saves its attempt without saving mistakes', (
+    tester,
+  ) async {
+    final db = FakeFirebaseFirestore();
+    final progress = StudentProgressRepository(firestore: db);
+    const test = TestItem(
+      id: 'preview',
+      title: 'Preview',
+      subtitle: '',
+      durationSeconds: 600,
+      correctMarks: 1,
+      negativeMarks: 0,
+      order: 0,
+      isFreePreview: true,
+      questions: [
+        TestQuestion(
+          question: 'Preview question',
+          options: ['Correct', 'Wrong'],
+          correctIndex: 0,
+          explanation: 'Explanation',
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CbtTestScreen(
+          test: test,
+          attemptProgressRepository: TestAttemptProgressRepository(
+            firestore: db,
+            uid: 'student',
+          ),
+          testResultRepository: _SavingResults(progress),
+          saveMistakes: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wrong'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Submit'));
+    await tester.pumpAndSettle();
+    final attempts = await progress.getTestAttempts('student');
+    expect(attempts, hasLength(1));
+    expect(attempts.single.wrong, 1);
+    expect(await MistakeBookRepository(firestore: db).watch('student').first,
+        isEmpty);
+  });
+
+  testWidgets('CBT reports permission denial without leaving the test', (
+    tester,
+  ) async {
+    final db = FakeFirebaseFirestore();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CbtTestScreen(
+          test: const TestItem(
+            id: 'preview',
+            title: 'Preview',
+            subtitle: '',
+            durationSeconds: 600,
+            correctMarks: 1,
+            negativeMarks: 0,
+            order: 0,
+            isFreePreview: true,
+            questions: [
+              TestQuestion(
+                question: 'Preview question',
+                options: ['Correct', 'Wrong'],
+                correctIndex: 0,
+                explanation: '',
+              ),
+            ],
+          ),
+          attemptProgressRepository: TestAttemptProgressRepository(
+            firestore: db,
+            uid: 'student',
+          ),
+          testResultRepository: _DeniedResults(),
+          saveMistakes: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Submit'));
+    await tester.pump();
+    expect(find.textContaining('permission denied'), findsOneWidget);
+    expect(find.byType(CbtTestScreen), findsOneWidget);
   });
 
   testWidgets('free users cannot review Auto Mistake Book questions', (
@@ -267,7 +462,7 @@ void main() {
 
     expect(
       find.text(
-        'ऑटो मिस्टेक बुक मिशन २४ जाने बॅचमध्ये समाविष्ट आहे. नोंदणी २२ डिसेंबरपासून सुरू.',
+        'ऑटो मिस्टेक बुक मिशन २४ जाने बॅचमध्ये समाविष्ट आहे. आजच जॉईन करा आणि पहिल्या दिवसापासून तयारी सुरू करा.',
       ),
       findsOneWidget,
     );

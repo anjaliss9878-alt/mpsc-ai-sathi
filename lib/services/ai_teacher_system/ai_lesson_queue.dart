@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mpsc_combine_ai/models/ai_lesson.dart';
+import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/ai_lesson_asset_service.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/ai_lesson_repository.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/full_lesson_narration.dart';
@@ -37,6 +38,7 @@ class AiLessonQueue {
   int get waitingCount => _waiting.length;
 
   void submit(String lessonId) {
+    requireAiToolsEnabled();
     final id = lessonId.trim();
     if (id.isEmpty) return;
     if (_running.contains(id) || _queuedIds.contains(id)) return;

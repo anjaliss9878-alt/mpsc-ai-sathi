@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/pyq_item.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/group_c_content_access.dart';
@@ -8,6 +9,7 @@ import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/models/test_result.dart';
 import 'package:mpsc_combine_ai/services/test_result_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 
 class PyqScreen extends StatefulWidget {
@@ -239,6 +241,18 @@ class _PyqScreenState extends State<PyqScreen> {
   }
 
   Future<void> _openItem(BuildContext context, PyqItem item) async {
+    final isGroupC =
+        item.examId == kGroupCPrelimsExamId ||
+        item.targetGroup == 'groupC' ||
+        isGroupCPrelimsSubjectId(item.subjectId);
+    if (isGroupC && !item.isFreePreview) {
+      if (!_accessLoaded) await _loadPaidAccess();
+      if (!context.mounted) return;
+      if (!_hasPaidAccess) {
+        showEnrollmentOpensNotice(context);
+        return;
+      }
+    }
     if (item.isStructuredQuestion) {
       if (!_accessLoaded) await _loadPaidAccess();
       if (!context.mounted) return;
@@ -247,7 +261,7 @@ class _PyqScreenState extends State<PyqScreen> {
         isScrollControlled: true,
         builder: (ctx) => _StructuredPyqAttemptSheet(
           item: item,
-          saveMistakes: _hasPaidAccess,
+          saveMistakes: authService.currentUser != null,
         ),
       );
       return;
@@ -314,24 +328,24 @@ class _StructuredPyqAttemptSheetState
     if (!widget.saveMistakes) return;
     try {
       await TestResultRepository.instance.savePracticeAttempt(
-      title: item.title.isNotEmpty ? item.title : 'PYQ',
-      kind: 'pyq',
-      subjectId: item.subjectId,
-      chapterId: item.chapterId,
-      completedAt: _completedAt ??= DateTime.now(),
-      questionResults: [
-        QuestionResult(
-          question: item.question,
-          options: item.options,
-          correctIndex: item.correctIndex,
-          selectedIndex: _selected,
-          explanation: item.explanation,
-          subjectId: item.subjectId,
-          subjectTitle: item.subject,
-          chapterId: item.chapterId,
-          examYear: item.year,
-        ),
-      ],
+        title: item.title.isNotEmpty ? item.title : 'PYQ',
+        kind: 'pyq',
+        subjectId: item.subjectId,
+        chapterId: item.chapterId,
+        completedAt: _completedAt ??= DateTime.now(),
+        questionResults: [
+          QuestionResult(
+            question: item.question,
+            options: item.options,
+            correctIndex: item.correctIndex,
+            selectedIndex: _selected,
+            explanation: item.explanation,
+            subjectId: item.subjectId,
+            subjectTitle: item.subject,
+            chapterId: item.chapterId,
+            examYear: item.year,
+          ),
+        ],
       );
     } catch (error) {
       _saved = false;
@@ -347,7 +361,10 @@ class _StructuredPyqAttemptSheetState
   @override
   Widget build(BuildContext context) {
     final revealed =
-        item.isCancelled || item.options.isEmpty || _selected != null || _skipped;
+        item.isCancelled ||
+        item.options.isEmpty ||
+        _selected != null ||
+        _skipped;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -386,7 +403,8 @@ class _StructuredPyqAttemptSheetState
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: OutlinedButton(
-                      onPressed: _selected == null && !_skipped && !item.isCancelled
+                      onPressed:
+                          _selected == null && !_skipped && !item.isCancelled
                           ? () {
                               setState(() => _selected = i);
                               _persist();
@@ -405,8 +423,10 @@ class _StructuredPyqAttemptSheetState
                   );
                 }),
               ],
-              if (!item.isCancelled && item.options.isNotEmpty &&
-                  _selected == null && !_skipped)
+              if (!item.isCancelled &&
+                  item.options.isNotEmpty &&
+                  _selected == null &&
+                  !_skipped)
                 TextButton(
                   onPressed: () {
                     setState(() => _skipped = true);

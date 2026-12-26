@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/admin/auth/admin_auth_gate.dart';
 import 'package:mpsc_combine_ai/models/student_profile.dart';
 import 'package:mpsc_combine_ai/screens/auth/login_screen.dart';
+import 'package:mpsc_combine_ai/screens/auth/phone_otp_screen.dart';
 import 'package:mpsc_combine_ai/screens/onboarding/diagnostic_flow_screen.dart';
 import 'package:mpsc_combine_ai/screens/onboarding/student_onboarding_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
@@ -21,6 +22,7 @@ class AuthGate extends StatelessWidget {
   const AuthGate({
     super.key,
     required this.loggedInChild,
+    this.auth,
     this.authStateChanges,
     this.signOut,
     this.profiles,
@@ -29,6 +31,7 @@ class AuthGate extends StatelessWidget {
   });
 
   final Widget loggedInChild;
+  final AuthService? auth;
   final Stream<User?>? authStateChanges;
   final Future<void> Function()? signOut;
   final ProfileRepository? profiles;
@@ -38,7 +41,7 @@ class AuthGate extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(
-      stream: authStateChanges ?? authService.authStateChanges,
+      stream: authStateChanges ?? (auth ?? authService).userChanges,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const _AuthLoadingScaffold();
@@ -46,7 +49,7 @@ class AuthGate extends StatelessWidget {
         if (snapshot.hasError) {
           return _AuthRouteErrorScreen(
             message: 'Could not check the signed-in account: ${snapshot.error}',
-            signOut: signOut ?? _signOutCurrentUser,
+            signOut: signOut ?? () => (auth ?? authService).signOut(),
           );
         }
         final user = snapshot.data;
@@ -57,19 +60,21 @@ class AuthGate extends StatelessWidget {
           key: ValueKey(user.uid),
           uid: user.uid,
           isAdmin: isAdmin ?? adminRepository.isAdmin,
-          signOut: signOut ?? _signOutCurrentUser,
+          signOut: signOut ?? () => (auth ?? authService).signOut(),
           adminChild: adminChild,
           studentChild: _StudentRoute(
             uid: user.uid,
             phoneNumber: user.phoneNumber,
-            signOut: signOut,
+            user: user,
+            auth: auth,
+            signOut: signOut ?? () => (auth ?? authService).signOut(),
             profiles: profiles,
             studentChild: loggedInChild,
           ),
         );
         if (authStateChanges != null) return route();
         return ValueListenableBuilder<bool>(
-          valueListenable: authService.phoneFlowActive,
+          valueListenable: (auth ?? authService).phoneFlowActive,
           builder: (context, active, _) =>
               active ? const _AuthLoadingScaffold() : route(),
         );
@@ -128,6 +133,8 @@ class _StudentRoute extends StatelessWidget {
   const _StudentRoute({
     required this.uid,
     required this.phoneNumber,
+    required this.user,
+    required this.auth,
     required this.signOut,
     required this.profiles,
     required this.studentChild,
@@ -135,12 +142,32 @@ class _StudentRoute extends StatelessWidget {
 
   final String uid;
   final String? phoneNumber;
+  final User user;
+  final AuthService? auth;
   final Future<void> Function()? signOut;
   final ProfileRepository? profiles;
   final Widget studentChild;
 
   @override
   Widget build(BuildContext context) {
+        if (AuthService.needsPhonePassword(user)) {
+          return _AuthRouteErrorScreen(
+            message: 'नोंदणी पूर्ण करण्यासाठी मोबाईल नंबर पडताळून पासवर्ड सेट करा.\n'
+                '(Verify your mobile number and set a password to finish signup.)',
+            signOut: signOut ?? _signOutCurrentUser,
+            action: FilledButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => PhoneOtpScreen(
+                    auth: auth,
+                    purpose: PhoneOtpPurpose.resetPassword,
+                  ),
+                ),
+              ),
+              child: const Text('Verify and set password'),
+            ),
+          );
+        }
         final destination = _BlockedStudentGate(
             uid: uid,
             profiles: profiles ?? profileRepository,
@@ -284,11 +311,13 @@ class _AuthRouteErrorScreen extends StatefulWidget {
     required this.message,
     required this.signOut,
     this.retry,
+    this.action,
   });
 
   final String message;
   final Future<void> Function() signOut;
   final VoidCallback? retry;
+  final Widget? action;
 
   @override
   State<_AuthRouteErrorScreen> createState() => _AuthRouteErrorScreenState();
@@ -323,6 +352,7 @@ class _AuthRouteErrorScreenState extends State<_AuthRouteErrorScreen> {
                 ],
                 if (widget.retry != null)
                   TextButton(onPressed: widget.retry, child: const Text('Retry')),
+                if (widget.action != null) widget.action!,
                 TextButton(
                   onPressed: _signOut,
                   child: const Text('Sign out'),

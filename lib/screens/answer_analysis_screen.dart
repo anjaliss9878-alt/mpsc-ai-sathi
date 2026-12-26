@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/models/test_result.dart';
+import 'package:mpsc_combine_ai/services/course_language_controller.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
+import 'package:mpsc_combine_ai/widgets/course_language.dart';
 
 enum _QuestionStatus { correct, wrong, skipped }
 
@@ -13,18 +15,28 @@ class AnswerAnalysisScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(title: const Text('Answer Analysis')),
-      body: SafeArea(
-        child: ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: result.questionResults.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 12),
-          itemBuilder: (context, index) {
-            return _AnalysisCard(
-              index: index,
-              questionResult: result.questionResults[index],
-            );
-          },
+      appBar: AppBar(
+        title: const Text('Answer Analysis'),
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(48),
+          child: CourseLanguageToggle(),
+        ),
+      ),
+      body: ListenableBuilder(
+        listenable: courseLanguageController,
+        builder: (context, _) => SafeArea(
+          child: ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: result.questionResults.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            itemBuilder: (context, index) {
+              return _AnalysisCard(
+                index: index,
+                questionResult: result.questionResults[index],
+                english: courseLanguageController.isEnglish,
+              );
+            },
+          ),
         ),
       ),
     );
@@ -32,10 +44,15 @@ class AnswerAnalysisScreen extends StatelessWidget {
 }
 
 class _AnalysisCard extends StatelessWidget {
-  const _AnalysisCard({required this.index, required this.questionResult});
+  const _AnalysisCard({
+    required this.index,
+    required this.questionResult,
+    required this.english,
+  });
 
   final int index;
   final QuestionResult questionResult;
+  final bool english;
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +61,19 @@ class _AnalysisCard extends StatelessWidget {
         : questionResult.isCorrect
             ? _QuestionStatus.correct
             : _QuestionStatus.wrong;
+    final question = english && questionResult.questionEn.trim().isNotEmpty
+        ? questionResult.questionEn
+        : questionResult.question;
+    final options = english &&
+            questionResult.optionsEn.isNotEmpty &&
+            questionResult.optionsEn.length == questionResult.options.length &&
+            questionResult.optionsEn.every((option) => option.trim().isNotEmpty)
+        ? questionResult.optionsEn
+        : questionResult.options;
+    final explanation =
+        english && questionResult.explanationEn.trim().isNotEmpty
+        ? questionResult.explanationEn
+        : questionResult.explanation ?? '';
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -57,7 +87,7 @@ class _AnalysisCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Q${index + 1}. ${questionResult.question}',
+                    'Q${index + 1}. $question',
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       color: AppColors.textPrimary,
@@ -71,7 +101,7 @@ class _AnalysisCard extends StatelessWidget {
             const SizedBox(height: 12),
             ...List.generate(questionResult.options.length, (optIndex) {
               return _OptionRow(
-                text: questionResult.options[optIndex],
+                text: options[optIndex],
                 isCorrectOpt: optIndex == questionResult.correctIndex,
                 isSelectedOpt: optIndex == questionResult.selectedIndex,
               );
@@ -80,8 +110,9 @@ class _AnalysisCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Text(
-                'बरोबर उत्तर: (${questionResult.correctIndex + 1}) '
-                '${questionResult.options[questionResult.correctIndex]}',
+                '${english ? 'Correct answer' : 'बरोबर उत्तर'}: '
+                '(${questionResult.correctIndex + 1}) '
+                '${options[questionResult.correctIndex]}',
                 style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -89,8 +120,7 @@ class _AnalysisCard extends StatelessWidget {
                 ),
               ),
             ),
-            if (questionResult.explanation != null &&
-                questionResult.explanation!.isNotEmpty) ...[
+            if (explanation.isNotEmpty) ...[
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
@@ -109,7 +139,8 @@ class _AnalysisCard extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'स्पष्टीकरण: ${questionResult.explanation!}',
+                        '${english ? 'Explanation' : 'स्पष्टीकरण'}: '
+                        '$explanation',
                         style: const TextStyle(
                           fontSize: 12.5,
                           color: AppColors.textSecondary,

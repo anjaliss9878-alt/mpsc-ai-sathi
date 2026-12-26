@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/screens/auth/forgot_password_screen.dart';
 import 'package:mpsc_combine_ai/screens/auth/phone_otp_screen.dart';
+import 'package:mpsc_combine_ai/screens/auth/signup_screen.dart';
 import 'package:mpsc_combine_ai/screens/legal/legal_policies_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/theme/app_brand.dart';
-import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/widgets/auth_widgets.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -62,6 +62,43 @@ class _LoginScreenState extends State<LoginScreen> {
       subtitle: 'तुमच्या खात्यात लॉगिन करा',
       icon: Icons.school_rounded,
       showBrandLogo: true,
+      topAction: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Log In',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: _isLoading
+                ? null
+                : () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => PhoneOtpScreen(auth: widget.auth),
+                      ),
+                    ),
+            child: const Text(
+              'खाते नाही? नवीन नोंदणी करा\nNew user? Sign Up',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+          ),
+          TextButton(
+            onPressed: _isLoading
+                ? null
+                : () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => EmailSignupScreen(auth: widget.auth),
+                    ),
+                  ),
+            child: const Text('ईमेलने नोंदणी करा / Sign up with email'),
+          ),
+        ],
+      ),
       child: Form(
         key: _formKey,
         child: Column(
@@ -76,7 +113,7 @@ class _LoginScreenState extends State<LoginScreen> {
               keyboardType: TextInputType.text,
               enabled: !_isLoading,
               decoration: const InputDecoration(
-                labelText: 'Mobile number (+91)',
+                labelText: 'Mobile number (+91) / Email',
                 prefixIcon: Icon(Icons.person_outline_rounded),
               ),
               validator: _validateLogin,
@@ -125,26 +162,6 @@ class _LoginScreenState extends State<LoginScreen> {
               label: 'लॉगिन करा',
               isLoading: _isLoading,
               onPressed: _submit,
-            ),
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  'खाते नाही?',
-                  style: TextStyle(color: AppColors.textSecondary),
-                ),
-                TextButton(
-                  onPressed: _isLoading
-                      ? null
-                      : () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => PhoneOtpScreen(auth: widget.auth),
-                            ),
-                          ),
-                  child: const Text('नोंदणी करा'),
-                ),
-              ],
             ),
             const LegalPoliciesEntryLink(),
           ],

@@ -5,6 +5,7 @@ import 'package:mpsc_combine_ai/models/flashcard_item.dart';
 import 'package:mpsc_combine_ai/models/mcq_item.dart';
 import 'package:mpsc_combine_ai/models/smart_trick_item.dart';
 import 'package:mpsc_combine_ai/rag/rag_source_filter.dart';
+import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/services/ai_generated_content_repository.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_content_repository.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/gemini_rest_client.dart';
@@ -100,6 +101,7 @@ class AIContentGenerationService {
     AiGenerationProgress? onProgress,
     String? reuseBatchId,
   }) async {
+    requireAiToolsEnabled();
     final batchId = (reuseBatchId != null && reuseBatchId.isNotEmpty)
         ? reuseBatchId
         : 'gen_${DateTime.now().millisecondsSinceEpoch}';

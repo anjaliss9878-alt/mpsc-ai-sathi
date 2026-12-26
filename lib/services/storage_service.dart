@@ -213,7 +213,7 @@ class StorageService {
           );
         },
       );
-      debugPrint('[Storage] getDownloadURL OK url=$url');
+      debugPrint('[Storage] getDownloadURL OK');
       debugPrint('[Storage] ===== uploadBytes DONE =====');
       return url;
     } on FirebaseException catch (e, st) {
@@ -247,10 +247,7 @@ class StorageService {
   /// unauthenticated for the metadata API — that is fine for uploads.
   Future<void> _assertBucketExists(String bucket) async {
     final name = bucket.startsWith('gs://') ? bucket.substring(5) : bucket;
-    final uri = Uri.https(
-      'storage.googleapis.com',
-      '/storage/v1/b/$name',
-    );
+    final uri = Uri.https('storage.googleapis.com', '/storage/v1/b/$name');
     debugPrint('[Storage] probing bucket existence: $uri');
     try {
       final response = await http.get(uri).timeout(const Duration(seconds: 15));
@@ -292,7 +289,8 @@ class StorageService {
         return _storage.ref().child(path);
       }
     }
-    final path = storage_url.firebaseStorageObjectPath(value) ??
+    final path =
+        storage_url.firebaseStorageObjectPath(value) ??
         value.replaceFirst(RegExp(r'^/+'), '');
     return _storage.ref().child(path);
   }
@@ -308,22 +306,17 @@ class StorageService {
   Future<String> resolveDownloadUrl(String stored) async {
     final url = stored.trim();
     if (url.isEmpty) return '';
-    try {
-      if (storage_url.isFirebaseStorageUrl(url) || !url.contains('://')) {
-        final fresh = await refFromStored(url).getDownloadURL().timeout(
-          const Duration(seconds: 20),
-          onTimeout: () {
-            throw TimeoutException('getDownloadURL timed out');
-          },
-        );
-        debugPrint('[Storage] resolveDownloadUrl OK');
-        return fresh;
-      }
-      return url;
-    } catch (e) {
-      debugPrint('[Storage] resolveDownloadUrl fallback: $e');
-      return url;
+    if (storage_url.isFirebaseStorageUrl(url) || !url.contains('://')) {
+      final fresh = await refFromStored(url).getDownloadURL().timeout(
+        const Duration(seconds: 20),
+        onTimeout: () {
+          throw TimeoutException('getDownloadURL timed out');
+        },
+      );
+      debugPrint('[Storage] resolveDownloadUrl OK');
+      return fresh;
     }
+    return url;
   }
 
   /// Downloads file bytes via the Storage SDK (`getData`), then HTTP.
@@ -343,9 +336,9 @@ class StorageService {
     if (storage_url.isFirebaseStorageUrl(url) || !url.contains('://')) {
       try {
         final ref = refFromStored(url);
-        final data = await ref.getData(maxSize).timeout(
-          const Duration(seconds: 60),
-        );
+        final data = await ref
+            .getData(maxSize)
+            .timeout(const Duration(seconds: 60));
         if (data != null && data.isNotEmpty) {
           debugPrint('[Storage] getData OK bytes=${data.length}');
           return data;
@@ -365,9 +358,9 @@ class StorageService {
       try {
         final resolved = await resolveDownloadUrl(url);
         if (resolved.contains('://')) {
-          final response = await http.get(Uri.parse(resolved)).timeout(
-            const Duration(seconds: 60),
-          );
+          final response = await http
+              .get(Uri.parse(resolved))
+              .timeout(const Duration(seconds: 60));
           _throwIfStorageHttpFailed(response.statusCode, response.body);
           if (response.bodyBytes.isNotEmpty) {
             debugPrint(
@@ -395,9 +388,9 @@ class StorageService {
         '${sdkError == null ? '' : ' (SDK: $sdkError)'}.',
       );
     }
-    final response = await http.get(Uri.parse(resolved)).timeout(
-      const Duration(seconds: 60),
-    );
+    final response = await http
+        .get(Uri.parse(resolved))
+        .timeout(const Duration(seconds: 60));
     _throwIfStorageHttpFailed(response.statusCode, response.body);
     if (response.bodyBytes.isEmpty) {
       throw StateError('File download returned an empty file.');

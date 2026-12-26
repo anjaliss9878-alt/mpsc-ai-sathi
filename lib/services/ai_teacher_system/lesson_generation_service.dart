@@ -102,6 +102,7 @@ class GeminiLessonGenerationService implements LessonGenerationService {
     MpscTeachingSubject? teachingSubject,
     List<Map<String, dynamic>> ragContext = const [],
   }) async {
+    requireAiToolsEnabled();
     final style =
         teachingSubject ??
         tryDetectMpscTeachingSubject(question, hint: subjectContext);

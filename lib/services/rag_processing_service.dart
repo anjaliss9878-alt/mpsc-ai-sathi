@@ -18,6 +18,7 @@ import 'package:mpsc_combine_ai/rag/rag_pdf_extract_pipeline.dart';
 import 'package:mpsc_combine_ai/rag/rag_pdf_page_image.dart';
 import 'package:mpsc_combine_ai/rag/rag_pdf_raster.dart';
 import 'package:mpsc_combine_ai/rag/rag_text.dart';
+import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/services/current_affairs_repository.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/pyq_repository.dart';
@@ -77,6 +78,7 @@ class RagProcessingService {
     String? inlineText,
     bool force = false,
   }) async {
+    requireAiToolsEnabled();
     final id = draft.id.isEmpty
         ? await _sources.create(draft)
         : draft.id;
@@ -102,6 +104,7 @@ class RagProcessingService {
     String? inlineText,
     bool force = false,
   }) {
+    requireAiToolsEnabled();
     if (_inFlight.contains(sourceId)) return false;
     _inFlight.add(sourceId);
     unawaited(() async {
@@ -126,6 +129,7 @@ class RagProcessingService {
     String? inlineText,
     bool force = false,
   }) async {
+    requireAiToolsEnabled();
     if (_inFlight.contains(sourceId)) {
       final live = await _sources.get(sourceId);
       if (live != null) return live;

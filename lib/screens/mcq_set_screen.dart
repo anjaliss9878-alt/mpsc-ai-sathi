@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/models/chat_message.dart';
 import 'package:mpsc_combine_ai/models/mcq_item.dart';
 import 'package:mpsc_combine_ai/models/test_result.dart';
+import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_service.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/course_language_controller.dart';
@@ -207,6 +208,12 @@ class _McqSetScreenState extends State<McqSetScreen> {
   }
 
   Future<void> _askAiExplanation() async {
+    if (!kEnablePaidAiDoubtAndTranslate) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(kAiToolsPausedMessage)),
+      );
+      return;
+    }
     final q = _questions[_current];
     setState(() {
       _aiLoading = true;
@@ -296,6 +303,9 @@ class _McqSetScreenState extends State<McqSetScreen> {
             correctIndex: _questions[i].correctIndex,
             selectedIndex: _selected[i] == -1 ? null : _selected[i],
             explanation: _questions[i].explanation,
+            questionEn: _questions[i].questionEn,
+            optionsEn: _questions[i].optionsEn,
+            explanationEn: _questions[i].explanationEn,
             subjectId: _questions[i].subjectId,
             subjectTitle: _questions[i].subject,
             chapterId: _questions[i].chapterId,
@@ -686,7 +696,7 @@ class _McqSetScreenState extends State<McqSetScreen> {
                       ),
                     ),
                   ],
-                  if (hasAnswered) ...[
+                  if (hasAnswered && kEnablePaidAiDoubtAndTranslate) ...[
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
                       onPressed: _aiLoading ? null : _askAiExplanation,

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:developer';
 
 import 'package:http/http.dart' as http;
+import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/utils/ai_generation_error.dart';
 import 'package:mpsc_combine_ai/utils/json_list.dart';
 
@@ -65,6 +66,7 @@ class GeminiRestClient {
     double temperature = 0.35,
     int maxOutputTokens = 8192,
   }) async {
+    requireAiToolsEnabled();
     if (apiKey.trim().isEmpty) {
       throw const GeminiApiException('Gemini API key missing');
     }
@@ -220,6 +222,7 @@ class GeminiRestClient {
     required String userText,
     List<Map<String, dynamic>> history = const [],
   }) async {
+    requireAiToolsEnabled();
     if (apiKey.trim().isEmpty) {
       throw const GeminiApiException('Gemini API key missing');
     }

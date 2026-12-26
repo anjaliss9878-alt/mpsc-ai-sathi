@@ -24,13 +24,17 @@ void main() {
   });
 
   test('only an enrolled student gets paid access', () async {
-    final repository = GroupCRevisionCourseRepository(
-      firestore: FakeFirebaseFirestore(),
-    );
+    final firestore = FakeFirebaseFirestore();
+    final repository = GroupCRevisionCourseRepository(firestore: firestore);
     final access = GroupCContentAccess(enrollmentRepository: repository);
 
     expect(await access.canAccessPaidContent('student'), isFalse);
     await repository.startCourse('student');
+    expect(await access.canAccessPaidContent('student'), isFalse);
+    await firestore
+        .collection('entitlements')
+        .doc('student_$kMissionBatchId')
+        .set({'uid': 'student', 'batchId': kMissionBatchId, 'unlocked': true});
     expect(await access.canAccessPaidContent('student'), isTrue);
   });
 
@@ -150,7 +154,18 @@ void main() {
       await studentRef
           .collection('revisionCourses')
           .doc(kGroupCRevisionCourseId)
-          .set({'courseId': kGroupCRevisionCourseId});
+          .set({
+            'courseId': kGroupCRevisionCourseId,
+            'startedAt': '2026-12-01T00:00:00.000',
+          });
+      await firestore
+          .collection('entitlements')
+          .doc('enrolled-user_$kMissionBatchId')
+          .set({
+            'uid': 'enrolled-user',
+            'batchId': kMissionBatchId,
+            'unlocked': true,
+          });
 
       for (var i = 0; i < 25; i++) {
         await repository.consumeQuery('enrolled-user', now: date);

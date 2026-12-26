@@ -83,7 +83,7 @@ class _AiTeacherClassroomScreenState extends State<AiTeacherClassroomScreen> {
         widget.teachingSubject ??
         detectMpscTeachingSubject(seed, hint: widget.subjectTitle);
     _topicCtrl.addListener(_onTopicChanged);
-    if (!enableAiVideoFeature) return;
+    if (!enableAiVideoFeature || !kEnablePaidAiDoubtAndTranslate) return;
     if ((widget.autoTeachChapter || seed.trim().isNotEmpty) &&
         seed.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -123,6 +123,7 @@ class _AiTeacherClassroomScreenState extends State<AiTeacherClassroomScreen> {
   }
 
   Future<void> _generate({bool forceNew = false}) async {
+    if (!kEnablePaidAiDoubtAndTranslate) return;
     _commitTopicInput();
     final topic = _topicCtrl.text.trim();
     aiChapterLog('ui_topic_input', {'topic': topic});
@@ -337,6 +338,7 @@ class _AiTeacherClassroomScreenState extends State<AiTeacherClassroomScreen> {
   /// Retries only the failed voice stage. The generated lesson stays visible
   /// and is not charged/regenerated again because of a transient TTS failure.
   Future<void> _retryNarration() async {
+    if (!kEnablePaidAiDoubtAndTranslate) return;
     final lesson = _lesson;
     final topic = _topicCtrl.text.trim();
     if (_busy || lesson == null || topic.isEmpty) return;
@@ -409,6 +411,14 @@ class _AiTeacherClassroomScreenState extends State<AiTeacherClassroomScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!kEnablePaidAiDoubtAndTranslate) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(kAiToolsPausedMessage, textAlign: TextAlign.center),
+        ),
+      );
+    }
     if (!enableAiVideoFeature) return const SizedBox.shrink();
     final lesson = _lesson;
     return Scaffold(

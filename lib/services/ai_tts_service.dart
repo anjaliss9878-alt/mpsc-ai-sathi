@@ -164,6 +164,7 @@ class AiTtsService {
     String? voiceId,
     String? modelId,
   }) async {
+    requireAiToolsEnabled();
     final script = text.trim();
     if (script.isEmpty) {
       throw const AiTtsException('Empty lesson script', statusCode: 400);

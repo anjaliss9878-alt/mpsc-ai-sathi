@@ -106,7 +106,7 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
     }
     if (!pyqSnapshot.hasData) return const LoadingState();
     final visible = pyqSnapshot.data!
-        .where((item) => item.isStudentVisible)
+        .where((item) => item.isStudentVisible && item.isFree)
         .toList();
     if (visible.isEmpty) {
       return EmptyState(
@@ -234,7 +234,7 @@ class _FreePyqBatchScreenState extends State<FreePyqBatchScreen> {
     }
     if (!snapshot.hasData) return const LoadingState();
     final videos = snapshot.data!
-        .where((item) => item.isStudentVisible)
+        .where((item) => item.isStudentVisible && item.isFree)
         .toList();
     if (videos.isEmpty) {
       return EmptyState(
@@ -558,54 +558,48 @@ class _FreePyqQuizScreenState extends State<FreePyqQuizScreen> {
           selectedIndex: _selectedAnswers[index],
         ),
     ];
-    late final bool hasPaidAccess;
+    bool? hasPaidAccess;
     try {
       hasPaidAccess =
           await (widget.canAccessPaidContent ??
-              groupCContentAccess.canAccessPaidContent)(widget.uid);
+                  groupCContentAccess.canAccessPaidContent)(widget.uid)
+              .timeout(const Duration(seconds: 10));
+    } catch (error) {
+      debugPrint('Could not verify course access: ${error.runtimeType}');
+    }
+    try {
+      final scoredAnswers = answers.where(
+        (answer) => !answer.item.isCancelled,
+      );
+      await (widget.testResultRepository ?? TestResultRepository.instance)
+          .savePracticeAttempt(
+            title: widget.set.title,
+            kind: 'pyq',
+            subjectId: widget.set.questions.first.subjectId,
+            questionResults: [
+              for (final answer in scoredAnswers)
+                QuestionResult(
+                  question: answer.item.marathiQuestion,
+                  options: answer.item.marathiOptions,
+                  correctIndex: answer.item.correctIndex,
+                  selectedIndex: answer.selectedIndex,
+                  explanation: answer.item.marathiExplanation,
+                  subjectId: answer.item.subjectId,
+                  subjectTitle: answer.item.subject,
+                  chapterId: answer.item.chapterId,
+                  examYear: answer.item.year,
+                ),
+            ],
+          ).timeout(const Duration(seconds: 10));
     } catch (error) {
       if (!mounted) return;
-      setState(() => _submitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not verify course access: $error')),
-      );
-      return;
-    }
-    if (hasPaidAccess) {
-      try {
-        final scoredAnswers = answers.where(
-          (answer) => !answer.item.isCancelled,
-        );
-        await (widget.testResultRepository ?? TestResultRepository.instance)
-            .savePracticeAttempt(
-              title: widget.set.title,
-              kind: 'pyq',
-              subjectId: widget.set.questions.first.subjectId,
-              questionResults: [
-                for (final answer in scoredAnswers)
-                  QuestionResult(
-                    question: answer.item.marathiQuestion,
-                    options: answer.item.marathiOptions,
-                    correctIndex: answer.item.correctIndex,
-                    selectedIndex: answer.selectedIndex,
-                    explanation: answer.item.marathiExplanation,
-                    subjectId: answer.item.subjectId,
-                    subjectTitle: answer.item.subject,
-                    chapterId: answer.item.chapterId,
-                    examYear: answer.item.year,
-                  ),
-              ],
-            );
-      } catch (error) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Your result is ready, but Mistake Book saving failed: $error',
-            ),
+        SnackBar(
+          content: Text(
+            'Your result is ready, but Mistake Book saving could not be confirmed: $error',
           ),
-        );
-      }
+        ),
+      );
     }
     if (!mounted) return;
     await Navigator.of(context).pushReplacement(
@@ -724,7 +718,7 @@ class FreePyqResultScreen extends StatelessWidget {
 
   final String title;
   final List<FreePyqAnswer> answers;
-  final bool hasPaidAccess;
+  final bool? hasPaidAccess;
 
   int get _scoredCount =>
       answers.where((answer) => !answer.item.isCancelled).length;
@@ -777,7 +771,14 @@ class FreePyqResultScreen extends StatelessWidget {
               ),
             ),
           ),
-          if (!hasPaidAccess) ...[
+          if (hasPaidAccess == null) ...[
+            const SizedBox(height: 8),
+            const CourseText(
+              'कोर्स प्रवेश तपासता आला नाही. इंटरनेट तपासून पुन्हा प्रयत्न करा.',
+              english: 'Course access could not be verified. Check your connection and retry.',
+            ),
+          ],
+          if (hasPaidAccess == false) ...[
             const SizedBox(height: 8),
             Card(
               color: const Color(0xFFFFF5D6),
@@ -793,8 +794,8 @@ class FreePyqResultScreen extends StatelessWidget {
                     CourseLanguageBuilder(
                       builder: (_) => Text(
                         courseLanguageController.isEnglish
-                            ? 'You missed $_wrongCount questions — enrollment opens 22 December: save all of them in the Auto Mistake Book and unlock the 30-day smart planner, printable notes and weakness tracker.'
-                            : 'तुमचे $_wrongCount प्रश्न चुकले आहेत — नोंदणी २२ डिसेंबरपासून सुरू होत आहे: हे सर्व प्रश्न ऑटो मिस्टेक बुकमध्ये सेव्ह करण्यासाठी आणि ३० दिवसांचा स्मार्ट प्लॅनर, प्रिंटेबल नोट्स व वीकनेस ट्रॅकर अनलॉक करण्यासाठी जॉईन करा.',
+                            ? 'You missed $_wrongCount questions — join today to unlock the 30-day smart planner and printable notes.'
+                            : 'तुमचे $_wrongCount प्रश्न चुकले आहेत — ३० दिवसांचा स्मार्ट प्लॅनर आणि प्रिंटेबल नोट्स अनलॉक करण्यासाठी आजच जॉईन करा.',
                         style: const TextStyle(
                           color: AppColors.navy,
                           fontWeight: FontWeight.w600,

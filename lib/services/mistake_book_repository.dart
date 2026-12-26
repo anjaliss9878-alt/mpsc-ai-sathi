@@ -12,6 +12,9 @@ class MistakeBookItem {
     required this.correctIndex,
     required this.lastSelectedIndex,
     required this.explanation,
+    this.questionEn = '',
+    this.optionsEn = const [],
+    this.explanationEn = '',
     required this.subjectId,
     required this.subjectName,
     required this.examYear,
@@ -26,6 +29,9 @@ class MistakeBookItem {
   final int correctIndex;
   final int? lastSelectedIndex;
   final String explanation;
+  final String questionEn;
+  final List<String> optionsEn;
+  final String explanationEn;
   final String subjectId;
   final String subjectName;
   final int? examYear;
@@ -44,6 +50,11 @@ class MistakeBookItem {
       correctIndex: (data['correctIndex'] as num).toInt(),
       lastSelectedIndex: (data['lastSelectedIndex'] as num?)?.toInt(),
       explanation: data['explanation'] as String? ?? '',
+      questionEn: data['questionEn'] as String? ?? '',
+      optionsEn: (data['optionsEn'] is List)
+          ? List<String>.from(data['optionsEn'] as List)
+          : const <String>[],
+      explanationEn: data['explanationEn'] as String? ?? '',
       subjectId: data['subjectId'] as String? ?? '',
       subjectName: data['subjectName'] as String? ?? '',
       examYear: (data['examYear'] as num?)?.toInt(),
@@ -149,6 +160,9 @@ class MistakeBookRepository {
             'correctIndex': q.correctIndex,
             'lastSelectedIndex': q.selectedIndex,
             'explanation': q.explanation?.isNotEmpty == true ? q.explanation : (old?['explanation'] ?? ''),
+            'questionEn': q.questionEn,
+            'optionsEn': q.optionsEn,
+            'explanationEn': q.explanationEn,
             'subjectId': resolvedSubjectId,
             'subjectName': resolvedSubjectName,
             'examYear': q.examYear ?? old?['examYear'],

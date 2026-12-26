@@ -14,10 +14,18 @@ service firebase.storage {
     }
 
     function isPremiumStudent() {
-      return isSignedIn() && (
-        !firestore.exists(/databases/(default)/documents/students/$(request.auth.uid)) ||
-        firestore.get(/databases/(default)/documents/students/$(request.auth.uid)).data.get('isPremium', true) == true
-      );
+      let entitlementId = request.auth.uid + '_mission-24-jan-99';
+      let entitlement = /databases/(default)/documents/entitlements/$(entitlementId);
+      let enrollment = /databases/(default)/documents/students/$(request.auth.uid)/revisionCourses/mpsc_group_c_revision_40_day;
+      return isSignedIn()
+        && firestore.exists(entitlement)
+        && firestore.get(entitlement).data.get('uid', '') == request.auth.uid
+        && firestore.get(entitlement).data.get('batchId', '') == 'mission-24-jan-99'
+        && firestore.get(entitlement).data.get('unlocked', false) == true
+        && firestore.get(entitlement).data.get('status', 'PAID') == 'PAID'
+        && firestore.exists(enrollment)
+        && firestore.get(enrollment).data.get('startedAt', null) is string
+        && firestore.get(enrollment).data.get('status', 'PAID') == 'PAID';
     }
 
     function isAdmin() {
@@ -34,17 +42,27 @@ service firebase.storage {
       allow write: if isAdmin();
     }
 
-    // Original notes PDFs. Writes stay admin-only (never public write).
-    // Students may READ bytes only when signed in. Unpublished drafts are
-    // hidden by Firestore `notes.published` / student streams — Storage
-    // cannot map `notes/{fileName}` to a published note without a redesign.
+    // Classification lives on the object, and only admins can write it.
+    // Legacy unclassified objects require Group C entitlement. Content must
+    // be classified by a trusted admin: contentGroup=group_b/other, or
+    // contentGroup=group_c with access=free for explicitly free Group C.
     match /notes/{fileName} {
-      allow read: if isSignedIn();
+      allow read: if isSignedIn() && (
+        resource.metadata.get('contentGroup', '') in ['group_b', 'other']
+        || (resource.metadata.get('contentGroup', '') == 'group_c'
+          && resource.metadata.get('access', '') == 'free')
+        || isPremiumStudent()
+        || isAdmin()
+      );
       allow write: if isAdmin();
     }
 
     match /group_c_notes/{subjectId}/{noteId}/{fileName} {
-      allow read: if isSignedIn();
+      allow read: if isSignedIn() && (
+        resource.metadata.get('access', '') == 'free'
+        || isPremiumStudent()
+        || isAdmin()
+      );
       allow write: if isAdmin();
     }
 
@@ -71,12 +89,14 @@ service firebase.storage {
       allow write: if isAdmin();
     }
 
-    // Premium AI Classroom MP4s. Signed-in students with isPremium != false.
+    // Premium AI Classroom MP4s require an explicit trusted entitlement.
     match /videos/ai_lessons/{fileName} {
-      allow read: if isPremiumStudent();
-      allow write: if isSignedIn()
+      // Storage permits only two distinct Firestore documents per evaluation;
+      // an admin fallback can therefore exceed that limit after these checks.
+      allow read: if isSignedIn() && (isPremiumStudent() || isAdmin());
+      allow write: if isAdmin() || (isSignedIn()
         && request.resource.size < 120 * 1024 * 1024
-        && request.resource.contentType.matches('video/.*');
+        && request.resource.contentType.matches('video/.*'));
     }
 
     match /thumbnails/{fileName} {
@@ -92,12 +112,10 @@ service firebase.storage {
         && request.resource.size < 20 * 1024 * 1024;
     }
 
-    // AI Video Lesson Engine — topic-keyed MP4 cache (any dynamic topic).
-    // Signed-in students may read/write rendered lessons so generation can
-    // cache without an admin round-trip. Object names are opaque hashes.
-    match /ai_videos/{fileName} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn()
+    // AI Video Lesson Engine — each account has its own topic-keyed cache.
+    match /ai_videos/{uid}/{fileName} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow write: if isSignedIn() && request.auth.uid == uid
         && request.resource.size < 120 * 1024 * 1024
         && request.resource.contentType.matches('video/.*');
     }

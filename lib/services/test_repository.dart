@@ -9,9 +9,11 @@ import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 /// Reads/writes Mock Test / CBT papers in Firestore at `tests/{id}`.
 class TestRepository {
   TestRepository({FirebaseFirestore? firestore})
-    : _firestore = firestore ?? FirebaseFirestore.instance;
+    : _firestore = firestore ?? FirebaseFirestore.instance,
+      _crashCourseRepository = CrashCourseRepository(firestore: firestore);
 
   final FirebaseFirestore _firestore;
+  final CrashCourseRepository _crashCourseRepository;
 
   static const String collection = 'tests';
 
@@ -79,92 +81,29 @@ class TestRepository {
   }
 
   Stream<List<TestItem>> _watchStudentVisible(bool Function(TestItem t) extra) {
-    return Stream.multi((controller) {
-      StreamSubscription<List<TestItem>>? sub;
-      var usingFallback = false;
-
-      List<TestItem> filter(List<TestItem> all) =>
-          all.where((t) => t.isStudentVisible && extra(t)).toList();
-
-      void listenPublished({required bool requirePublishedStatus}) {
-        Query<Map<String, dynamic>> query = _ref.where(
-          'published',
-          isEqualTo: true,
-        );
-        if (requirePublishedStatus) {
-          query = query.where('status', isEqualTo: 'published');
-        }
-        sub = query
-            .snapshots()
-            .map((snap) {
-              final items =
-                  snap.docs
-                      .map(
-                        (d) => _normalizeGroupCTest(
-                          TestItem.fromMap(d.data(), d.id),
-                        ),
-                      )
-                      .toList()
-                    ..sort((a, b) => a.order.compareTo(b.order));
-              return filter(items);
-            })
-            .listen(
-              controller.add,
-              onError: (Object error, StackTrace stackTrace) {
-                if (!usingFallback &&
-                    !requirePublishedStatus &&
-                    error.toString().contains('permission-denied')) {
-                  usingFallback = true;
-                  sub?.cancel();
-                  listenPublished(requirePublishedStatus: true);
-                  return;
-                }
-                controller.addError(error, stackTrace);
-              },
-              onDone: controller.close,
-            );
-      }
-
-      sub = _ref
-          .snapshots()
-          .map(
-            (snap) => filter(
-              snap.docs
+    return _crashCourseRepository
+        .watchAccessibleDocuments(_ref, requireWorkflow: true)
+        .map((documents) {
+          final items =
+              documents
                   .map(
-                    (d) => _normalizeGroupCTest(
-                      TestItem.fromMap(d.data(), d.id),
+                    (document) => _normalizeGroupCTest(
+                      TestItem.fromMap(document.data(), document.id),
                     ),
                   )
+                  .where((test) => test.isStudentVisible && extra(test))
                   .toList()
-                ..sort((a, b) => a.order.compareTo(b.order)),
-            ),
-          )
-          .listen(
-            controller.add,
-            onError: (Object error, StackTrace stackTrace) {
-              if (!usingFallback &&
-                  error.toString().contains('permission-denied')) {
-                usingFallback = true;
-                sub?.cancel();
-                listenPublished(requirePublishedStatus: false);
-                return;
-              }
-              controller.addError(error, stackTrace);
-            },
-            onDone: controller.close,
-          );
-      controller.onCancel = () async {
-        await sub?.cancel();
-      };
-    });
+                ..sort((a, b) => a.order.compareTo(b.order));
+          return items;
+        });
   }
 
   TestItem _normalizeGroupCTest(TestItem test) {
     final normalizedExamId = test.examId.trim().toLowerCase();
-    final normalizedTarget = test.targetGroup
-        .trim()
-        .toLowerCase()
-        .replaceAll(RegExp(r'[\s_-]'), '');
+    final normalizedTarget = test.targetGroup.trim().toLowerCase().replaceAll(
+      RegExp(r'[\s_-]'),
+      '',
+    );
     final subjectIds = [
       test.subjectId,
       for (final question in test.questions) question.subjectId,

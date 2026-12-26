@@ -29,10 +29,11 @@ class _PlayCourseOfferState extends State<PlayCourseOffer> {
   }
 
   void _changed() {
-    if (_verifiedCount != _service.verifiedCount) {
-      _verifiedCount = _service.verifiedCount;
+    final count = _service.verifiedCount;
+    if (count > _verifiedCount) {
       widget.onVerified?.call();
     }
+    _verifiedCount = count;
   }
 
   @override

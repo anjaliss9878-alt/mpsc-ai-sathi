@@ -13,9 +13,7 @@ import 'package:mpsc_combine_ai/utils/student_media.dart' show youtubeVideoId;
 class PyqVideoRepository {
   PyqVideoRepository({FirebaseFirestore? firestore})
     : _firestore = firestore ?? FirebaseFirestore.instance,
-      _course = CrashCourseRepository(
-        firestore: firestore ?? FirebaseFirestore.instance,
-      );
+      _course = CrashCourseRepository(firestore: firestore);
 
   final FirebaseFirestore _firestore;
   final CrashCourseRepository _course;
@@ -36,33 +34,36 @@ class PyqVideoRepository {
   Stream<List<PyqVideoItem>> _legacy() =>
       combineLatestLists([
             for (final subject in groupCCrashCourseSubjects)
-              _course.pyqVideos(subject.id).snapshots().map((snapshot) {
-                final items = <PyqVideoItem>[];
-                for (final doc in snapshot.docs) {
-                  final data = doc.data();
-                  final title = (data['title'] as String? ?? '').trim();
-                  final url = (data['videoUrl'] as String? ?? '').trim();
-                  if (title.isEmpty || url.isEmpty) continue;
-                  final storedSubject = (data['subject'] as String? ?? '')
-                      .trim();
-                  items.add(
-                    PyqVideoItem(
-                      id: doc.id,
-                      title: title,
-                      subject: storedSubject.isNotEmpty
-                          ? storedSubject
-                          : subject.title,
-                      subjectId: subject.id,
-                      year: (data['year'] as num?)?.toInt(),
-                      description: data['summary'] as String? ?? '',
-                      videoUrl: url,
-                      isFreePreview: data['isFreePreview'] == true,
-                      legacySubjectId: subject.id,
-                    ),
-                  );
-                }
-                return items;
-              }),
+              _course
+                  .watchAccessibleDocuments(_course.pyqVideos(subject.id))
+                  .map((documents) {
+                    final items = <PyqVideoItem>[];
+                    for (final doc in documents) {
+                      final data = doc.data();
+                      final title = (data['title'] as String? ?? '').trim();
+                      final url = (data['videoUrl'] as String? ?? '').trim();
+                      if (title.isEmpty || url.isEmpty) continue;
+                      final storedSubject = (data['subject'] as String? ?? '')
+                          .trim();
+                      items.add(
+                        PyqVideoItem(
+                          id: doc.id,
+                          title: title,
+                          subject: storedSubject.isNotEmpty
+                              ? storedSubject
+                              : subject.title,
+                          subjectId: subject.id,
+                          year: (data['year'] as num?)?.toInt(),
+                          description: data['summary'] as String? ?? '',
+                          videoUrl: url,
+                          isFreePreview: data['isFreePreview'] == true,
+                          isFreeDemo: data['isFreeDemo'] == true,
+                          legacySubjectId: subject.id,
+                        ),
+                      );
+                    }
+                    return items;
+                  }),
           ])
           .map((groups) => [for (final group in groups) ...group])
           .handleError((Object _) {});
@@ -86,12 +87,11 @@ class PyqVideoRepository {
 
   /// Student view: published shared videos plus every legacy course video.
   Stream<List<PyqVideoItem>> watchPublished() => combineLatest2(
-    _ref
-        .where('published', isEqualTo: true)
-        .snapshots()
+    _course
+        .watchAccessibleDocuments(_ref, requireWorkflow: true)
         .map(
-          (snapshot) => [
-            for (final doc in snapshot.docs)
+          (documents) => [
+            for (final doc in documents)
               PyqVideoItem.fromMap(doc.data(), doc.id),
           ].where((item) => item.isStudentVisible).toList(),
         ),
@@ -100,7 +100,7 @@ class PyqVideoRepository {
   );
 
   Future<String> add(PyqVideoItem item) async {
-    final document = await _ref.add(item.toMap());
+    final document = await _ref.add(_studentMap(item));
     return document.id;
   }
 
@@ -118,7 +118,7 @@ class PyqVideoRepository {
       }, SetOptions(merge: true));
       return;
     }
-    await _ref.doc(item.id).set(item.toMap(), SetOptions(merge: true));
+    await _ref.doc(item.id).set(_studentMap(item), SetOptions(merge: true));
   }
 
   Future<void> setFreePreview(PyqVideoItem item, bool value) => item.isLegacy
@@ -140,6 +140,22 @@ class PyqVideoRepository {
   Future<void> deleteItem(PyqVideoItem item) => item.isLegacy
       ? _course.deleteVideo(item.legacySubjectId, item.id)
       : delete(item.id);
+
+  Map<String, dynamic> _studentMap(PyqVideoItem item) {
+    final isGroupC = groupCCrashCourseSubjects.any(
+      (subject) =>
+          subject.id == item.subjectId ||
+          subject.pyqSubjectIds.contains(item.subjectId),
+    );
+    return {
+      ...item.toMap(),
+      if (isGroupC) ...{
+        'targetGroup': 'groupC',
+        'groupId': 'groupC',
+        'examId': 'mpsc_group_c_prelims',
+      },
+    };
+  }
 }
 
 final PyqVideoRepository pyqVideoRepository = PyqVideoRepository();

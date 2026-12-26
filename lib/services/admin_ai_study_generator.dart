@@ -4,6 +4,7 @@ import 'package:mpsc_combine_ai/models/flashcard_item.dart';
 import 'package:mpsc_combine_ai/models/rag_study_pack.dart';
 import 'package:mpsc_combine_ai/models/smart_trick_item.dart';
 import 'package:mpsc_combine_ai/rag/rag_text.dart';
+import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/gemini_rest_client.dart';
 import 'package:mpsc_combine_ai/services/rag_grounded_learning_service.dart';
 import 'package:mpsc_combine_ai/utils/json_list.dart';
@@ -95,6 +96,7 @@ class AdminAiStudyGenerator {
     required String chapterId,
     required String topicId,
   }) async {
+    requireAiToolsEnabled();
     final n = count.clamp(1, 20);
     final topicLabel = [
       if (subjectTitle.isNotEmpty) subjectTitle,
@@ -137,6 +139,7 @@ class AdminAiStudyGenerator {
     required String chapterId,
     required String topicId,
   }) async {
+    requireAiToolsEnabled();
     final n = count.clamp(1, 10);
     final topicLabel = [
       if (subjectTitle.isNotEmpty) subjectTitle,

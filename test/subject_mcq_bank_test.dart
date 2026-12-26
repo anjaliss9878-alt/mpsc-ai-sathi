@@ -17,7 +17,7 @@ class _MemoryMcqRepository extends Fake implements McqRepository {
   Stream<List<McqItem>> watchPublished() => Stream.value(items);
 }
 
-McqItem _question(int index) => McqItem(
+McqItem _question(int index, {bool isFreePreview = false}) => McqItem(
   id: 'question-$index',
   setTitle: 'Uploaded set ${index ~/ 25 + 1}',
   subject: 'Polity',
@@ -29,6 +29,7 @@ McqItem _question(int index) => McqItem(
   order: index,
   subjectId: 'group_c_starter_polity',
   examId: kGroupCPrelimsExamId,
+  isFreePreview: isFreePreview,
 );
 
 void main() {
@@ -74,6 +75,8 @@ void main() {
           ),
           examId: kGroupCPrelimsExamId,
           repository: _MemoryMcqRepository(bank),
+          uid: 'student',
+          canAccessPaidContent: (_) async => true,
         ),
       ),
     );
@@ -94,5 +97,32 @@ void main() {
     await tester.drag(find.byType(Scrollable).last, const Offset(0, 2000));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('quick-random-25')), findsOneWidget);
+  });
+
+  testWidgets('unpaid students see only explicitly free course questions', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SubjectMcqBankScreen(
+          subject: const SubjectItem(
+            id: 'polity',
+            title: 'Polity',
+            subtitle: '',
+            iconName: 'book',
+            order: 0,
+          ),
+          examId: kGroupCPrelimsExamId,
+          repository: _MemoryMcqRepository([
+            _question(1, isFreePreview: true),
+            _question(2),
+          ]),
+          uid: 'student',
+          canAccessPaidContent: (_) async => false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1 MCQs · 1 practice sets'), findsOneWidget);
   });
 }

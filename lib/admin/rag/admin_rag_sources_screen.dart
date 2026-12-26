@@ -12,6 +12,7 @@ import 'package:mpsc_combine_ai/models/rag_source.dart';
 import 'package:mpsc_combine_ai/rag/rag_domain.dart';
 import 'package:mpsc_combine_ai/rag/rag_exceptions.dart';
 import 'package:mpsc_combine_ai/rag/rag_management.dart';
+import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/services/audit_log_repository.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/rag_chunk_repository.dart';
@@ -50,6 +51,10 @@ class _AdminRagSourcesScreenState extends State<AdminRagSourcesScreen> {
   }
 
   Future<void> _index(RagSource source, {required bool force}) async {
+    if (!kEnablePaidAiDoubtAndTranslate) {
+      showAdminMessage(context, kAiToolsPausedMessage);
+      return;
+    }
     if (_busy.contains(source.id)) return;
     final issues = ragIndexMetadataIssues(source);
     if (issues.isNotEmpty) {
@@ -85,6 +90,7 @@ class _AdminRagSourcesScreenState extends State<AdminRagSourcesScreen> {
   Future<void> _retry(RagSource source) => _index(source, force: true);
 
   void _resumeInterruptedIndexing(List<RagSource> items) {
+    if (!kEnablePaidAiDoubtAndTranslate) return;
     for (final source in items) {
       if (source.status != RagSourceStatus.processing) {
         _resumed.remove(source.id);

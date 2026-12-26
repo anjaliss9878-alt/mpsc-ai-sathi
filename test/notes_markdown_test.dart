@@ -13,6 +13,37 @@ import 'package:mpsc_combine_ai/services/crash_course_repository.dart';
 import 'package:mpsc_combine_ai/widgets/notes_markdown.dart';
 
 void main() {
+  test('single-column data tables remain tables', () {
+    const table = '| MPSC COMBINE |\n| --- |\n| Next row |\n';
+    expect(prepareNotesMarkdown(table), table);
+  });
+
+  testWidgets('single-cell note headers wrap without hiding the title', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const heading =
+        'MPSC COMBINE GROUP C - INDIAN POLITY CHAPTER ONE NOTES';
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: EdgeInsets.all(24),
+            child: NotesMarkdown(
+              data: '| $heading |\n| --- |\n',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(heading), findsOneWidget);
+    expect(tester.getSize(find.text(heading)).height, greaterThan(30));
+    expect(find.byType(Table), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('long DOCX survives import, Firestore and complete rendering', (
     tester,
   ) async {

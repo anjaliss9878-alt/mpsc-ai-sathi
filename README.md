@@ -7,11 +7,12 @@ A new Flutter project.
 The Home offer and the Mission 30-Day Plan use the same web-only Cashfree flow.
 The crash-course browser and paid-content lock screens also show this ₹99
 checkout offer. "View syllabus / Free preview" only opens the course browser;
-it does not grant paid access. Free PYQ practice is unchanged.
+it does not grant paid access. Free PYQ attempts are saved for signed-in users.
 Production access has no testing override; tests inject access callbacks or
 seed enrollment and entitlement records.
-Checkout redirects in the current tab (`_self`); Android/iOS keep the no-op
-enrollment stub. A mobile-OTP customer does not need an email for checkout;
+Checkout redirects in the current tab (`_self`). Android uses Google Play
+Billing for the same ₹99 course; iOS keeps the no-op enrollment stub.
+A mobile-OTP customer does not need an email for checkout;
 internal mobile-login email aliases are not sent as customer email addresses.
 
 Set `SITE_URL`, `CASHFREE_ENV`, `CASHFREE_API_VERSION`, `CASHFREE_CLIENT_ID`,
@@ -19,7 +20,8 @@ Set `SITE_URL`, `CASHFREE_ENV`, `CASHFREE_API_VERSION`, `CASHFREE_CLIENT_ID`,
 `FIREBASE_PRIVATE_KEY` in Netlify Functions environment settings, never in
 Flutter defines. Mode accepts `sandbox` or `production` without case/whitespace
 sensitivity. The private key accepts real or escaped newlines and surrounding
-quotes. Keep Sandbox credentials paired with Sandbox mode.
+quotes. `CASHFREE_ENV` is required; there is no default mode. Keep Sandbox
+credentials paired with Sandbox mode.
 
 Checkout failures stay visible below the button and in a high-contrast SnackBar.
 For support, report only the displayed error code and HTTP status, not tokens
@@ -27,8 +29,44 @@ or credentials. Backend logs omit raw provider/SDK errors and response bodies.
 After deploying, test with a fresh non-enrolled student in a private browser
 session and use Cashfree's documented Sandbox payment details.
 
+Paid content and Storage metadata must be classified before deploying updated
+rules; unclassified legacy content fails closed. Existing Firebase Storage
+download-token URLs can bypass Storage rules and require separate revocation
+and a protected delivery mechanism.
+
 Run the backend regression tests with
 `node --test test\mission_payment_functions_test.js`.
+
+### Google Play purchase recovery
+
+After Firebase initializes, every authenticated session (including app startup)
+refreshes the UID's entitlement and enrollment from Firestore and silently
+restores Google Play purchases on Android. Manual Restore uses the same server
+verification endpoint. An unavailable store never removes saved access.
+An already-owned Play response also starts a restore automatically.
+If Play cannot launch a purchase, the app also checks for an existing purchase.
+
+`verify-play-purchase` verifies and acknowledges the purchase with Google Play
+before atomically saving `courseId`, `isPurchased`, `purchaseToken`, `orderId`,
+`playOrderId`, and `purchasedAt` in `entitlements/{uid}_mission-24-jan-99`,
+with matching metadata in `students/{uid}/revisionCourses/{courseId}`.
+The same transaction merges `hasGroupCCourse` and `activeCourses` into
+`users/{uid}` and writes `users/{uid}/entitlements/{productId}`. The Home card
+listens to the user document for live access updates. These purchase fields are
+backend-owned; account deletion removes personal profile fields while retaining
+the purchase records.
+Restore preserves the original purchase timestamp and course start date.
+Tokens remain bound to one Firebase UID; phone/password login must use the
+existing linked account, not a new account with a different UID.
+
+Logout only signs out Firebase and clears in-memory billing session state.
+It does not delete entitlements, enrollment, profiles, or
+`students/{uid}/mistakeBook`. Entitlement writes remain backend-only and student
+reads remain restricted to their own UID.
+
+Deploy the updated Netlify function and Android app together. Run regressions:
+`node --test test\verify_play_purchase_test.js` and
+`flutter test test\play_billing_service_test.dart test\auth_service_delete_account_test.dart`.
 
 ## Student authentication
 

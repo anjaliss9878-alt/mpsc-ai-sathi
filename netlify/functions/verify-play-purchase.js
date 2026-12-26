@@ -95,6 +95,8 @@ async function grantPurchase(firestore, tokenRef, uid, orderId, playOrderId, pur
   const enrollmentRef = firestore.collection('students').doc(uid)
     .collection('revisionCourses').doc(REVISION_COURSE_ID);
   const entitlementRef = firestore.collection('entitlements').doc(`${uid}_${BATCH_ID}`);
+  const userRef = firestore.collection('users').doc(uid);
+  const userEntitlementRef = userRef.collection('entitlements').doc(PRODUCT_ID);
   const paymentRef = firestore.collection('payments').doc(orderId);
   const timestamp = firebaseAdmin().firestore.FieldValue.serverTimestamp();
 
@@ -109,6 +111,14 @@ async function grantPurchase(firestore, tokenRef, uid, orderId, playOrderId, pur
     const hasStart = enrollment && typeof enrollment.startedAt === 'string' &&
       Number.isFinite(Date.parse(enrollment.startedAt));
     const entitlement = entitlementSnap.exists ? entitlementSnap.data() : null;
+    const purchasedAt = entitlement?.purchasedAt || entitlement?.paidAt || timestamp;
+    tx.set(userRef, {
+      hasGroupCCourse: true,
+      activeCourses: firebaseAdmin().firestore.FieldValue.arrayUnion(PRODUCT_ID),
+    }, { merge: true });
+    tx.set(userEntitlementRef, {
+      uid, productId: PRODUCT_ID, status: 'PAID', unlocked: true, purchasedAt,
+    }, { merge: true });
     if (tokenSnap.data().status === 'PAID' && hasStart &&
         enrollment.status === 'PAID' && enrollment.isPurchased === true &&
         enrollment.purchaseToken === purchaseToken &&
@@ -116,7 +126,6 @@ async function grantPurchase(firestore, tokenRef, uid, orderId, playOrderId, pur
         entitlement.status === 'PAID' && entitlement.unlocked === true &&
         entitlement.courseId === REVISION_COURSE_ID && entitlement.isPurchased === true &&
         entitlement.purchaseToken === purchaseToken && entitlement.purchasedAt) return;
-    const purchasedAt = entitlement?.purchasedAt || entitlement?.paidAt || timestamp;
     const purchaseFields = {
       courseId: REVISION_COURSE_ID, isPurchased: true, purchaseToken, orderId,
       playOrderId, purchasedAt,

@@ -66,12 +66,22 @@ void main() {
           'targetGroup': 'groupC',
           'published': true,
           'status': 'published',
+          'isFreePreview': true,
         });
       }
 
       expect((await firestore.collection('subjects').get()).docs, isEmpty);
       final enrollment = GroupCRevisionCourseRepository(firestore: firestore);
       await enrollment.startCourse('student');
+      await firestore
+          .collection('entitlements')
+          .doc('student_mission-24-jan-99')
+          .set({
+            'uid': 'student',
+            'batchId': 'mission-24-jan-99',
+            'unlocked': true,
+            'status': 'PAID',
+          });
 
       await tester.pumpWidget(
         MaterialApp(
@@ -112,8 +122,7 @@ void main() {
       );
 
       await tester.tap(find.text('MCQ सराव बँक (Subject MCQ Bank)'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
       expect(find.byType(SubjectMcqBankScreen), findsOneWidget);
       expect(find.text('500 MCQs · 20 practice sets'), findsOneWidget);
       expect(find.byKey(const ValueKey('quick-random-25')), findsOneWidget);

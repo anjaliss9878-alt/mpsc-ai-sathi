@@ -39,9 +39,7 @@ class GroupCPrelimsStructureResult {
 class NotesRepository {
   NotesRepository({FirebaseFirestore? firestore})
     : _firestore = firestore ?? FirebaseFirestore.instance,
-      _groupCCourse = CrashCourseRepository(
-        firestore: firestore ?? FirebaseFirestore.instance,
-      );
+      _groupCCourse = CrashCourseRepository(firestore: firestore);
 
   final FirebaseFirestore _firestore;
   final CrashCourseRepository _groupCCourse;
@@ -357,56 +355,31 @@ class NotesRepository {
   ///    those rules. Admin writes always set `published` as a bool.
   Stream<List<SubjectItem>> watchPublishedSubjects({String? examId}) {
     if (examId == kGroupCPrelimsExamId) return _watchGroupCSubjects();
-    return Stream.multi((controller) {
-      StreamSubscription<List<SubjectItem>>? sub;
-      var usingFallback = false;
-
-      bool filterSubject(SubjectItem s) {
-        if (!s.published) return false;
-        if (examId == null || examId.isEmpty) return true;
-        return subjectBelongsToExam(s, examId);
-      }
-
-      void listenFallback() {
-        usingFallback = true;
-        sub = _subjectsRef
-            .where('published', isEqualTo: true)
-            .snapshots()
-            .map(_mapSubjectsSnapshot)
-            .listen(
-              (all) => controller.add(all.where(filterSubject).toList()),
-              onError: controller.addError,
-              onDone: controller.close,
-            );
-      }
-
-      sub = watchSubjects().listen(
-        (all) => controller.add(all.where(filterSubject).toList()),
-        onError: (Object error, StackTrace stackTrace) {
-          if (usingFallback) {
-            controller.addError(error, stackTrace);
-            return;
-          }
-          sub?.cancel();
-          listenFallback();
-        },
-        onDone: () {
-          if (!usingFallback) controller.close();
-        },
-      );
-
-      controller.onCancel = () async {
-        await sub?.cancel();
-      };
-    });
+    return _groupCCourse
+        .watchAccessibleDocuments(_subjectsRef)
+        .map(
+          (documents) =>
+              documents
+                  .map(
+                    (document) =>
+                        SubjectItem.fromMap(document.data(), document.id),
+                  )
+                  .where((subject) {
+                    if (!subject.published) return false;
+                    if (examId == null || examId.isEmpty) return true;
+                    return subjectBelongsToExam(subject, examId);
+                  })
+                  .toList()
+                ..sort((a, b) => a.order.compareTo(b.order)),
+        );
   }
 
   Stream<List<SubjectItem>> _watchGroupCSubjects() => combineLatest2(
-    _subjectsRef.snapshots(),
+    _groupCCourse.watchAccessibleDocuments(_subjectsRef),
     _groupCCourse.subjects(),
-    (rootSnapshot, courseSubjects) {
+    (rootDocuments, courseSubjects) {
       final subjects = <String, SubjectItem>{};
-      for (final document in rootSnapshot.docs) {
+      for (final document in rootDocuments) {
         final data = document.data();
         if (data['published'] == false ||
             !_isGroupCSubjectData(document.id, data)) {
@@ -624,7 +597,20 @@ class NotesRepository {
     if (_groupCCourseSubjectFor(subjectId, '') != null) {
       return _watchGroupCChapters(subjectId);
     }
-    return watchChapters(subjectId).map(selectStudentCurriculumChapters);
+    return _groupCCourse
+        .watchAccessibleDocuments(_chaptersRef)
+        .map(
+          (documents) => selectStudentCurriculumChapters(
+            documents
+                .where((document) => document.data()['subjectId'] == subjectId)
+                .map(
+                  (document) =>
+                      ChapterItem.fromMap(document.data(), document.id),
+                )
+                .toList()
+              ..sort((a, b) => a.order.compareTo(b.order)),
+          ),
+        );
   }
 
   Stream<List<ChapterItem>> _watchGroupCChapters(String subjectId) {
@@ -635,9 +621,11 @@ class NotesRepository {
       if (courseSubject != null && courseSubject.id != 'aptitude')
         ...courseSubject.pyqSubjectIds,
     };
-    final root = _chaptersRef.snapshots().map((snapshot) {
+    final root = _groupCCourse.watchAccessibleDocuments(_chaptersRef).map((
+      documents,
+    ) {
       final chapters = <ChapterItem>[];
-      for (final document in snapshot.docs) {
+      for (final document in documents) {
         final data = document.data();
         if (!sourceIds.contains(data['subjectId']) ||
             data['published'] == false ||
@@ -673,7 +661,7 @@ class NotesRepository {
           id: chapter.id,
           subjectId: subjectId,
           title: chapter.title,
-          titleEn: chapter.title,
+          titleEn: chapter.nameEn,
           order: chapter.order,
           examId: kGroupCPrelimsExamId,
           nodeType: 'topic',
@@ -872,10 +860,7 @@ class NotesRepository {
   }
 
   Stream<List<NoteItem>> watchPublishedNotes() {
-    final root = withInitialValue(
-      _watchStudentVisibleNotes((all) => all),
-      const <NoteItem>[],
-    );
+    final root = _watchStudentVisibleNotes((all) => all);
     final course = withInitialValue(
       _groupCCourse.watchAllPublishedNotes().map(
         (notes) => notes.map(_asNoteItem).toList(),
@@ -904,11 +889,13 @@ class NotesRepository {
       chapterId: chapterId,
       topicId: note.chapterId,
       title: note.title,
+      titleEn: note.titleEn,
       description: note.chapterTitle,
       source: 'crashCourses/$groupCCrashCourseId',
       importantPoints: const [],
       revisionSummary: const [],
       contentMarkdown: note.markdown,
+      contentMarkdownEn: note.markdownEn,
       pdfUrl: note.pdfUrl,
       pdfFileName: note.pdfFileName,
       mcqs: [
@@ -933,69 +920,15 @@ class NotesRepository {
   Stream<List<NoteItem>> _watchStudentVisibleNotes(
     List<NoteItem> Function(List<NoteItem> visible) then,
   ) {
-    return Stream.multi((controller) {
-      StreamSubscription<List<NoteItem>>? sub;
-      var usingFallback = false;
-
-      List<NoteItem> visible(List<NoteItem> all) =>
-          then(all.where((n) => n.isStudentVisible).toList());
-
-      void listenPublished({required bool requirePublishedStatus}) {
-        Query<Map<String, dynamic>> query = _notesRef.where(
-          'published',
-          isEqualTo: true,
-        );
-        if (requirePublishedStatus) {
-          query = query.where('status', isEqualTo: 'published');
-        }
-        sub = query
-            .snapshots()
-            .map(
-              (snap) => visible(
-                snap.docs.map((d) => NoteItem.fromMap(d.data(), d.id)).toList(),
-              ),
-            )
-            .listen(
-              controller.add,
-              onError: (Object error, StackTrace stackTrace) {
-                if (!usingFallback &&
-                    !requirePublishedStatus &&
-                    _isPermissionDenied(error)) {
-                  usingFallback = true;
-                  sub?.cancel();
-                  listenPublished(requirePublishedStatus: true);
-                  return;
-                }
-                controller.addError(error, stackTrace);
-              },
-              onDone: controller.close,
-            );
-      }
-
-      sub = _notesRef
-          .snapshots()
-          .map(
-            (snap) => visible(
-              snap.docs.map((d) => NoteItem.fromMap(d.data(), d.id)).toList(),
-            ),
-          )
-          .listen(
-            controller.add,
-            onError: (Object error, StackTrace stackTrace) {
-              if (!usingFallback && _isPermissionDenied(error)) {
-                usingFallback = true;
-                sub?.cancel();
-                listenPublished(requirePublishedStatus: false);
-                return;
-              }
-              controller.addError(error, stackTrace);
-            },
-            onDone: controller.close,
-          );
-      controller.onCancel = () async {
-        await sub?.cancel();
-      };
-    });
+    return _groupCCourse
+        .watchAccessibleDocuments(_notesRef, requireWorkflow: true)
+        .map((documents) {
+          final visible = documents
+              .map((document) => NoteItem.fromMap(document.data(), document.id))
+              .where((note) => note.isStudentVisible)
+              .toList();
+          return then(visible);
+        });
   }
 
   Future<SubjectItem?> getSubject(String subjectId) async {
@@ -1052,8 +985,8 @@ class NotesRepository {
             return note == null ? null : _asNoteItem(note);
           });
     return combineLatest2(
-      withInitialValue(root, null),
-      withInitialValue(course, null),
+      root,
+      course,
       (rootNote, courseNote) => rootNote ?? courseNote,
     );
   }
@@ -1098,21 +1031,16 @@ class NotesRepository {
 
   Future<List<NoteItem>> _studentPublishedNotesOnce() async {
     try {
-      final snap = await _notesRef.where('published', isEqualTo: true).get();
-      return snap.docs
+      final documents = await _groupCCourse
+          .watchAccessibleDocuments(_notesRef, requireWorkflow: true)
+          .first;
+      return documents
           .map((d) => NoteItem.fromMap(d.data(), d.id))
           .where((n) => n.isStudentVisible)
           .toList();
     } catch (error) {
       if (!_isPermissionDenied(error)) rethrow;
-      final snap = await _notesRef
-          .where('published', isEqualTo: true)
-          .where('status', isEqualTo: 'published')
-          .get();
-      return snap.docs
-          .map((d) => NoteItem.fromMap(d.data(), d.id))
-          .where((n) => n.isStudentVisible)
-          .toList();
+      return const [];
     }
   }
 

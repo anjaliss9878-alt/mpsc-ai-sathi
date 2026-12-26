@@ -168,7 +168,7 @@ class _LegalPolicyDetailScreenState extends State<LegalPolicyDetailScreen> {
             OutlinedButton.icon(
               onPressed: () => _openContact(Uri(scheme: 'tel', path: '+919185004694')),
               icon: const Icon(Icons.phone_outlined),
-              label: const Text('Call / WhatsApp: +91 9185004694'),
+              label: const Text('Call: +91 9185004694'),
             ),
           ],
         ],

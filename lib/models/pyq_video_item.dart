@@ -14,6 +14,7 @@ class PyqVideoItem {
     this.published = true,
     this.status = NoteWorkflowStatus.published,
     this.isFreePreview = false,
+    this.isFreeDemo = false,
     this.legacySubjectId = '',
   });
 
@@ -29,6 +30,9 @@ class PyqVideoItem {
   final bool published;
   final NoteWorkflowStatus status;
   final bool isFreePreview;
+  final bool isFreeDemo;
+
+  bool get isFree => isFreePreview || isFreeDemo;
 
   /// Set for videos uploaded earlier under
   /// `crashCourses/group_c/subjects/{legacySubjectId}/pyqVideos/{id}`.
@@ -51,6 +55,7 @@ class PyqVideoItem {
     String? description,
     String? videoUrl,
     bool? isFreePreview,
+    bool? isFreeDemo,
   }) => PyqVideoItem(
     id: id,
     title: title ?? this.title,
@@ -64,6 +69,7 @@ class PyqVideoItem {
     published: published,
     status: status,
     isFreePreview: isFreePreview ?? this.isFreePreview,
+    isFreeDemo: isFreeDemo ?? this.isFreeDemo,
     legacySubjectId: legacySubjectId,
   );
 
@@ -86,6 +92,7 @@ class PyqVideoItem {
       published: published && contentWorkflowPublishedFlag(status),
       status: status,
       isFreePreview: map['isFreePreview'] == true,
+      isFreeDemo: map['isFreeDemo'] == true,
     );
   }
 
@@ -101,6 +108,7 @@ class PyqVideoItem {
     'published': published && contentWorkflowPublishedFlag(status),
     'status': contentWorkflowStatusToString(status),
     'isFreePreview': isFreePreview,
+    'isFreeDemo': isFreeDemo,
     'updatedAt': DateTime.now().toIso8601String(),
   };
 }

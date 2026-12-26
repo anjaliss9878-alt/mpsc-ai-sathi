@@ -484,8 +484,8 @@ class _DailyPlannerTabState extends State<DailyPlannerTab> {
                     leading: const Icon(Icons.flag_rounded),
                     title: const Text(kGroupCRevisionCourseTitle),
                     subtitle: const CourseText(
-                      'मिशन २४ जाने · ३० दिवस · २३ डिसेंबरपासून',
-                      english: 'Mission 24 Jan · 30 days · Starts 23 Dec',
+                      '30 दिवसांचा MPSC Group C क्रॅश कोर्स',
+                      english: '30-Day MPSC Group C Crash Course',
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => Navigator.of(context).push(

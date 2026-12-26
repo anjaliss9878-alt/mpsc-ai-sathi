@@ -95,6 +95,14 @@ void main() {
     final updated = (await repo.watchMcqTests('history').first).single;
     expect(updated.test.title, 'Edited');
     expect(updated.isFreePreview, isTrue);
+    await repo.setMcqTestFreePreview('history', test.id, false);
+    await repo.updateMcqTest(
+      'history',
+      test.copyWith(title: 'Edited again', isFreePreview: true),
+    );
+    final editedAgain = (await repo.watchMcqTests('history').first).single;
+    expect(editedAgain.test.title, 'Edited again');
+    expect(editedAgain.isFreePreview, isFalse);
     await repo.deleteMcqTest('history', test.id);
     expect(await repo.watchMcqTests('history').first, isEmpty);
   });
@@ -142,6 +150,37 @@ void main() {
         service.questionsForExam(kTargetExamGroupCPrelims),
         throwsFormatException,
       );
+    },
+  );
+
+  test(
+    'MCQ normalization preserves explicit exams and supports legacy Group C',
+    () async {
+      final firestore = FakeFirebaseFirestore();
+      final collection = firestore.collection('mcqs');
+      final base = <String, dynamic>{
+        'question': 'Question',
+        'options': ['A', 'B'],
+        'targetGroup': 'groupC',
+        'subjectId': kGroupCPrelimsSubjectIds.first,
+        'published': true,
+      };
+      await collection.doc('wrong').set({
+        ...base,
+        'examId': kGroupBCombinedExamId,
+      });
+      await collection.doc('default').set({...base, 'examId': kDefaultExamId});
+      await collection.doc('legacy').set(base);
+      await collection.doc('alias').set({...base, 'examId': 'group_c'});
+
+      final items = await McqRepository(
+        firestore: firestore,
+      ).watchPublished().first;
+      final byId = {for (final item in items) item.id: item};
+      expect(byId['wrong']!.examId, kGroupBCombinedExamId);
+      expect(byId['default']!.examId, kDefaultExamId);
+      expect(byId['legacy']!.examId, kGroupCPrelimsExamId);
+      expect(byId['alias']!.examId, kGroupCPrelimsExamId);
     },
   );
 }

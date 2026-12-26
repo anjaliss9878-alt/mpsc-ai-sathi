@@ -78,9 +78,23 @@ class AuthService {
     return '${normalizeIndianMobile(mobile).substring(1)}@mpscaisaarthi.app';
   }
 
-  /// Emits the current [User] (or `null` when signed out) — drives
-  /// [AuthGate]'s logged-in/logged-out routing.
+  static bool needsPhonePassword(User user) {
+    final phone = user.phoneNumber;
+    if (phone == null ||
+        !RegExp(r'^\+91[0-9]{10}$').hasMatch(phone) ||
+        user.email != null) {
+      return false;
+    }
+    final providers = user.providerData;
+    return providers.any((provider) => provider.providerId == 'phone') &&
+        providers.every((provider) => provider.providerId == 'phone');
+  }
+
+  /// Emits sign-in state changes for billing and the admin gate.
   Stream<User?> get authStateChanges => _auth.authStateChanges();
+
+  /// Also emits provider changes, such as linking a phone account's password.
+  Stream<User?> get userChanges => _auth.userChanges();
 
   User? get currentUser => _auth.currentUser;
 
@@ -286,6 +300,24 @@ class AuthService {
     }
   }
 
+  Future<bool> canCompletePhoneSignup(String mobile) async {
+    final user = _verifiedPhoneUser(mobile);
+    if (user.email != null ||
+        user.providerData.any((provider) => provider.providerId != 'phone')) {
+      return false;
+    }
+    final profile = await _firestore
+        .collection(ProfileRepository.studentsCollection)
+        .doc(user.uid)
+        .get(const GetOptions(source: Source.server));
+    if (!profile.exists) return true;
+    final data = profile.data();
+    return data != null &&
+        data['name'] == '' &&
+        data['onboardingCompleted'] == false &&
+        data['isBlocked'] != true;
+  }
+
   Future<void> completePhoneSignup({
     required String mobile,
     required String name,
@@ -375,12 +407,23 @@ class AuthService {
       ) async {
         final student = (await transaction.get(profileRef)).data();
         final phone = (await transaction.get(userRef)).data();
+        final hasPhoneProfile = phone != null &&
+            phone.keys.any(
+              (key) => {'role', 'phoneNumber', 'updatedAt'}.contains(key),
+            );
         if (phone != null &&
-            (phone['role'] != 'student' ||
+            ((hasPhoneProfile &&
+                (phone['role'] != 'student' ||
                 phone['phoneNumber'] != user.phoneNumber ||
-                phone['updatedAt'] is! String ||
+                phone['updatedAt'] is! String)) ||
                 phone.keys.any(
-                  (key) => !{'role', 'phoneNumber', 'updatedAt'}.contains(key),
+                  (key) => !{
+                    'role',
+                    'phoneNumber',
+                    'updatedAt',
+                    'hasGroupCCourse',
+                    'activeCourses',
+                  }.contains(key),
                 ))) {
           throw const AuthException(
             'हे खाते सुरक्षितपणे हटवण्यासाठी कृपया सहाय्य टीमशी संपर्क करा.\n'
@@ -388,7 +431,20 @@ class AuthService {
           );
         }
         transaction.delete(profileRef);
-        if (phone != null) transaction.delete(userRef);
+        if (phone != null) {
+          if (phone.containsKey('hasGroupCCourse') ||
+              phone.containsKey('activeCourses')) {
+            if (hasPhoneProfile) {
+              transaction.update(userRef, {
+                'phoneNumber': FieldValue.delete(),
+                'role': FieldValue.delete(),
+                'updatedAt': FieldValue.delete(),
+              });
+            }
+          } else {
+            transaction.delete(userRef);
+          }
+        }
         return (student, phone);
       });
       try {
@@ -398,7 +454,20 @@ class AuthService {
           try {
             final batch = _firestore.batch();
             if (profile != null) batch.set(profileRef, profile);
-            if (phoneProfile != null) batch.set(userRef, phoneProfile);
+            if (phoneProfile != null) {
+              if (phoneProfile.containsKey('hasGroupCCourse') ||
+                  phoneProfile.containsKey('activeCourses')) {
+                if (phoneProfile.containsKey('phoneNumber')) {
+                  batch.set(userRef, {
+                    'phoneNumber': phoneProfile['phoneNumber'],
+                    'role': phoneProfile['role'],
+                    'updatedAt': phoneProfile['updatedAt'],
+                  }, SetOptions(merge: true));
+                }
+              } else {
+                batch.set(userRef, phoneProfile);
+              }
+            }
             await batch.commit();
           } catch (error) {
             debugPrint('Profile restoration failed: ${error.runtimeType}');

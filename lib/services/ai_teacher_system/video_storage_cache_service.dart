@@ -1,24 +1,23 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
-import 'package:mpsc_combine_ai/services/storage_service.dart';
 import '../tts_io_stub.dart' if (dart.library.io) '../tts_io_impl.dart' as tts_io;
 
 /// Remote Firebase Storage cache entry for a rendered topic video.
 class StoredVideoCacheEntry {
   const StoredVideoCacheEntry({
     required this.topic,
-    required this.downloadUrl,
+    this.downloadUrl,
     this.localPath,
     this.mimeType = 'video/mp4',
   });
 
   final String topic;
-  final String downloadUrl;
+  final String? downloadUrl;
   final String? localPath;
   final String mimeType;
 }
@@ -28,16 +27,13 @@ class StoredVideoCacheEntry {
 /// Best-effort: failures never break local playback. Works for ANY topic.
 class VideoStorageCacheService {
   VideoStorageCacheService({
-    StorageService? storage,
     FirebaseStorage? firebaseStorage,
-    http.Client? client,
-  })  : _storage = storage ?? storageService,
-        _firebaseStorageOverride = firebaseStorage,
-        _client = client ?? http.Client();
+    @visibleForTesting String? Function()? currentUid,
+  })  : _firebaseStorageOverride = firebaseStorage,
+        _currentUidOverride = currentUid;
 
-  final StorageService _storage;
   final FirebaseStorage? _firebaseStorageOverride;
-  final http.Client _client;
+  final String? Function()? _currentUidOverride;
 
   static const String folder = 'ai_videos';
 
@@ -46,8 +42,22 @@ class VideoStorageCacheService {
     return sha256.convert(utf8.encode(material)).toString().substring(0, 32);
   }
 
-  String _objectPath(String topic, {String ext = 'mp4'}) =>
-      '$folder/${keyForTopic(topic)}.$ext';
+  String _objectPath(String uid, String topic) =>
+      '$folder/$uid/${keyForTopic(topic)}.mp4';
+
+  @visibleForTesting
+  String localKeyForTopic(String uid, String topic) =>
+      'aivideo_${sha256.convert(utf8.encode(jsonEncode([uid, keyForTopic(topic)])))}';
+
+  String? get _currentUid {
+    try {
+      return _currentUidOverride != null
+          ? _currentUidOverride()
+          : FirebaseAuth.instance.currentUser?.uid;
+    } catch (_) {
+      return null;
+    }
+  }
 
   FirebaseStorage? get _firebase {
     if (_firebaseStorageOverride != null) return _firebaseStorageOverride;
@@ -62,7 +72,7 @@ class VideoStorageCacheService {
     }
   }
 
-  /// Upload a local MP4 to a deterministic topic path.
+  /// Upload a local MP4 and return its Storage URI, not a bearer URL.
   Future<String?> uploadFile({
     required String topic,
     required String localPath,
@@ -70,89 +80,89 @@ class VideoStorageCacheService {
   }) async {
     if (kIsWeb) return null;
     final trimmed = topic.trim();
-    if (trimmed.isEmpty || localPath.trim().isEmpty) return null;
+    final uid = _currentUid;
+    if (trimmed.isEmpty || localPath.trim().isEmpty || uid == null || uid.isEmpty) {
+      return null;
+    }
+    final storage = _firebase;
+    if (storage == null) return null;
 
     try {
       final bytes = await tts_io.readFileBytes(localPath);
-      if (bytes == null || bytes.length < 10000) return null;
+      if (bytes == null || bytes.length < 10000 || _currentUid != uid) {
+        return null;
+      }
 
-      final url = await _storage.uploadBytesAtPath(
-        path: _objectPath(trimmed),
-        bytes: Uint8List.fromList(bytes),
-        contentType: mimeType,
-      );
-      debugPrint('[VideoStorageCache] uploaded topic="$trimmed" url=$url');
-      return url;
-    } catch (e) {
-      debugPrint('[VideoStorageCache] upload skipped: $e');
+      final ref = storage.ref().child(_objectPath(uid, trimmed));
+      await ref
+          .putData(Uint8List.fromList(bytes), SettableMetadata(contentType: mimeType))
+          .timeout(const Duration(seconds: 90));
+      return _currentUid == uid ? 'gs://${storage.bucket}/${ref.fullPath}' : null;
+    } catch (_) {
+      debugPrint('[VideoStorageCache] upload skipped');
       return null;
     }
   }
 
-  /// Resolve a cached remote video and optionally download to local cache.
+  /// Read through the authenticated Storage SDK into a per-user local cache.
   Future<StoredVideoCacheEntry?> read(String topic) async {
+    if (kIsWeb) return null;
     final trimmed = topic.trim();
-    if (trimmed.isEmpty) return null;
+    final uid = _currentUid;
+    if (trimmed.isEmpty || uid == null || uid.isEmpty) return null;
 
     final storage = _firebase;
     if (storage == null) return null;
 
     try {
-      final ref = storage.ref().child(_objectPath(trimmed));
-      final url = await ref.getDownloadURL().timeout(
-            const Duration(seconds: 12),
+      final ref = storage.ref().child(_objectPath(uid, trimmed));
+      final bytes = await ref.getData(120 * 1024 * 1024).timeout(
+            const Duration(seconds: 90),
           );
+      if (_currentUid != uid) return null;
+      if (bytes == null || bytes.length < 10000) return null;
+      final localPath = await _saveToLocalCache(
+        topic: trimmed,
+        bytes: bytes,
+        uid: uid,
+      );
 
-      String? localPath;
-      if (!kIsWeb) {
-        localPath = await _downloadToLocalCache(
-          topic: trimmed,
-          url: url,
-        );
-      }
-
+      if (_currentUid != uid || localPath == null) return null;
       return StoredVideoCacheEntry(
         topic: trimmed,
-        downloadUrl: url,
         localPath: localPath,
         mimeType: 'video/mp4',
       );
     } on FirebaseException catch (e) {
       if (e.code == 'object-not-found') return null;
-      debugPrint('[VideoStorageCache] read skipped: ${e.code} ${e.message}');
+      debugPrint('[VideoStorageCache] read skipped: ${e.code}');
       return null;
-    } catch (e) {
-      debugPrint('[VideoStorageCache] read skipped: $e');
+    } catch (_) {
+      debugPrint('[VideoStorageCache] read skipped');
       return null;
     }
   }
 
-  Future<String?> _downloadToLocalCache({
+  Future<String?> _saveToLocalCache({
     required String topic,
-    required String url,
+    required Uint8List bytes,
+    required String uid,
   }) async {
     try {
-      final key = keyForTopic(topic);
-      final cached = await tts_io.readTtsCacheFile('aivideo_$key', ext: 'mp4');
+      final key = localKeyForTopic(uid, topic);
+      final cached = await tts_io.readTtsCacheFile(key, ext: 'mp4');
+      if (_currentUid != uid) return null;
       if (cached != null && cached.bytes.length > 10000) {
         return cached.path;
       }
 
-      final response = await _client
-          .get(Uri.parse(url))
-          .timeout(const Duration(seconds: 90));
-      if (response.statusCode < 200 ||
-          response.statusCode >= 300 ||
-          response.bodyBytes.length < 10000) {
-        return null;
-      }
       return await tts_io.writeTtsCacheFile(
-        'aivideo_$key',
-        response.bodyBytes,
+        key,
+        bytes,
         ext: 'mp4',
       );
-    } catch (e) {
-      debugPrint('[VideoStorageCache] download skipped: $e');
+    } catch (_) {
+      debugPrint('[VideoStorageCache] download skipped');
       return null;
     }
   }

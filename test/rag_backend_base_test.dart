@@ -177,7 +177,7 @@ void main() {
       expect(e.message, contains('HTTP 401'));
       expect(e.message, contains('http://127.0.0.1:8791/rag/extract'));
       expect(e.message, contains('unauthenticated'));
-      expect(e.message, isNot(contains('mpscaisathi.co.in')));
+      expect(e.message, isNot(contains(Uri.parse(kProductionAiBackendOrigin).host)));
     }
   });
 
@@ -239,7 +239,7 @@ void main() {
       configured: '',
     )) {
       expect(isLoopbackAiBackend(base), isTrue);
-      expect(base, isNot(contains('mpscaisathi.co.in')));
+      expect(base, isNot(contains(Uri.parse(kProductionAiBackendOrigin).host)));
     }
   });
 
@@ -268,7 +268,7 @@ void main() {
       pageHost: 'localhost',
     )) {
       expect(isLoopbackAiBackend(base), isTrue);
-      expect(base, isNot(contains('mpscaisathi.co.in')));
+      expect(base, isNot(contains(Uri.parse(kProductionAiBackendOrigin).host)));
     }
   });
 

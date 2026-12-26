@@ -180,20 +180,6 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _currentIndex = 0;
 
-  @override
-  void initState() {
-    super.initState();
-    if (playBillingService.supported) {
-      playBillingService.setUser(authService.currentUser?.uid);
-    }
-  }
-
-  @override
-  void dispose() {
-    if (playBillingService.supported) playBillingService.setUser(null);
-    super.dispose();
-  }
-
   void _onNavTap(int index) {
     setState(() => _currentIndex = index);
   }
@@ -470,7 +456,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     horizontalPadding,
                     0,
                   ),
-                  child: const HomeFeaturedCards(),
+                  child: HomeFeaturedCards(uid: _uid),
                 ),
               ),
               SliverToBoxAdapter(

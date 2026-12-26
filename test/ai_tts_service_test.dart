@@ -225,14 +225,14 @@ void main() {
     expect(aiTtsEndpoint(bases.first), 'http://localhost:8791/ai/tts');
     for (final base in bases) {
       expect(isLoopbackAiBackend(base), isTrue);
-      expect(aiTtsEndpoint(base), isNot(contains('mpscaisathi.co.in')));
+      expect(aiTtsEndpoint(base), isNot(contains(Uri.parse(kProductionAiBackendOrigin).host)));
     }
   });
 
   test('production TTS endpoint is never loopback', () {
     expect(
       aiTtsEndpoint(kProductionAiBackendOrigin),
-      'https://mpscaisathi.co.in/ai/tts',
+      'https://mpscaisaarthi.com/ai/tts',
     );
     for (final base in lessonBackendBaseCandidates(debug: false, isWeb: true)) {
       expect(isLoopbackAiBackend(base), isFalse);

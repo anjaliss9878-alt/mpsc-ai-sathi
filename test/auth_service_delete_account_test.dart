@@ -39,6 +39,44 @@ class _FakeAuth extends Fake implements FirebaseAuth {
 }
 
 void main() {
+  test(
+    'logout preserves purchases, profile and Mistake Book in Firestore',
+    () async {
+      final firestore = FakeFirebaseFirestore();
+      final user = _FakeUser('student-1', phoneNumber: '+919876543210');
+      final auth = _FakeAuth(user);
+      final service = AuthService(auth: auth, firestore: firestore);
+      final records = {
+        'students/${user.uid}': {'name': 'Student', 'mobile': user.phoneNumber},
+        'users/${user.uid}': {
+          'role': 'student',
+          'phoneNumber': user.phoneNumber,
+        },
+        'entitlements/${user.uid}_mission-24-jan-99': {
+          'uid': user.uid,
+          'isPurchased': true,
+          'purchaseToken': 'saved-token',
+        },
+        'students/${user.uid}/revisionCourses/mpsc_group_c_revision_40_day': {
+          'status': 'PAID',
+          'startedAt': '2026-12-23T00:00:00.000',
+        },
+        'students/${user.uid}/mistakeBook/question': {'mistakeCount': 3},
+      };
+      for (final record in records.entries) {
+        await firestore.doc(record.key).set(record.value);
+      }
+
+      await service.signOut();
+
+      expect(auth.currentUser, isNull);
+      expect(user.deleteCalled, isFalse);
+      for (final record in records.entries) {
+        expect((await firestore.doc(record.key).get()).data(), record.value);
+      }
+    },
+  );
+
   test('deletes the profile and auth user, then signs out', () async {
     final firestore = FakeFirebaseFirestore();
     final user = _FakeUser('student-1');
@@ -113,6 +151,51 @@ void main() {
 
     await expectLater(service.deleteAccount(), throwsA(isA<AuthException>()));
     expect((await phoneProfile.get()).data(), data);
+  });
+
+  for (final deletionFails in [false, true]) {
+    test('paid account deletion ${deletionFails ? 'rolls back' : 'removes personal profile fields'}', () async {
+      final firestore = FakeFirebaseFirestore();
+      final user = _FakeUser(
+        'student-1',
+        phoneNumber: '+919876543210',
+        deleteError: deletionFails
+            ? FirebaseAuthException(code: 'requires-recent-login')
+            : null,
+      );
+      final service = AuthService(auth: _FakeAuth(user), firestore: firestore);
+      final ref = firestore.doc('users/${user.uid}');
+      final profile = {
+        'phoneNumber': user.phoneNumber,
+        'role': 'student',
+        'updatedAt': 'now',
+        'hasGroupCCourse': true,
+        'activeCourses': ['mpsc_group_c_prelims_2027'],
+      };
+      await ref.set(profile);
+      if (deletionFails) {
+        await expectLater(service.deleteAccount(), throwsA(isA<AuthException>()));
+        expect((await ref.get()).data(), profile);
+      } else {
+        await service.deleteAccount();
+        expect((await ref.get()).data(), {
+          'hasGroupCCourse': true,
+          'activeCourses': ['mpsc_group_c_prelims_2027'],
+        });
+      }
+    });
+  }
+
+  test('deletes an account whose user document only has purchase fields', () async {
+    final firestore = FakeFirebaseFirestore();
+    final user = _FakeUser('student-1');
+    final service = AuthService(auth: _FakeAuth(user), firestore: firestore);
+    final ref = firestore.doc('users/${user.uid}');
+    final purchase = {'hasGroupCCourse': true, 'activeCourses': ['course']};
+    await ref.set(purchase);
+    await service.deleteAccount();
+    expect(user.deleteCalled, isTrue);
+    expect((await ref.get()).data(), purchase);
   });
 
   test('restores profiles after an unexpected auth deletion failure', () async {

@@ -6,7 +6,7 @@ void main() {
   test('production Student AI Video lesson URL is the Netlify /ai/lesson route', () {
     final bases = lessonBackendBaseCandidates(debug: false, isWeb: true);
     expect(bases, [kProductionAiBackendOrigin]);
-    expect(aiLessonEndpoint(bases.single), 'https://mpscaisathi.co.in/ai/lesson');
+    expect(aiLessonEndpoint(bases.single), 'https://mpscaisaarthi.com/ai/lesson');
     expect(aiLessonEndpoint(bases.single), isNot(contains('127.0.0.1')));
     expect(aiLessonEndpoint(bases.single), isNot(contains('localhost')));
   });

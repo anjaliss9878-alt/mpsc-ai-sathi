@@ -148,6 +148,7 @@ class _AdminTestFormScreenState extends State<AdminTestFormScreen> {
         negativeMarks: double.tryParse(_negativeMarksController.text.trim()) ?? 0.5,
         questions: questions,
         isFreeDemo: _isFreeDemo,
+        isFreePreview: widget.existing?.isFreePreview ?? false,
         order: widget.existing?.order ?? DateTime.now().millisecondsSinceEpoch,
         examId: _index.examId,
         targetGroup: targetGroupToString(_index.targetGroup),

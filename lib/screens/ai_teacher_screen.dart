@@ -9,6 +9,7 @@ import 'package:mpsc_combine_ai/models/rag_source.dart';
 import 'package:mpsc_combine_ai/rag/rag_exceptions.dart';
 import 'package:mpsc_combine_ai/rag/rag_source_filter.dart';
 import 'package:mpsc_combine_ai/services/ai_avatar_service.dart';
+import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_service.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/chat_repository.dart';
@@ -76,6 +77,7 @@ class _AiTeacherScreenState extends State<AiTeacherScreen> {
   @override
   void initState() {
     super.initState();
+    if (!kEnablePaidAiDoubtAndTranslate) return;
     _messages.add(_welcomeMessage());
     _loadMostRecentChat();
     _sourcesSub = ragSourceRepository.watchPublishedReady().listen((sources) {
@@ -131,7 +133,7 @@ class _AiTeacherScreenState extends State<AiTeacherScreen> {
     _scrollController.dispose();
     _sourcesSub?.cancel();
     _avatarSubscription?.cancel();
-    aiAvatarProvider.stop();
+    if (kEnablePaidAiDoubtAndTranslate) aiAvatarProvider.stop();
     super.dispose();
   }
 
@@ -341,6 +343,15 @@ class _AiTeacherScreenState extends State<AiTeacherScreen> {
   Future<void> _sendUserMessage(String text) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty || _isLoading) return;
+    if (!kEnablePaidAiDoubtAndTranslate) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage =
+            'AI Doubt AI सध्या थांबवले आहे. Save केलेली मराठी/इंग्रजी explanation वापरा.\n'
+            'AI Doubt is temporarily paused. Use the saved Marathi/English explanations.';
+      });
+      return;
+    }
 
     final isFirstMessage = _activeChatId == null;
     final userMessage = ChatMessage(
@@ -366,6 +377,10 @@ class _AiTeacherScreenState extends State<AiTeacherScreen> {
   }
 
   Future<void> _requestReplyFor(String userMessage) async {
+    if (!kEnablePaidAiDoubtAndTranslate) {
+      _showSnack(kAiToolsPausedMessage);
+      return;
+    }
     final history = _messages.length > 1
         ? _messages.sublist(0, _messages.length - 1)
         : const <ChatMessage>[];
@@ -415,6 +430,10 @@ class _AiTeacherScreenState extends State<AiTeacherScreen> {
   }
 
   Future<void> _regenerate(ChatMessage assistantMessage) async {
+    if (!kEnablePaidAiDoubtAndTranslate) {
+      _showSnack(kAiToolsPausedMessage);
+      return;
+    }
     if (_isLoading) return;
     final index = _messages.indexOf(assistantMessage);
     if (index <= 0) return;
@@ -552,6 +571,10 @@ class _AiTeacherScreenState extends State<AiTeacherScreen> {
   }
 
   Future<void> _runStudyTool(String kind) async {
+    if (!kEnablePaidAiDoubtAndTranslate) {
+      _showSnack(kAiToolsPausedMessage);
+      return;
+    }
     final topic = _toolTopic();
     if (topic.isEmpty) {
       _showSnack('प्रथम विषय किंवा प्रश्न लिहा.');
@@ -656,6 +679,20 @@ class _AiTeacherScreenState extends State<AiTeacherScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!kEnablePaidAiDoubtAndTranslate) {
+      return Scaffold(
+        appBar: AppBar(
+          automaticallyImplyLeading: !widget.hideOuterChrome,
+          title: const Text('AI Teacher'),
+        ),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(kAiToolsPausedMessage, textAlign: TextAlign.center),
+          ),
+        ),
+      );
+    }
     final screenWidth = MediaQuery.sizeOf(context).width;
     final horizontalPadding = screenWidth > 600 ? 24.0 : 16.0;
     final maxContentWidth = screenWidth > 800 ? 800.0 : double.infinity;

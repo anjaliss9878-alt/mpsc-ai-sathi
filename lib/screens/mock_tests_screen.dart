@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/test_item.dart';
 import 'package:mpsc_combine_ai/screens/cbt_test_screen.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
@@ -9,6 +10,7 @@ import 'package:mpsc_combine_ai/services/test_repository.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:mpsc_combine_ai/widgets/feature_screen_scaffold.dart';
+import 'package:mpsc_combine_ai/services/course_language_controller.dart';
 
 class MockTestsScreen extends StatefulWidget {
   const MockTestsScreen({
@@ -27,7 +29,6 @@ class MockTestsScreen extends StatefulWidget {
     this.includeAllCrashCourseSubjects = false,
     this.uid,
     this.canAccessPaidContent,
-    this.freePreview = false,
   });
 
   final String title;
@@ -44,7 +45,6 @@ class MockTestsScreen extends StatefulWidget {
   final bool includeAllCrashCourseSubjects;
   final String? uid;
   final Future<bool> Function(String uid)? canAccessPaidContent;
-  final bool freePreview;
 
   @override
   State<MockTestsScreen> createState() => _MockTestsScreenState();
@@ -84,9 +84,17 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
       );
       return;
     }
-    final isFullLengthMock = widget.courseTestType == 'full_length';
+    final isGroupC =
+        widget.examId == kGroupCPrelimsExamId ||
+        test.examId == kGroupCPrelimsExamId ||
+        test.targetGroup == 'groupC' ||
+        isGroupCPrelimsSubjectId(test.subjectId) ||
+        widget.crashCourseSubjectId != null;
     final requiresPaidAccess =
-        isFullLengthMock || (isFreePreview == false && !test.isFreeDemo);
+        isGroupC &&
+        isFreePreview != true &&
+        !test.isFreeDemo &&
+        !test.isFreePreview;
     var hasPaidAccess = false;
     final uid = widget.uid ?? authService.currentUser?.uid;
     if (uid != null) {
@@ -146,12 +154,12 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
   @override
   Widget build(BuildContext context) {
     final tests = (widget.repository ?? testRepository).watchPublished(
-        examId: widget.examId,
-        subjectId: widget.subjectId,
-        chapterId: widget.chapterId,
-        courseSlotId: widget.courseSlotId,
-        courseTestType: widget.courseTestType,
-      );
+      examId: widget.examId,
+      subjectId: widget.subjectId,
+      chapterId: widget.chapterId,
+      courseSlotId: widget.courseSlotId,
+      courseTestType: widget.courseTestType,
+    );
     return StreamBuilder<List<TestItem>>(
       stream: tests,
       builder: (context, snapshot) {
@@ -168,55 +176,10 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
         if (subjectId == null) return _buildList(snapshot);
         final repository =
             widget.crashCourseRepository ?? CrashCourseRepository();
-        return StreamBuilder<List<CrashCourseItem>>(
-          stream: repository.subjects(),
-          builder: (context, subjectSnapshot) {
-            if (subjectSnapshot.hasError) {
-              return Center(
-                child: Text(
-                  'Could not load course subjects: ${subjectSnapshot.error}',
-                ),
-              );
-            }
-            if (!subjectSnapshot.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final isFreeDemo =
-                subjectSnapshot.data!
-                    .where((subject) => subject.id == subjectId)
-                    .firstOrNull
-                    ?.isFreeDemo ==
-                true;
-            return StreamBuilder<List<CrashCourseItem>>(
-              stream: repository.chapters(subjectId),
-              builder: (context, chapterSnapshot) {
-                if (chapterSnapshot.hasError) {
-                  return Center(
-                    child: Text(
-                      'Could not load course chapters: ${chapterSnapshot.error}',
-                    ),
-                  );
-                }
-                if (!chapterSnapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final freeChapters = chapterSnapshot.data!
-                    .where((chapter) => chapter.isFreeDemo)
-                    .map((chapter) => chapter.id)
-                    .toSet();
-                return StreamBuilder<List<GroupCMcqTest>>(
-                  stream: repository.watchPublishedMcqTests(subjectId),
-                  builder: (context, bankSnapshot) => _buildList(
-                    snapshot,
-                    bankSnapshot,
-                    isFreeDemo,
-                    freeChapters,
-                    widget.chapterId,
-                  ),
-                );
-              },
-            );
-          },
+        return StreamBuilder<List<GroupCMcqTest>>(
+          stream: repository.watchPublishedMcqTests(subjectId),
+          builder: (context, bankSnapshot) =>
+              _buildList(snapshot, bankSnapshot, widget.chapterId),
         );
       },
     );
@@ -225,8 +188,6 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
   Widget _buildList(
     AsyncSnapshot<List<TestItem>> snapshot, [
     AsyncSnapshot<List<GroupCMcqTest>>? bankSnapshot,
-    bool subjectIsFreeDemo = false,
-    Set<String> freeChapters = const {},
     String? chapterId,
   ]) {
     final bankItems = bankSnapshot?.data ?? const <GroupCMcqTest>[];
@@ -234,12 +195,9 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
       for (final test in snapshot.data ?? const <TestItem>[])
         if (widget.testIds == null || widget.testIds!.contains(test.id))
           if (chapterId == null ||
-            chapterId.isEmpty ||
-            test.chapterId == chapterId ||
-            test.questions.any((question) => question.chapterId == chapterId))
-          if (subjectIsFreeDemo || freeChapters.contains(test.chapterId))
-            test.copyWith(isFreeDemo: true)
-          else
+              chapterId.isEmpty ||
+              test.chapterId == chapterId ||
+              test.questions.any((question) => question.chapterId == chapterId))
             test,
     ];
     final filteredBankItems = [
@@ -322,11 +280,14 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
               : [
                   ...slotItems.map(
                     (test) => PlaceholderListItem(
-                      title: test.title,
+                      title: courseLanguageController.isEnglish &&
+                              test.titleEn.trim().isNotEmpty
+                          ? test.titleEn
+                          : test.title,
                       subtitle:
                           '${test.questions.length} questions · '
                           '${test.durationSeconds ~/ 60} min · '
-                          '${test.isFreeDemo ? 'FREE DEMO · ' : ''}'
+                          '${test.isFreeDemo || test.isFreePreview ? 'FREE DEMO · ' : ''}'
                           '${statuses[test.id]?.label ?? 'Loading attempt status…'}',
                       icon: Icons.assignment_turned_in_rounded,
                       onTap: test.questions.isEmpty
@@ -334,28 +295,27 @@ class _MockTestsScreenState extends State<MockTestsScreen> {
                           : () => _openTest(
                               test,
                               isFreePreview:
-                                  widget.freePreview || test.isFreeDemo,
+                                  test.isFreeDemo || test.isFreePreview,
                             ),
                     ),
                   ),
                   ...filteredBankItems.map(
                     (item) => PlaceholderListItem(
-                      title: item.test.title,
+                      title: courseLanguageController.isEnglish &&
+                              item.test.titleEn.trim().isNotEmpty
+                          ? item.test.titleEn
+                          : item.test.title,
                       subtitle:
                           '${item.test.questions.length} questions · '
                           '${item.test.durationSeconds ~/ 60} min · '
-                          '${item.isFreePreview || item.test.isFreeDemo || subjectIsFreeDemo || freeChapters.contains(item.test.chapterId) ? 'FREE DEMO · ' : ''}'
+                          '${item.isFreePreview || item.test.isFreeDemo ? 'FREE DEMO · ' : ''}'
                           '${statuses[item.test.id]?.label ?? 'Loading attempt status…'}',
                       icon: Icons.assignment_turned_in_rounded,
                       onTap: item.test.questions.isEmpty
                           ? null
                           : () => _openTest(
-                              subjectIsFreeDemo ||
-                                      freeChapters.contains(item.test.chapterId)
-                                  ? item.test.copyWith(isFreeDemo: true)
-                                  : item.test,
-                              isFreePreview:
-                                  widget.freePreview || item.isFreePreview,
+                              item.test,
+                              isFreePreview: item.isFreePreview,
                             ),
                     ),
                   ),

@@ -5,6 +5,7 @@ import 'package:mpsc_combine_ai/models/chapter_item.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
 import 'package:mpsc_combine_ai/models/rag_citation.dart';
 import 'package:mpsc_combine_ai/models/subject_item.dart';
+import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/services/notes_repository.dart';
 import 'package:mpsc_combine_ai/services/study_content_session_service.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
@@ -59,6 +60,7 @@ class _StudyContentScreenState extends State<StudyContentScreen> {
     _chapterId = widget.chapterId;
     _topicId = widget.topicId;
     _subjectTitle = widget.subjectTitle;
+    if (!kEnablePaidAiDoubtAndTranslate) return;
     _loadIndex();
     if (widget.initialTopic.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _generate());
@@ -123,6 +125,7 @@ class _StudyContentScreenState extends State<StudyContentScreen> {
   }
 
   Future<void> _generate() async {
+    if (!kEnablePaidAiDoubtAndTranslate) return;
     final topic = _topic.text.trim();
     if (topic.isEmpty) {
       setState(() => _error = 'Select a topic or enter an MPSC Combine topic.');
@@ -153,6 +156,7 @@ class _StudyContentScreenState extends State<StudyContentScreen> {
   }
 
   Future<void> _openTab(_StudyTab tab) async {
+    if (!kEnablePaidAiDoubtAndTranslate) return;
     final session = _session;
     if (session == null || session.insufficient) return;
     setState(() => _tab = tab);
@@ -185,6 +189,17 @@ class _StudyContentScreenState extends State<StudyContentScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!kEnablePaidAiDoubtAndTranslate) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('AI Study Content')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(kAiToolsPausedMessage, textAlign: TextAlign.center),
+          ),
+        ),
+      );
+    }
     final session = _session;
     return Scaffold(
       backgroundColor: AppColors.background,

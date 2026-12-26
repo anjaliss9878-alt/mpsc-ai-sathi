@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
 import 'package:mpsc_combine_ai/rag/rag_exceptions.dart';
+import 'package:mpsc_combine_ai/services/group_c_revision_course_repository.dart';
 
 class DailyAiUsageRepository {
   DailyAiUsageRepository({FirebaseFirestore? firestore})
@@ -18,12 +19,23 @@ class DailyAiUsageRepository {
     final enrollmentRef = studentRef
         .collection('revisionCourses')
         .doc(kGroupCRevisionCourseId);
+    final entitlementRef = _firestore
+        .collection('entitlements')
+        .doc('${uid}_$kMissionBatchId');
     final usageRef = studentRef.collection('dailyAiUsage').doc(dayKey);
 
     await _firestore.runTransaction<void>((transaction) async {
       final enrollmentSnapshot = await transaction.get(enrollmentRef);
+      final entitlementSnapshot = await transaction.get(entitlementRef);
       final usageSnapshot = await transaction.get(usageRef);
-      final isEnrolled = enrollmentSnapshot.exists;
+      final enrollment = enrollmentSnapshot.data();
+      final startedAt = enrollment?['startedAt'];
+      final isEnrolled =
+          enrollmentSnapshot.exists &&
+          hasPaidOrLegacyStatus(enrollment) &&
+          startedAt is String &&
+          DateTime.tryParse(startedAt) != null &&
+          isMissionPaidEntitlement(uid, entitlementSnapshot.data());
       final limit = isEnrolled ? 25 : 5;
       final count = (usageSnapshot.data()?['count'] as num?)?.toInt() ?? 0;
       if (count >= limit) {

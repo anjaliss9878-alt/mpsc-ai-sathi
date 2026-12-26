@@ -172,6 +172,12 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
                 const MissionWebOffer()
               else
                 const EnrollmentOpensButton(),
+              const SizedBox(height: 8),
+              const Text(
+                'पेमेंट किंवा अ‍ॅक्सेससाठी मदत हवी आहे? WhatsApp: 9185004694',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12),
+              ),
             ],
           ),
         ),

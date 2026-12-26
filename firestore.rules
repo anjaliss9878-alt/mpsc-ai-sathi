@@ -46,6 +46,176 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    function hasGroupCEntitlement() {
+      let enrollmentPath =
+        /databases/$(database)/documents/students/$(request.auth.uid)/revisionCourses/mpsc_group_c_revision_40_day;
+      let entitlementId = request.auth.uid + '_mission-24-jan-99';
+      let entitlementPath =
+        /databases/$(database)/documents/entitlements/$(entitlementId);
+      return isSignedIn()
+        && exists(enrollmentPath)
+        && exists(entitlementPath)
+        && get(enrollmentPath).data.startedAt is string
+        && get(enrollmentPath).data.startedAt.matches(
+          '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*$'
+        )
+        && (!('status' in get(enrollmentPath).data)
+          || get(enrollmentPath).data.status == 'PAID')
+        && get(entitlementPath).data.uid == request.auth.uid
+        && get(entitlementPath).data.batchId == 'mission-24-jan-99'
+        && get(entitlementPath).data.unlocked == true
+        && (!('status' in get(entitlementPath).data)
+          || get(entitlementPath).data.status == 'PAID');
+    }
+
+    function sharedContentIsGroupC() {
+      return (
+        ('targetGroup' in resource.data) &&
+        resource.data.targetGroup in [
+          'groupC', 'Group C', 'group_c', 'both'
+        ]
+      ) || (
+        !('targetGroup' in resource.data) &&
+        ('groupId' in resource.data) &&
+        resource.data.groupId in [
+          'groupC', 'Group C', 'group_c', 'both'
+        ]
+      ) || (
+        !('targetGroup' in resource.data) &&
+        !('groupId' in resource.data) &&
+        (
+          (
+            ('examId' in resource.data) &&
+            resource.data.examId in [
+              'mpsc_group_c_prelims',
+              'group_c_prelims',
+              'group_c',
+              'mpsc_group_c',
+              'mpsc_group_c_combined'
+            ]
+          ) || (
+            ('subjectId' in resource.data) &&
+            resource.data.subjectId.matches('^group_c_.*')
+          )
+        )
+      );
+    }
+
+    function sharedContentIsNonGroupC() {
+      return !hasConflictingGroupCMarkers() && ((
+        ('targetGroup' in resource.data) &&
+        resource.data.targetGroup in ['groupB', 'Group B', 'group_b']
+      ) || (
+        !('targetGroup' in resource.data) &&
+        ('groupId' in resource.data) &&
+        resource.data.groupId in ['groupB', 'Group B', 'group_b']
+      ) || (
+        !('targetGroup' in resource.data) &&
+        !('groupId' in resource.data) &&
+        ('examId' in resource.data) &&
+        resource.data.examId in [
+          'mpsc_combine',
+          'mpsc_group_b_combined'
+        ]
+      ));
+    }
+
+    function hasConflictingGroupCMarkers() {
+      return (
+        ('targetGroup' in resource.data) &&
+        resource.data.targetGroup in [
+          'groupC', 'Group C', 'group_c', 'both'
+        ]
+      ) || (
+        ('groupId' in resource.data) &&
+        resource.data.groupId in [
+          'groupC', 'Group C', 'group_c', 'both'
+        ]
+      ) || (
+        ('examId' in resource.data) &&
+        resource.data.examId in [
+          'mpsc_group_c_prelims',
+          'group_c_prelims',
+          'group_c',
+          'mpsc_group_c',
+          'mpsc_group_c_combined'
+        ]
+      ) || (
+        ('subjectId' in resource.data) &&
+        resource.data.subjectId is string &&
+        resource.data.subjectId.matches('^group_c_.*')
+      );
+    }
+
+    function catalogIsGroupC() {
+      return ('examId' in resource.data) &&
+        resource.data.examId in [
+          'mpsc_group_c_prelims',
+          'group_c_prelims',
+          'group_c',
+          'mpsc_group_c',
+          'mpsc_group_c_combined'
+        ];
+    }
+
+    function catalogIsNonGroupC() {
+      return !hasConflictingGroupCMarkers() &&
+        ('examId' in resource.data) &&
+        resource.data.examId in [
+          'mpsc_combine',
+          'mpsc_group_b_combined'
+        ];
+    }
+
+    function isExplicitlyFree() {
+      return (('isFreePreview' in resource.data) &&
+          resource.data.isFreePreview == true)
+        || (('isFreeDemo' in resource.data) &&
+          resource.data.isFreeDemo == true);
+    }
+
+    function canReadSharedContent() {
+      return isSignedIn() && (
+        isAdmin()
+        || isExplicitlyFree()
+        || sharedContentIsNonGroupC()
+        || (sharedContentIsGroupC() &&
+          (isExplicitlyFree() || hasGroupCEntitlement()))
+      );
+    }
+
+    // Legacy Group B markers can conflict with Group C markers. A query on
+    // targetGroup alone cannot prove the absence of all conflicting fields.
+    // Deny non-admin Group B list queries until content has a queryable,
+    // trustworthy canonical classification.
+    function canListSharedContent() {
+      return isSignedIn() && (
+        isAdmin() || isExplicitlyFree() || (
+          sharedContentIsGroupC() &&
+          (isExplicitlyFree() || hasGroupCEntitlement())
+        )
+      );
+    }
+
+    function canReadCatalog() {
+      return isSignedIn() && (
+        isAdmin()
+        || isExplicitlyFree()
+        || catalogIsNonGroupC()
+        || (catalogIsGroupC() &&
+          (isExplicitlyFree() || hasGroupCEntitlement()))
+      );
+    }
+
+    function canListCatalog() {
+      return isSignedIn() && (
+        isAdmin() || isExplicitlyFree() || (
+          catalogIsGroupC() &&
+          (isExplicitlyFree() || hasGroupCEntitlement())
+        )
+      );
+    }
+
     // Student-visible RAG is published + Ready only. Draft / Under Review /
     // Approved / Unpublished use published == false. Processing / Failed /
     // Uploading use status != 'Ready'. Rules (not only the app) enforce this.
@@ -105,7 +275,21 @@ service cloud.firestore {
           || ('role' in resource.data && resource.data.role != null
             && request.resource.data.role == resource.data.role)
         );
-      allow delete: if isOwner(uid);
+      // Account deletion may remove personal profile fields without touching
+      // the backend-owned purchase fields, so a failed deletion can roll back.
+      allow update: if isOwner(uid)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['phoneNumber', 'role', 'updatedAt'])
+        && !request.resource.data.keys().hasAny(['phoneNumber', 'role', 'updatedAt'])
+        && (!('role' in resource.data) || resource.data.role == 'student')
+        && resource.data.keys().hasAny(['hasGroupCCourse', 'activeCourses']);
+      allow delete: if isOwner(uid)
+        && !resource.data.keys().hasAny(['hasGroupCCourse', 'activeCourses']);
+
+      match /entitlements/{productId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow write: if false;
+      }
 
       match /revisionCourses/{courseId}/dayProgress/{dayId} {
         allow read, write: if isOwner(uid);
@@ -245,40 +429,51 @@ service cloud.firestore {
     }
 
     match /subjects/{subjectId} {
-      allow read: if isSignedIn();
+      allow get: if canReadCatalog();
+      allow list: if canListCatalog();
       allow write: if isAdmin();
     }
 
-    // Alternate Group C catalog path, including any nested subcollections.
+    // Alternate legacy Group C catalog. The recursive match intentionally
+    // protects every document because chapter/source rows can contain the
+    // actual paid body, not only catalog metadata.
     match /group_c_crash_courses/{document=**} {
-      allow read: if isSignedIn();
+      allow read: if isAdmin()
+        || (isSignedIn() && (hasGroupCEntitlement() || isExplicitlyFree()));
       allow write: if isAdmin();
     }
 
     // Isolated Group C crash-course catalog; never part of curriculum counts.
     match /crashCourses/group_c {
+      // This exact document contains course presentation/pricing metadata only.
       allow read: if isSignedIn();
       allow write: if isAdmin();
       match /subjects/{subjectId} {
-        allow read: if isSignedIn();
+        allow read: if isAdmin()
+          || (isSignedIn() && (hasGroupCEntitlement() || isExplicitlyFree()));
         allow write: if isAdmin();
         match /pyqVideos/{videoId} {
-          allow read: if isSignedIn();
+          allow read: if isAdmin()
+            || (isSignedIn() && (hasGroupCEntitlement() || isExplicitlyFree()));
           allow write: if isAdmin();
         }
         match /revisionNotes/{noteId} {
-          allow read: if isSignedIn();
+          allow read: if isAdmin()
+            || (isSignedIn() && (hasGroupCEntitlement() || isExplicitlyFree()));
           allow write: if isAdmin();
         }
         match /mcqTests/{testId} {
-          allow read: if isSignedIn();
+          allow read: if isAdmin()
+            || (isSignedIn() && (hasGroupCEntitlement() || isExplicitlyFree()));
           allow write: if isAdmin();
         }
         match /chapters/{chapterId} {
-          allow read: if isSignedIn();
+          allow read: if isAdmin()
+            || (isSignedIn() && (hasGroupCEntitlement() || isExplicitlyFree()));
           allow write: if isAdmin();
           match /topics/{topicId} {
-            allow read: if isSignedIn();
+            allow read: if isAdmin()
+              || (isSignedIn() && (hasGroupCEntitlement() || isExplicitlyFree()));
             allow write: if isAdmin();
           }
         }
@@ -286,27 +481,40 @@ service cloud.firestore {
     }
 
     match /chapters/{chapterId} {
-      allow read: if isSignedIn();
+      allow get: if canReadCatalog();
+      allow list: if canListCatalog();
       allow write: if isAdmin();
     }
 
     match /notes/{noteId} {
-      allow read: if isAdmin() || isStudentReadableWorkflowDoc();
+      allow get: if isAdmin()
+        || (isStudentReadableWorkflowDoc() && canReadSharedContent());
+      allow list: if isAdmin()
+        || (isStudentReadableWorkflowDoc() && canListSharedContent());
       allow write: if isAdmin();
     }
 
     match /mcqs/{mcqId} {
-      allow read: if isAdmin() || isStudentReadableWorkflowDoc();
+      allow get: if isAdmin()
+        || (isStudentReadableWorkflowDoc() && canReadSharedContent());
+      allow list: if isAdmin()
+        || (isStudentReadableWorkflowDoc() && canListSharedContent());
       allow write: if isAdmin();
     }
 
     match /pyqs/{pyqId} {
-      allow read: if isAdmin() || isStudentReadableWorkflowDoc();
+      allow get: if isAdmin()
+        || (isStudentReadableWorkflowDoc() && canReadSharedContent());
+      allow list: if isAdmin()
+        || (isStudentReadableWorkflowDoc() && canListSharedContent());
       allow write: if isAdmin();
     }
 
     match /pyq_videos/{videoId} {
-      allow read: if isAdmin() || isStudentReadableWorkflowDoc();
+      allow get: if isAdmin()
+        || (isStudentReadableWorkflowDoc() && canReadSharedContent());
+      allow list: if isAdmin()
+        || (isStudentReadableWorkflowDoc() && canListSharedContent());
       allow write: if isAdmin();
     }
 
@@ -321,7 +529,10 @@ service cloud.firestore {
     }
 
     match /tests/{testId} {
-      allow read: if isAdmin() || isStudentReadableWorkflowDoc();
+      allow get: if isAdmin()
+        || (isStudentReadableWorkflowDoc() && canReadSharedContent());
+      allow list: if isAdmin()
+        || (isStudentReadableWorkflowDoc() && canListSharedContent());
       allow write: if isAdmin();
     }
 
@@ -459,6 +670,17 @@ service cloud.firestore {
     // backend, not directly from the app), so writes are denied entirely.
     match /transactions/{transactionId} {
       allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Trusted backend-owned paid entitlement. A document id encodes the
+    // expected owner, allowing a direct get to return "not found" without
+    // granting discovery of any other student's entitlement.
+    match /entitlements/{entitlementId} {
+      allow read: if isAdmin() || (
+        isSignedIn()
+        && entitlementId == request.auth.uid + '_mission-24-jan-99'
+      );
       allow write: if false;
     }
 

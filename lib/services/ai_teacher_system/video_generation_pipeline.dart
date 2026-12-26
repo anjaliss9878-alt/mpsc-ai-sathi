@@ -160,6 +160,7 @@ class VideoGenerationPipeline {
     String studentUid = '',
   }) async {
     final trimmed = topic.trim();
+    final cacheUid = _videoCache.currentUid;
     if (trimmed.isEmpty) {
       throw const LessonGenerationException(
         'कृपया विषय लिहा.\n(Please enter a topic.)',
@@ -179,13 +180,19 @@ class VideoGenerationPipeline {
       await Future<void>.delayed(const Duration(milliseconds: 40));
 
       // ── Fast path: local completed video cache ───────────────────────
-      if (!forceRegenerate) {
-        final cached = await _videoCache.read(trimmed);
+      if (!forceRegenerate && cacheUid != null) {
+        final cached = await _videoCache.read(trimmed, expectedUid: cacheUid);
         if (cached != null &&
+            _videoCache.currentUid == cacheUid &&
             cached.lesson.slides.length >= kMinEduSlides &&
             cached.hasRenderedVideo &&
             (cached.videoPath ?? '').isNotEmpty) {
           stage(VideoGenerationStage.ready);
+          if (_videoCache.currentUid != cacheUid) {
+            throw const LessonGenerationException(
+              'Account changed while loading the cached lesson.',
+            );
+          }
           return VideoGenerationResult(
             lesson: cached.lesson,
             fromCache: true,
@@ -200,8 +207,11 @@ class VideoGenerationPipeline {
         }
 
         // Firebase Storage cache (shared across devices when available).
-        final remote = await _storageCache.read(trimmed);
+        final remote = _videoCache.currentUid == cacheUid
+            ? await _storageCache.read(trimmed)
+            : null;
         if (remote != null &&
+            _videoCache.currentUid == cacheUid &&
             remote.localPath != null &&
             remote.localPath!.isNotEmpty) {
           final lesson = cached?.lesson;
@@ -210,30 +220,46 @@ class VideoGenerationPipeline {
               topic: trimmed,
               lesson: lesson,
               videoPath: remote.localPath!,
+              expectedUid: cacheUid,
             );
-            stage(VideoGenerationStage.ready);
-            return VideoGenerationResult(
-              lesson: lesson,
-              fromCache: true,
-              beats: teachingSequenceFor(lesson),
-              videoPath: remote.localPath,
-              videoUrl: remote.downloadUrl,
-              hasRenderedVideo: true,
-              educationalPlayback: false,
-              jobStatus: VideoLessonJobStatus.completed,
-              usedVerifiedNotes: lesson.isVerifiedNotes,
-            );
+            if (_videoCache.currentUid == cacheUid) {
+              stage(VideoGenerationStage.ready);
+              if (_videoCache.currentUid != cacheUid) {
+                throw const LessonGenerationException(
+                  'Account changed while loading the cached lesson.',
+                );
+              }
+              return VideoGenerationResult(
+                lesson: lesson,
+                fromCache: true,
+                beats: teachingSequenceFor(lesson),
+                videoPath: remote.localPath,
+                videoUrl: remote.downloadUrl,
+                hasRenderedVideo: true,
+                educationalPlayback: false,
+                jobStatus: VideoLessonJobStatus.completed,
+                usedVerifiedNotes: lesson.isVerifiedNotes,
+              );
+            }
           }
         }
 
-        if (cached != null && cached.lesson.slides.length >= kMinEduSlides) {
-          return await _finishFromLesson(
+        if (cached != null &&
+            _videoCache.currentUid == cacheUid &&
+            cached.lesson.slides.length >= kMinEduSlides) {
+          final result = await _finishFromLesson(
             lesson: cached.lesson,
             topic: trimmed,
             fromCache: true,
             stage: stage,
             usedVerifiedNotes: cached.lesson.isVerifiedNotes,
           );
+          if (_videoCache.currentUid != cacheUid) {
+            throw const LessonGenerationException(
+              'Account changed while loading the cached lesson.',
+            );
+          }
+          return result;
         }
       }
 
@@ -343,7 +369,9 @@ class VideoGenerationPipeline {
         );
       }
 
-      await _videoCache.writeLesson(trimmed, lesson);
+      if (cacheUid != null) {
+        await _videoCache.writeLesson(trimmed, lesson, expectedUid: cacheUid);
+      }
 
       return await _finishFromLesson(
         lesson: lesson,

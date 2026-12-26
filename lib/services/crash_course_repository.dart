@@ -926,40 +926,20 @@ class CrashCourseRepository {
                   collection.where('isFreeDemo', isEqualTo: true),
                 ];
         }
+        if (admin || legacyAdmin) return [workflow(collection)];
         final classificationField = isCatalog ? 'examId' : 'targetGroup';
-        final groupBValues = isCatalog
-            ? const ['mpsc_combine', 'mpsc_group_b_combined']
-            : const ['groupB'];
         final groupCValues = isCatalog
             ? const ['mpsc_group_c_prelims']
             : const ['groupC', 'both'];
         final queries = <Query<Map<String, dynamic>>>[
-          for (final value in groupBValues)
-            workflow(collection.where(classificationField, isEqualTo: value)),
+          workflow(collection.where('isFreePreview', isEqualTo: true)),
+          workflow(collection.where('isFreeDemo', isEqualTo: true)),
         ];
-        if (entitled || admin || legacyAdmin) {
+        if (entitled) {
           queries.addAll([
             for (final value in groupCValues)
               workflow(collection.where(classificationField, isEqualTo: value)),
           ]);
-        } else {
-          for (final value in groupCValues) {
-            queries
-              ..add(
-                workflow(
-                  collection
-                      .where(classificationField, isEqualTo: value)
-                      .where('isFreePreview', isEqualTo: true),
-                ),
-              )
-              ..add(
-                workflow(
-                  collection
-                      .where(classificationField, isEqualTo: value)
-                      .where('isFreeDemo', isEqualTo: true),
-                ),
-              );
-          }
         }
         return queries;
       }

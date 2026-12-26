@@ -147,41 +147,49 @@ void main() {
   test('rules file no longer allows any signed-in student to read all RAG', () {
     final sources = _ruleBlock(rules, 'match /ragSources/{sourceId}');
     final chunks = _ruleBlock(rules, 'match /ragChunks/{chunkId}');
-    expect(sources, contains('allow read: if isAdmin() || isStudentReadableRagSource();'));
+    expect(
+      sources,
+      contains('allow read: if isAdmin() || isStudentReadableRagSource();'),
+    );
     expect(sources, contains('allow write: if isAdmin();'));
     expect(sources, isNot(contains('allow read: if isSignedIn();')));
-    expect(chunks, contains('allow read: if isAdmin() || isStudentReadableRagChunk();'));
+    expect(
+      chunks,
+      contains('allow read: if isAdmin() || isStudentReadableRagChunk();'),
+    );
     expect(chunks, contains('allow write: if isAdmin();'));
     expect(chunks, isNot(contains('allow read: if isSignedIn();')));
     expect(rules, contains('function isStudentReadableRagSource()'));
     expect(rules, contains('function isStudentReadableRagChunk()'));
     expect(rules, contains("resource.data.status == 'Ready'"));
     expect(rules, contains('resource.data.published == true'));
-    expect(rules, contains('get(ragSourcePath(resource.data.sourceId)).data.status == \'Ready\''));
+    expect(
+      rules,
+      contains(
+        'get(ragSourcePath(resource.data.sourceId)).data.status == \'Ready\'',
+      ),
+    );
   });
 
   test('workflow collections deny student reads of draft docs', () {
     expect(rules, contains('function isStudentReadableWorkflowDoc()'));
     expect(rules, contains("resource.data.status == 'published'"));
-    expect(
-      rules,
-      contains('match /aiGeneratedContent/{docId}'),
-    );
+    expect(rules, contains('match /aiGeneratedContent/{docId}'));
     expect(
       _ruleBlock(rules, 'match /aiGeneratedContent/{docId}'),
       contains('allow read, write: if isAdmin();'),
     );
     expect(
       File('lib/services/notes_repository.dart').readAsStringSync(),
-      contains("listenPublished(requirePublishedStatus: false)"),
+      contains('watchAccessibleDocuments(_notesRef, requireWorkflow: true)'),
     );
     expect(
       File('lib/services/mcq_repository.dart').readAsStringSync(),
-      contains("listenPublished(requirePublishedStatus: false)"),
+      contains('watchAccessibleDocuments(_ref, requireWorkflow: true)'),
     );
     expect(
       File('lib/services/pyq_repository.dart').readAsStringSync(),
-      contains("listenPublished(requirePublishedStatus: false)"),
+      contains('watchAccessibleDocuments(_ref, requireWorkflow: true)'),
     );
     expect(
       File('lib/services/flashcard_repository.dart').readAsStringSync(),
@@ -197,18 +205,24 @@ void main() {
     );
     expect(
       File('lib/services/test_repository.dart').readAsStringSync(),
+      contains('watchAccessibleDocuments(_ref, requireWorkflow: true)'),
+    );
+    expect(
+      File(
+        'lib/services/ai_teacher_content_repository.dart',
+      ).readAsStringSync(),
       contains("listenPublished(requirePublishedStatus: false)"),
     );
     expect(
-      File('lib/services/ai_teacher_content_repository.dart').readAsStringSync(),
-      contains("listenPublished(requirePublishedStatus: false)"),
-    );
-    expect(
-      File('lib/services/ai_teacher_content_repository.dart').readAsStringSync(),
+      File(
+        'lib/services/ai_teacher_content_repository.dart',
+      ).readAsStringSync(),
       contains("where('published', isEqualTo: true)"),
     );
     expect(
-      File('lib/services/ai_teacher_content_repository.dart').readAsStringSync(),
+      File(
+        'lib/services/ai_teacher_content_repository.dart',
+      ).readAsStringSync(),
       isNot(contains('_ref.get()')),
     );
     expect(
@@ -293,11 +307,7 @@ void main() {
     );
     expect(
       studentPublishedQueryAllowed([
-        studentCanReadWorkflowDoc(
-          signedIn: true,
-          admin: false,
-          data: live,
-        ),
+        studentCanReadWorkflowDoc(signedIn: true, admin: false, data: live),
         studentCanReadWorkflowDoc(
           signedIn: true,
           admin: false,
@@ -305,7 +315,8 @@ void main() {
         ),
       ]),
       isFalse,
-      reason: 'Student list of published==true must fail closed if any hit is a draft',
+      reason:
+          'Student list of published==true must fail closed if any hit is a draft',
     );
   });
 
@@ -354,26 +365,37 @@ void main() {
     );
   });
 
-  test('videos liveClasses teachingSlides faculty RAG rules stay unchanged', () {
-    for (final matchLine in [
-      'match /videos/{videoId}',
-      'match /liveClasses/{classId}',
-      'match /teachingSlides/{deckId}',
-      'match /faculty/{facultyId}',
-    ]) {
-      final block = _ruleBlock(rules, matchLine);
-      expect(block, contains('allow read: if isSignedIn();'), reason: matchLine);
-      expect(block, contains('allow write: if isAdmin();'), reason: matchLine);
-    }
-    expect(
-      _ruleBlock(rules, 'match /ragSources/{sourceId}'),
-      contains('allow read: if isAdmin() || isStudentReadableRagSource();'),
-    );
-    expect(
-      _ruleBlock(rules, 'match /ragChunks/{chunkId}'),
-      contains('allow read: if isAdmin() || isStudentReadableRagChunk();'),
-    );
-  });
+  test(
+    'videos liveClasses teachingSlides faculty RAG rules stay unchanged',
+    () {
+      for (final matchLine in [
+        'match /videos/{videoId}',
+        'match /liveClasses/{classId}',
+        'match /teachingSlides/{deckId}',
+        'match /faculty/{facultyId}',
+      ]) {
+        final block = _ruleBlock(rules, matchLine);
+        expect(
+          block,
+          contains('allow read: if isSignedIn();'),
+          reason: matchLine,
+        );
+        expect(
+          block,
+          contains('allow write: if isAdmin();'),
+          reason: matchLine,
+        );
+      }
+      expect(
+        _ruleBlock(rules, 'match /ragSources/{sourceId}'),
+        contains('allow read: if isAdmin() || isStudentReadableRagSource();'),
+      );
+      expect(
+        _ruleBlock(rules, 'match /ragChunks/{chunkId}'),
+        contains('allow read: if isAdmin() || isStudentReadableRagChunk();'),
+      );
+    },
+  );
 
   test('Draft → student cannot read source or chunk', () {
     final source = {
@@ -534,7 +556,10 @@ void main() {
     final attempts = _ruleBlock(rules, 'match /testAttempts/{attemptId}');
     expect(attempts, contains('allow read: if isOwner(uid) || isAdmin();'));
     expect(attempts, contains('allow write: if isOwner(uid);'));
-    final diagnostic = _ruleBlock(rules, 'match /diagnosticAttempts/{attemptId}');
+    final diagnostic = _ruleBlock(
+      rules,
+      'match /diagnosticAttempts/{attemptId}',
+    );
     expect(diagnostic, contains('allow read: if isOwner(uid) || isAdmin();'));
     expect(diagnostic, contains('allow write: if isOwner(uid);'));
     final plans = _ruleBlock(rules, 'match /studyPlans/{planId}');
@@ -547,64 +572,62 @@ void main() {
     expect(rules, isNot(contains('match /{path=**}/syllabusProgress')));
   });
 
-  test('student query of published Ready sources excludes every other status',
-      () async {
-    final firestore = FakeFirebaseFirestore();
-    final sources = RagSourceRepository(firestore: firestore);
-    await sources.create(
-      _source(
-        id: 'draft',
-        status: RagSourceStatus.uploading,
-        published: false,
-        contentStatus: 'draft',
-      ),
-    );
-    await sources.create(
-      _source(
-        id: 'review',
-        status: RagSourceStatus.ready,
-        published: false,
-        contentStatus: 'underReview',
-      ),
-    );
-    await sources.create(
-      _source(
-        id: 'processing',
-        status: RagSourceStatus.processing,
-        published: true,
-      ),
-    );
-    await sources.create(
-      _source(
-        id: 'failed',
-        status: RagSourceStatus.failed,
-        published: true,
-      ),
-    );
-    await sources.create(
-      _source(
-        id: 'unpublished',
-        status: RagSourceStatus.ready,
-        published: false,
-        contentStatus: 'unpublished',
-      ),
-    );
-    await sources.create(
-      _source(
-        id: 'live',
-        status: RagSourceStatus.ready,
-        published: true,
-        contentStatus: 'published',
-      ),
-    );
+  test(
+    'student query of published Ready sources excludes every other status',
+    () async {
+      final firestore = FakeFirebaseFirestore();
+      final sources = RagSourceRepository(firestore: firestore);
+      await sources.create(
+        _source(
+          id: 'draft',
+          status: RagSourceStatus.uploading,
+          published: false,
+          contentStatus: 'draft',
+        ),
+      );
+      await sources.create(
+        _source(
+          id: 'review',
+          status: RagSourceStatus.ready,
+          published: false,
+          contentStatus: 'underReview',
+        ),
+      );
+      await sources.create(
+        _source(
+          id: 'processing',
+          status: RagSourceStatus.processing,
+          published: true,
+        ),
+      );
+      await sources.create(
+        _source(id: 'failed', status: RagSourceStatus.failed, published: true),
+      );
+      await sources.create(
+        _source(
+          id: 'unpublished',
+          status: RagSourceStatus.ready,
+          published: false,
+          contentStatus: 'unpublished',
+        ),
+      );
+      await sources.create(
+        _source(
+          id: 'live',
+          status: RagSourceStatus.ready,
+          published: true,
+          contentStatus: 'published',
+        ),
+      );
 
-    final studentVisible = await sources.getPublishedReadyOnce();
-    expect(studentVisible.map((s) => s.id), ['live']);
-    expect(studentVisible.single.isUsableForRetrieval, isTrue);
+      final studentVisible = await sources.getPublishedReadyOnce();
+      expect(studentVisible.map((s) => s.id), ['live']);
+      expect(studentVisible.single.isUsableForRetrieval, isTrue);
 
-    final adminAll = await sources.watchAll().first;
-    expect(adminAll, hasLength(6));
-  });
+      final adminAll = await sources.watchAll().first;
+      expect(adminAll, hasLength(6));
+    },
+  );
 
   test('setPublished on Failed/Processing does not expose chunks', () async {
     final firestore = FakeFirebaseFirestore();
@@ -652,33 +675,37 @@ void main() {
     expect(await chunks.getPublished(), isEmpty);
   });
 
-  test('successful index then unpublish hides chunks from student retrieval',
-      () async {
-    final firestore = FakeFirebaseFirestore();
-    final sources = RagSourceRepository(firestore: firestore);
-    final chunks = RagChunkRepository(firestore: firestore);
-    final processing = RagProcessingService(
-      sources: sources,
-      chunks: chunks,
-      backend: _FakeBackend(),
-      firestore: firestore,
-      notes: NotesRepository(firestore: firestore),
-      pyqs: PyqRepository(firestore: firestore),
-      currentAffairs: CurrentAffairsRepository(firestore: firestore),
-    );
-    await sources.create(_source(id: 'pub1', published: true));
-    await processing.processSource(
-      'pub1',
-      inlineText: 'Article 14 equality before law.',
-    );
-    expect((await sources.getPublishedReadyOnce()).map((s) => s.id), ['pub1']);
-    expect(await chunks.getPublished(), isNotEmpty);
+  test(
+    'successful index then unpublish hides chunks from student retrieval',
+    () async {
+      final firestore = FakeFirebaseFirestore();
+      final sources = RagSourceRepository(firestore: firestore);
+      final chunks = RagChunkRepository(firestore: firestore);
+      final processing = RagProcessingService(
+        sources: sources,
+        chunks: chunks,
+        backend: _FakeBackend(),
+        firestore: firestore,
+        notes: NotesRepository(firestore: firestore),
+        pyqs: PyqRepository(firestore: firestore),
+        currentAffairs: CurrentAffairsRepository(firestore: firestore),
+      );
+      await sources.create(_source(id: 'pub1', published: true));
+      await processing.processSource(
+        'pub1',
+        inlineText: 'Article 14 equality before law.',
+      );
+      expect((await sources.getPublishedReadyOnce()).map((s) => s.id), [
+        'pub1',
+      ]);
+      expect(await chunks.getPublished(), isNotEmpty);
 
-    await processing.setPublished((await sources.get('pub1'))!, false);
-    expect(await sources.getPublishedReadyOnce(), isEmpty);
-    expect(await chunks.getPublished(), isEmpty);
-    expect((await sources.watchAll().first).single.published, isFalse);
-  });
+      await processing.setPublished((await sources.get('pub1'))!, false);
+      expect(await sources.getPublishedReadyOnce(), isEmpty);
+      expect(await chunks.getPublished(), isEmpty);
+      expect((await sources.watchAll().first).single.published, isFalse);
+    },
+  );
 
   test('failed embedding leaves chunks unpublished', () async {
     final firestore = FakeFirebaseFirestore();

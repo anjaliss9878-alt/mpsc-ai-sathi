@@ -1,6 +1,8 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/firebase_options.dart';
+import 'package:mpsc_combine_ai/services/auth_service.dart';
+import 'package:mpsc_combine_ai/services/play_billing_service.dart';
 import 'package:mpsc_combine_ai/theme/app_brand.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/widgets/app_brand_logo.dart';
@@ -22,9 +24,15 @@ class FirebaseInitializer extends StatefulWidget {
 }
 
 class _FirebaseInitializerState extends State<FirebaseInitializer> {
-  late final Future<FirebaseApp> _initFuture = Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
+  late final Future<FirebaseApp> _initFuture =
+      Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      ).then((app) {
+        playBillingService.bindAuth(
+          authService.authStateChanges.map((user) => user?.uid),
+        );
+        return app;
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +52,8 @@ class _FirebaseInitializerState extends State<FirebaseInitializer> {
           return _StatusScaffold(
             icon: Icons.cloud_off_rounded,
             title: 'Firebase सेटअप अपूर्ण आहे',
-            message: 'लॉगिन/साइनअप सुरू करण्यासाठी Firebase प्रोजेक्ट कॉन्फिगर '
+            message:
+                'लॉगिन/साइनअप सुरू करण्यासाठी Firebase प्रोजेक्ट कॉन्फिगर '
                 'करणे आवश्यक आहे.\n\n'
                 'कृपया "flutterfire configure" चालवा आणि lib/firebase_options.dart '
                 'अद्ययावत करा, नंतर ॲप पुन्हा सुरू करा.\n\n'
@@ -97,17 +106,17 @@ class _StatusScaffold extends StatelessWidget {
                   title,
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        color: AppColors.textPrimary,
-                        fontWeight: FontWeight.w700,
-                      ),
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Text(
                   message,
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
+                    color: AppColors.textSecondary,
+                  ),
                 ),
                 if (showSpinner) ...[
                   const SizedBox(height: 20),

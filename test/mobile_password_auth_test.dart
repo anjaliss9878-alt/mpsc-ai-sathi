@@ -175,6 +175,40 @@ void main() {
     );
   });
 
+  test('only incomplete phone-only accounts can resume signup', () async {
+    final user = _User();
+    final db = FakeFirebaseFirestore();
+    final service = AuthService(auth: _Auth(user), firestore: db);
+    expect(await service.canCompletePhoneSignup('9876543210'), isTrue);
+
+    final profile = db.collection('students').doc('student');
+    await profile.set({
+      'name': '',
+      'onboardingCompleted': false,
+    });
+    expect(await service.canCompletePhoneSignup('9876543210'), isTrue);
+
+    await profile.update({'isBlocked': true});
+    expect(await service.canCompletePhoneSignup('9876543210'), isFalse);
+    await profile.set({'name': 'Existing', 'onboardingCompleted': false});
+    expect(await service.canCompletePhoneSignup('9876543210'), isFalse);
+    await profile.set({'name': ''});
+    expect(await service.canCompletePhoneSignup('9876543210'), isFalse);
+
+    await profile.delete();
+    user.passwordLinked = true;
+    expect(await service.canCompletePhoneSignup('9876543210'), isFalse);
+  });
+
+  test('only phone-only users require password setup after restart', () {
+    expect(AuthService.needsPhonePassword(_User()), isTrue);
+    expect(AuthService.needsPhonePassword(_User(passwordLinked: true)), isFalse);
+    expect(
+      AuthService.needsPhonePassword(_User(email: 'student@example.com')),
+      isFalse,
+    );
+  });
+
   test('OTP password reset updates linked users and links phone-only users', () async {
     final linked = _User(email: '919876543210@mpscaisaarthi.app', passwordLinked: true);
     final service = AuthService(auth: _Auth(linked), firestore: FakeFirebaseFirestore());

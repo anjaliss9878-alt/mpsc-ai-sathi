@@ -180,6 +180,7 @@ class RagBackendClient {
     Map<String, dynamic> body, {
     Duration? timeout = const Duration(seconds: 180),
   }) async {
+    requireAiToolsEnabled();
     final headers = await backendJsonHeaders(idToken: idToken);
     final localDebugRag = kDebugMode &&
         (path == '/rag/extract' ||

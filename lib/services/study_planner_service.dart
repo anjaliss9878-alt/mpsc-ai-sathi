@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:mpsc_combine_ai/models/chat_message.dart';
 import 'package:mpsc_combine_ai/models/study_plan.dart';
+import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_service.dart';
 import 'package:mpsc_combine_ai/utils/json_list.dart';
 
@@ -16,6 +17,9 @@ class StudyPlannerService {
     int dailyHours = 4,
   }) async {
     final weekKey = StudyPlan.weekKeyFor();
+    if (!kEnablePaidAiDoubtAndTranslate) {
+      return _fallbackPlan(weekKey, dailyHours);
+    }
     final prompt = '''
 Create a practical 7-day MPSC Combine study timetable as JSON only (no markdown fences).
 Target exam: $targetExam

@@ -8,6 +8,7 @@ import 'package:mpsc_combine_ai/models/student_profile.dart';
 import 'package:mpsc_combine_ai/rag/rag_domain.dart';
 import 'package:mpsc_combine_ai/rag/rag_exceptions.dart';
 import 'package:mpsc_combine_ai/rag/rag_management.dart';
+import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/services/ai_weakness_tracker.dart';
 import 'package:mpsc_combine_ai/services/multi_rag_answer_service.dart';
 import 'package:mpsc_combine_ai/services/multi_rag_retrieval.dart';
@@ -62,6 +63,10 @@ class _AdminRagTestConsoleState extends State<AdminRagTestConsole> {
   }
 
   Future<void> _retrieve() async {
+    if (!kEnablePaidAiDoubtAndTranslate) {
+      showAdminMessage(context, kAiToolsPausedMessage);
+      return;
+    }
     final q = _question.text.trim();
     if (q.isEmpty) {
       showAdminMessage(context, 'Enter a question first.');

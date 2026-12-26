@@ -167,19 +167,30 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
         });
         return;
       }
-      if (widget.purpose == PhoneOtpPurpose.signup &&
-          (result.isNewUser == false ||
-              result.user.providerData.any((p) => p.providerId == 'password'))) {
-        await service.signOut();
-        service.phoneFlowActive.value = false;
+      if (widget.purpose == PhoneOtpPurpose.signup) {
+        setState(() => _cannotComplete = true);
+        final hasPassword = result.user.providerData.any(
+          (provider) => provider.providerId == 'password',
+        );
+        final canComplete = !hasPassword &&
+            (result.isNewUser == true ||
+                await service.canCompletePhoneSignup(_phoneNumber));
         if (!mounted) return;
-        setState(() {
-          _verified = false;
-          _codeSent = false;
-          _errorMessage =
-              'हे खाते आधीच नोंदणीकृत आहे.\n'
-              '(Account already registered. Log in or use Forgot Password.)';
-        });
+        if (!canComplete) {
+          await service.signOut();
+          service.phoneFlowActive.value = false;
+          if (!mounted) return;
+          setState(() {
+            _verified = false;
+            _cannotComplete = false;
+            _codeSent = false;
+            _errorMessage =
+                'हे खाते आधीच नोंदणीकृत आहे.\n'
+                '(Account already registered. Log in or use Forgot Password.)';
+          });
+        } else {
+          setState(() => _cannotComplete = false);
+        }
       }
     } catch (error) {
       if (!mounted) return;
@@ -355,15 +366,17 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
                           ),
                           const SizedBox(height: 12),
                         ],
-                        TextField(
-                          controller: _passwordController,
-                          enabled: !busy,
-                          obscureText: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Password (minimum 6 characters)',
+                        if (!_cannotComplete) ...[
+                          TextField(
+                            controller: _passwordController,
+                            enabled: !busy,
+                            obscureText: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Password (minimum 6 characters)',
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 16),
+                          const SizedBox(height: 16),
+                        ],
                         if (!_cannotComplete) FilledButton(
                           onPressed: busy ? null : _finish,
                           child: Text(widget.purpose == PhoneOtpPurpose.signup

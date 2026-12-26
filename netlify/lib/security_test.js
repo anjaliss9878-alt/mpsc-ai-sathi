@@ -109,6 +109,7 @@ function installAuthHooks() {
   setAuthHooksForTests({
     getCerts: async () => ({ [kid]: publicKey }),
     lookupAdmin: async (user) => user.uid === 'admin-uid',
+    rateLimit: async () => null,
   });
 }
 
@@ -150,6 +151,25 @@ test('authenticated allowed request → success', async () => {
   const payload = JSON.parse(res.body);
   assert.equal(payload.insufficient, true);
   assert.equal(payload.answer, '');
+});
+
+test('authenticated AI/RAG requests are rate limited', async () => {
+  const token = mintJwt({ privateKey, kid, uid: 'student-uid' });
+  setAuthHooksForTests({
+    rateLimit: async (uid, event) => {
+      assert.equal(uid, 'student-uid');
+      return json(429, { error: 'rate_limit_exceeded' }, event);
+    },
+  });
+  const res = await ragLearn.handler(
+    eventFor({
+      path: '/rag/learn',
+      token,
+      body: { question: 'Article 14?', chunks: [] },
+    }),
+  );
+  assert.equal(res.statusCode, 429);
+  assert.equal(JSON.parse(res.body).error, 'rate_limit_exceeded');
 });
 
 test('unauthorized admin operation → 403', async () => {

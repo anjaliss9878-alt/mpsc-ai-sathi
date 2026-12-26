@@ -213,6 +213,7 @@ if (skipWithoutEmulator()) {
       assert.equal(snap.docs[0].id, 'live_0');
     });
   });
+  test('admin can read and update all RAG sources', async () => {
     await withEnv(async (env) => {
       const admin = adminDb(env);
       const all = await assertSucceeds(admin.collection('ragSources').get());

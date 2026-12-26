@@ -4,6 +4,7 @@ import 'package:mpsc_combine_ai/admin/widgets/confirm_delete_dialog.dart';
 import 'package:mpsc_combine_ai/admin/widgets/content_index_picker.dart';
 import 'package:mpsc_combine_ai/models/ai_lesson.dart';
 import 'package:mpsc_combine_ai/models/content_index.dart';
+import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/ai_lesson_asset_service.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/ai_lesson_queue.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_system/ai_lesson_repository.dart';
@@ -31,6 +32,12 @@ class _AdminAiLessonsScreenState extends State<AdminAiLessonsScreen> {
   }
 
   Future<void> _generate() async {
+    if (!kEnablePaidAiDoubtAndTranslate) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(kAiToolsPausedMessage)),
+      );
+      return;
+    }
     final topic = _topic.text.trim();
     final uid = authService.currentUser?.uid;
     if (topic.isEmpty || uid == null || _busy) return;
@@ -70,6 +77,12 @@ class _AdminAiLessonsScreenState extends State<AdminAiLessonsScreen> {
   }
 
   Future<void> _regenerate(AiLesson lesson, {required bool voiceOnly}) async {
+    if (!kEnablePaidAiDoubtAndTranslate) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(kAiToolsPausedMessage)),
+      );
+      return;
+    }
     final uid = lesson.uid.isNotEmpty
         ? lesson.uid
         : authService.currentUser?.uid;

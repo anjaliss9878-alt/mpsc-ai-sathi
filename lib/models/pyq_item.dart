@@ -43,6 +43,7 @@ class PyqItem {
     this.source = '',
     this.status = NoteWorkflowStatus.published,
     this.isFreePreview = false,
+    this.isFreeDemo = false,
     this.isCancelled = false,
     this.marks = 1,
   });
@@ -78,6 +79,9 @@ class PyqItem {
   final String source;
   final NoteWorkflowStatus status;
   final bool isFreePreview;
+  final bool isFreeDemo;
+
+  bool get isFree => isFreePreview || isFreeDemo;
 
   /// MPSC-cancelled question (bonus); shown in study mode but never scored.
   final bool isCancelled;
@@ -207,6 +211,7 @@ class PyqItem {
       source: map['source'] as String? ?? '',
       status: status,
       isFreePreview: map['isFreePreview'] == true,
+      isFreeDemo: map['isFreeDemo'] == true,
       isCancelled: map['isCancelled'] == true,
       marks: (map['marks'] as num?)?.toDouble() ?? 1,
     );
@@ -245,6 +250,7 @@ class PyqItem {
       'source': source,
       'status': contentWorkflowStatusToString(status),
       'isFreePreview': isFreePreview,
+      'isFreeDemo': isFreeDemo,
       'isCancelled': isCancelled,
       'marks': marks,
       'updatedAt': DateTime.now().toIso8601String(),
@@ -277,6 +283,7 @@ class PyqItem {
     String? source,
     NoteWorkflowStatus? status,
     bool? isFreePreview,
+    bool? isFreeDemo,
     bool? isCancelled,
     double? marks,
   }) {
@@ -310,6 +317,7 @@ class PyqItem {
       source: source ?? this.source,
       status: nextStatus,
       isFreePreview: isFreePreview ?? this.isFreePreview,
+      isFreeDemo: isFreeDemo ?? this.isFreeDemo,
       isCancelled: isCancelled ?? this.isCancelled,
       marks: marks ?? this.marks,
     );

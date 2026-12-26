@@ -9,6 +9,7 @@ import 'package:mpsc_combine_ai/models/rag_source.dart';
 import 'package:mpsc_combine_ai/models/smart_trick_item.dart';
 import 'package:mpsc_combine_ai/rag/rag_domain.dart';
 import 'package:mpsc_combine_ai/rag/rag_text.dart';
+import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/services/ai_teacher_content_repository.dart';
 import 'package:mpsc_combine_ai/services/auth_service.dart';
 import 'package:mpsc_combine_ai/services/current_affairs_repository.dart';
@@ -236,6 +237,7 @@ class ContentKnowledgeIndexer {
       }
       return existing;
     }
+    requireAiToolsEnabled();
 
     String uid = '';
     try {
@@ -342,6 +344,7 @@ class ContentKnowledgeIndexer {
 
     final body = text.trim();
     if (body.isEmpty) return;
+    requireAiToolsEnabled();
 
     String uid = '';
     try {

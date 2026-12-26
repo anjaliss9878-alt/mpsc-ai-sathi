@@ -13,28 +13,11 @@ class PyqVideoPlayerScreen extends StatelessWidget {
   final Future<void> Function(BuildContext context, String url)? openVideo;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(video.title)),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
+  Widget build(BuildContext context) {
+    final details = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (kIsWeb)
-          LessonVideoPlayer(
-            source: video.videoUrl,
-            progressId: 'pyq-video-${video.id}',
-            title: video.title,
-            subjectTitle: video.subject,
-            thumbnailUrl: youtubeThumbnailFor(video.videoUrl) ?? '',
-          )
-        else
-          FilledButton.icon(
-            key: const ValueKey('open-pyq-youtube'),
-            onPressed: () =>
-                (openVideo ?? openExternalLink)(context, video.videoUrl),
-            icon: const Icon(Icons.open_in_new_rounded),
-            label: const Text('Watch on YouTube'),
-          ),
-        const SizedBox(height: 16),
         Text(
           [
             video.subject,
@@ -48,6 +31,62 @@ class PyqVideoPlayerScreen extends StatelessWidget {
           Text(video.description),
         ],
       ],
-    ),
-  );
+    );
+
+    return Scaffold(
+      appBar: AppBar(title: Text(video.title)),
+      body: kIsWeb
+          ? Padding(
+              padding: const EdgeInsets.all(16),
+              child: LayoutBuilder(
+                builder: (context, constraints) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, playerConstraints) => Center(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: SizedBox(
+                              width: playerConstraints.maxWidth,
+                              child: LessonVideoPlayer(
+                                source: video.videoUrl,
+                                progressId: 'pyq-video-${video.id}',
+                                title: video.title,
+                                subjectTitle: video.subject,
+                                thumbnailUrl:
+                                    youtubeThumbnailFor(video.videoUrl) ?? '',
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: constraints.maxHeight / 4,
+                      ),
+                      child: SingleChildScrollView(child: details),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                FilledButton.icon(
+                  key: const ValueKey('open-pyq-youtube'),
+                  onPressed: () =>
+                      (openVideo ?? openExternalLink)(context, video.videoUrl),
+                  icon: const Icon(Icons.open_in_new_rounded),
+                  label: const Text('Watch on YouTube'),
+                ),
+                const SizedBox(height: 16),
+                details,
+              ],
+            ),
+    );
+  }
 }
