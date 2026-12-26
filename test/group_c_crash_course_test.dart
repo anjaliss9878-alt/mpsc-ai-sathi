@@ -223,17 +223,13 @@ void main() {
     await tester.tap(find.text('Child note'));
     await tester.pumpAndSettle();
     expect(find.text('Child content'), findsNothing);
-    expect(
-      find.textContaining(
-        'Join today and start from Day 1.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.byType(PlayCourseOffer), findsOneWidget);
   });
 
   testWidgets('individual free demo note opens but paid note stays locked', (
     tester,
   ) async {
+    var paidAccess = false;
     await tester.binding.setSurfaceSize(const Size(1000, 3000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final firestore = FakeFirebaseFirestore();
@@ -270,7 +266,7 @@ void main() {
         home: GroupCCrashCourseScreen(
           repository: repository,
           uid: 'student',
-          canAccessPaidContent: (_) async => false,
+          canAccessPaidContent: (_) async => paidAccess,
         ),
       ),
     );
@@ -285,17 +281,24 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.tap(find.text('chapter note'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('chapter content'), findsNothing);
+    expect(find.byType(PlayCourseOffer), findsOneWidget);
+    Navigator.of(tester.element(find.byType(AlertDialog))).pop();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('paid note'));
     await tester.tap(find.text('paid note'));
-    await tester.pump();
-    expect(
-      find.textContaining(
-        'Join today and start from Day 1.',
-      ),
-      findsOneWidget,
-    );
+    await tester.pumpAndSettle();
+    expect(find.byType(PlayCourseOffer), findsOneWidget);
     expect(find.text('paid content'), findsNothing);
+    paidAccess = true;
+    tester.widget<PlayCourseOffer>(find.byType(PlayCourseOffer)).onVerified!();
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.byType(AlertDialog))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('paid note'));
+    await tester.pumpAndSettle();
+    expect(find.text('paid content'), findsOneWidget);
   });
 
   test(

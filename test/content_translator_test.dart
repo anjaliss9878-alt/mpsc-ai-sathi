@@ -41,6 +41,7 @@ import 'package:mpsc_combine_ai/utils/course_labels.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
 import 'package:mpsc_combine_ai/widgets/notes_markdown.dart';
 import 'package:mpsc_combine_ai/widgets/notes_widgets.dart';
+import 'package:mpsc_combine_ai/widgets/play_course_offer.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _dictionary = {
@@ -139,6 +140,28 @@ void main() {
     contentTranslatorService.translatorOverride = null;
     await courseLanguageController.select(CourseLanguage.marathi);
   });
+
+  testWidgets('locked Group C notes show the Play purchase offer', (tester) async {
+    final db = FakeFirebaseFirestore();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: NotesDetailScreen(
+          subjectTitle: 'Geography',
+          chapter: const ChapterItem(
+            id: 'chapter',
+            subjectId: 'group_c_prelims_bhugol',
+            title: 'Topic',
+            order: 0,
+          ),
+          topicNumber: 1,
+          repository: NotesRepository(firestore: db),
+          auth: _SignedOutAuth(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(PlayCourseOffer), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   group('ContentTranslatorService', () {
     test('release mobile defaults to the production AI backend', () {
