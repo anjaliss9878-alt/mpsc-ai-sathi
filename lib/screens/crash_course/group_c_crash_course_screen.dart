@@ -336,6 +336,12 @@ class GroupCCrashCourseNoteScreen extends StatelessWidget {
                       PlayCourseOffer(onVerified: () => refresh(() {}))
                     else
                       const EnrollmentOpensButton(),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'पेमेंट किंवा अ‍ॅक्सेससाठी मदत हवी आहे? WhatsApp: 9185004694',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12),
+                    ),
                   ],
                 ),
               ),
@@ -394,7 +400,18 @@ class _GroupCCrashCourseScreenState extends State<GroupCCrashCourseScreen> {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: PlayCourseOffer(onVerified: _refreshAccess),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            PlayCourseOffer(onVerified: _refreshAccess),
+            const SizedBox(height: 8),
+            const Text(
+              'पेमेंट किंवा अ‍ॅक्सेससाठी मदत हवी आहे? WhatsApp: 9185004694',
+              style: TextStyle(fontSize: 12),
+            ),
+          ],
+        ),
       ),
     );
   }

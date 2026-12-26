@@ -68,6 +68,88 @@ class _PermissionDeniedProgressRepository
 }
 
 void main() {
+  test('duplicate legacy and course chapter aliases share one day entry', () {
+    const title = 'प्रकरण १: महाराष्ट्राचे स्थान व विस्तार';
+    const rootId = 'group_c_prelims_bhugol_group_c_prelims_bhugol-t1709533129';
+    const noteId = 'grpc_note_geography_36ee2146ca2dcc2f';
+    final chapters = [
+      const ChapterItem(id: noteId, subjectId: 'geo', title: title, order: 0),
+      const ChapterItem(id: rootId, subjectId: 'geo', title: title, order: 1),
+      const ChapterItem(id: 'another', subjectId: 'geo', title: 'प्रकरण २', order: 2),
+    ];
+    final assigned = [
+      for (final day in groupCRevisionCourseDays.where(
+        (day) => day.subject?.courseSubjectId == 'geography',
+      ))
+        ...groupCRevisionLegacyChaptersForDay(day: day, orderedChapters: chapters),
+    ];
+    expect(assigned.map((chapter) => chapter.id), [rootId, 'another']);
+  });
+
+  for (final hasQuestions in [true, false]) {
+    testWidgets('day 1 ${hasQuestions ? 'links note MCQs' : 'hides empty MCQs'}', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await courseLanguageController.select(CourseLanguage.marathi);
+      final firestore = FakeFirebaseFirestore();
+      final course = GroupCRevisionCourseRepository(firestore: firestore);
+      await course.startCourse('student');
+      await _grantMission(firestore, 'student');
+      const chapterId = 'group_c_prelims_bhugol_group_c_prelims_bhugol-t1709533129';
+      const noteId = 'grpc_note_geography_36ee2146ca2dcc2f';
+      const title = 'प्रकरण १: महाराष्ट्राचे स्थान व विस्तार';
+      await firestore.collection('chapters').doc(chapterId).set(
+        const ChapterItem(
+          id: chapterId,
+          subjectId: 'group_c_prelims_bhugol',
+          title: title,
+          order: 1,
+          examId: kGroupCPrelimsExamId,
+        ).toMap(),
+      );
+      await CrashCourseRepository(firestore: firestore).saveNote(
+        id: noteId,
+        subjectId: 'geography',
+        subjectTitle: 'Geography',
+        subjectOrder: 0,
+        title: title,
+        chapterTitle: title,
+        markdown: 'Notes',
+        pdfUrl: '',
+        pdfFileName: '',
+        isFreePreview: true,
+        order: 0,
+        practiceQuestions: hasQuestions
+            ? const [
+                TestQuestion(
+                  question: 'Geography topic question?',
+                  options: ['A', 'B'],
+                  correctIndex: 0,
+                  explanation: 'A',
+                ),
+              ]
+            : const [],
+      );
+      await tester.pumpWidget(MaterialApp(
+        home: GroupCRevisionCourseScreen(repository: course, uid: 'student'),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Day 1 · Geography Part 1'));
+      await tester.pumpAndSettle();
+      expect(find.text(title), findsOneWidget);
+      final button = find.text('Topic MCQ / PYQ');
+      if (hasQuestions) {
+        expect(button, findsOneWidget);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(find.text('No MCQ sets yet'), findsNothing);
+        expect(find.text('MCQ Practice'), findsWidgets);
+        expect(find.text(title), findsOneWidget);
+      } else {
+        expect(button, findsNothing);
+      }
+    });
+  }
+
   test(
     'enrollment requires a matching paid entitlement and valid status',
     () async {

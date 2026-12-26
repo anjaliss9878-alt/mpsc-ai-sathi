@@ -22,6 +22,14 @@ String mistakeSubject(MistakeBookItem item) {
   return canonicalMistakeSubject(item.subjectId, item.subjectName);
 }
 
+String readableMistakeFormula(String text) => text.replaceAllMapped(
+  RegExp(r'\$?NNP_\{(FC|MP)\}\$?', caseSensitive: false),
+  (match) => 'NNP (${match[1]!.toUpperCase()})',
+);
+
+Map<String, String> _readableQuestionFields(Map<String, String> fields) =>
+    fields.map((key, value) => MapEntry(key, readableMistakeFormula(value)));
+
 class MistakeBookEntry extends StatelessWidget {
   const MistakeBookEntry({
     super.key,
@@ -286,14 +294,14 @@ class _MistakeBookScreenState extends State<MistakeBookScreen> {
                     CourseTranslatedContent(
                       id: 'mistake:$uid:${item.questionId}',
                       original: {
-                        ...courseQuestionFields(item.questionText, item.options, item.explanation),
+                        ..._readableQuestionFields(courseQuestionFields(item.questionText, item.options, item.explanation)),
                         'subject': item.subjectName,
                       },
                       english: {'subject': localizeCourseText(item.subjectName) == item.subjectName
                           ? '' : localizeCourseText(item.subjectName)},
                       builder: (context, text, _) => Card(
                       child: ExpansionTile(
-                        title: Text(text['question']!),
+                        title: Text(readableMistakeFormula(text['question']!)),
                         subtitle: Text(
                           [
                             if (item.subjectName.isNotEmpty) text['subject']!,
@@ -307,7 +315,7 @@ class _MistakeBookScreenState extends State<MistakeBookScreen> {
                           for (var i = 0; i < item.options.length; i++)
                             ListTile(
                               title: Text(
-                                '${String.fromCharCode(65 + i)}. ${text['option$i']}',
+                                '${String.fromCharCode(65 + i)}. ${readableMistakeFormula(text['option$i']!)}',
                               ),
                               trailing: i == item.correctIndex
                                   ? const Icon(
@@ -319,7 +327,7 @@ class _MistakeBookScreenState extends State<MistakeBookScreen> {
                           if (item.explanation.isNotEmpty)
                             Padding(
                               padding: const EdgeInsets.all(16),
-                              child: Text(text['explanation']!),
+                              child: Text(readableMistakeFormula(text['explanation']!)),
                             ),
                         ],
                       ),
@@ -391,13 +399,13 @@ class _MistakePracticeScreenState extends State<MistakePracticeScreen> {
       ),
       body: CourseTranslatedContent(
         id: 'mistake:${widget.uid}:${item.questionId}',
-        original: courseQuestionFields(item.questionText, item.options, item.explanation),
+        original: _readableQuestionFields(courseQuestionFields(item.questionText, item.options, item.explanation)),
         english: const {},
         builder: (context, text, _) => ListView(
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            text['question']!,
+            readableMistakeFormula(text['question']!),
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 16),
@@ -408,7 +416,7 @@ class _MistakePracticeScreenState extends State<MistakePracticeScreen> {
               child: OutlinedButton(
                 onPressed: _saving || _answered ? null : () => _answer(i),
                 child: Text(
-                  '${String.fromCharCode(65 + i)}. ${text['option$i']}',
+                  '${String.fromCharCode(65 + i)}. ${readableMistakeFormula(text['option$i']!)}',
                 ),
               ),
             ),
@@ -423,8 +431,9 @@ class _MistakePracticeScreenState extends State<MistakePracticeScreen> {
                   ? 'Correct · Mastered'
                   : 'Review the correct answer',
             ),
-            Text('Answer: ${text['option${item.correctIndex}']}'),
-            if (item.explanation.isNotEmpty) Text(text['explanation']!),
+            Text('Answer: ${readableMistakeFormula(text['option${item.correctIndex}']!)}'),
+            if (item.explanation.isNotEmpty)
+              Text(readableMistakeFormula(text['explanation']!)),
             const SizedBox(height: 12),
             FilledButton(
               onPressed: () {

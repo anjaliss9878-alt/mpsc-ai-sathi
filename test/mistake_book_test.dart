@@ -67,6 +67,50 @@ TestResult _result(List<QuestionResult> questions, DateTime time) => TestResult(
 );
 
 void main() {
+  test('economy formulas are readable without changing other notation', () {
+    expect(
+      readableMistakeFormula(r'$NNP_{FC}$ = $NNP_{MP}$ - tax; x_{1}'),
+      'NNP (FC) = NNP (MP) - tax; x_{1}',
+    );
+    expect(readableMistakeFormula(r'NNP_{fc}'), 'NNP (FC)');
+  });
+
+  testWidgets('mistake review and practice show readable economy formulas', (tester) async {
+    final db = FakeFirebaseFirestore();
+    final repo = MistakeBookRepository(firestore: db);
+    await StudentProgressRepository(firestore: db).saveTestAttempt(
+      'student',
+      _result([
+        _question(
+          text: r'Compare $NNP_{FC}$',
+          options: const [r'$NNP_{MP}$', 'Other'],
+          selected: 1,
+        ),
+      ], DateTime(2026, 1, 1)),
+      attemptId: 'economy',
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: MistakeBookScreen(
+        uid: 'student',
+        repository: repo,
+        canAccessPaidContent: (_) async => true,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Compare NNP (FC)'), findsOneWidget);
+    await tester.ensureVisible(find.text('Compare NNP (FC)'));
+    await tester.tap(find.text('Compare NNP (FC)'));
+    await tester.pumpAndSettle();
+    expect(find.text('A. NNP (MP)'), findsOneWidget);
+    await tester.ensureVisible(find.text('Practice Mistakes (Re-test) · 1'));
+    await tester.tap(find.text('Practice Mistakes (Re-test) · 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Compare NNP (FC)'), findsOneWidget);
+    expect(find.text('A. NNP (MP)'), findsOneWidget);
+    expect((await repo.watch('student').first).single.questionText,
+        r'Compare $NNP_{FC}$');
+  });
+
   test('mistake book and retry markers are owner-only in Firestore rules', () {
     final rules = File('firestore.rules').readAsStringSync();
     expect(rules, contains('match /mistakeBook/{questionId}'));

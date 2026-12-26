@@ -15,6 +15,9 @@ import 'package:mpsc_combine_ai/services/profile_repository.dart';
 import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
 import 'package:mpsc_combine_ai/screens/weakness/ai_weakness_tracker_screen.dart';
+import 'package:mpsc_combine_ai/services/course_language_controller.dart';
+import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'diagnostic_questions_fixture.dart';
 
@@ -32,6 +35,18 @@ class _EmptyWeaknessTracker extends AiWeaknessTracker {
     SyllabusProgressSnapshot? syllabus,
     DateTime? now,
   }) async => const WeaknessSnapshot(signals: []);
+}
+
+class _SnapshotTracker extends AiWeaknessTracker {
+  _SnapshotTracker(this.snapshot);
+  final WeaknessSnapshot snapshot;
+
+  @override
+  Future<WeaknessSnapshot> load(
+    String uid, {
+    SyllabusProgressSnapshot? syllabus,
+    DateTime? now,
+  }) async => snapshot;
 }
 
 SyllabusTopicProgress _topic({
@@ -121,6 +136,42 @@ PerformanceSample _sample({
 }
 
 void main() {
+  testWidgets('weakness headings and actions follow the language toggle', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await courseLanguageController.select(CourseLanguage.marathi);
+    addTearDown(() => courseLanguageController.select(CourseLanguage.marathi));
+    final analysis = analyzeWeakness(
+      WeaknessAnalysisInput(
+        now: DateTime(2026, 8, 21),
+        syllabus: _syllabus(),
+        samples: [
+          _sample(at: DateTime(2026, 8, 1), correct: 1, attempted: 10, chapterId: 'preamble', label: 'Preamble'),
+          _sample(at: DateTime(2026, 8, 18), correct: 1, attempted: 10, chapterId: 'preamble', label: 'Preamble'),
+        ],
+      ),
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: AiWeaknessTrackerScreen(
+        uid: 'student',
+        tracker: _SnapshotTracker(WeaknessSnapshot(signals: const [], analysis: analysis)),
+        canAccessPaidContent: (_) async => true,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('तुमचे कमकुवत घटक'), findsOneWidget);
+    expect(find.text('प्राधान्याने सुधारायचे विषय'), findsOneWidget);
+    expect(find.text('वारंवार होणाऱ्या चुका'), findsOneWidget);
+    expect(find.text('Preamble पूर्ण करा'), findsWidgets);
+    expect(find.text('निवडक MCQ चा सराव करा'), findsWidgets);
+    expect(find.text('संबंधित PYQ सोडवा'), findsWidgets);
+    await tester.tap(find.text('English'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your weak areas'), findsOneWidget);
+    expect(find.text('Priority weak areas'), findsOneWidget);
+    expect(find.text('Complete Preamble'), findsWidgets);
+    expect(find.text('Practice targeted MCQs'), findsWidgets);
+  });
+
   testWidgets('deep weakness insights require paid access', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -137,7 +188,7 @@ void main() {
       find.textContaining('मिशन २४ जाने बॅचमध्ये समाविष्ट आहे'),
       findsOneWidget,
     );
-    expect(find.text('मिशन २४ जाने पहा · २३ डिसेंबरपासून सुरू'), findsOneWidget);
+    expect(find.byType(ViewMissionLabel), findsOneWidget);
     expect(find.textContaining('₹'), findsNothing);
   });
 

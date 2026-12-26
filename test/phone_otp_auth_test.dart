@@ -381,6 +381,39 @@ void main() {
     expect(find.text('Continue with Phone (OTP)'), findsNothing);
   });
 
+  testWidgets('signup is visible on a small screen and opens OTP', (tester) async {
+    tester.view.physicalSize = const Size(320, 400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final auth = _ScreenAuth();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 400),
+            padding: EdgeInsets.only(top: 24, bottom: 24),
+          ),
+          child: LoginScreen(auth: auth),
+        ),
+      ),
+    );
+    final button = find.widgetWithText(
+      OutlinedButton,
+      'खाते नाही? नवीन नोंदणी करा\nNew user? Sign Up',
+    );
+    final heading = find.text('Log In');
+    expect(heading, findsOneWidget);
+    expect(button, findsOneWidget);
+    expect(tester.getRect(heading).bottom, lessThan(tester.getRect(button).top));
+    expect(tester.getRect(button).bottom, lessThanOrEqualTo(376));
+    expect(button.hitTestable(), findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.byType(PhoneOtpScreen), findsOneWidget);
+    expect(find.text('Send OTP'), findsOneWidget);
+  });
+
   testWidgets('validates OTP and enforces the resend countdown', (
     tester,
   ) async {
@@ -441,6 +474,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: LoginScreen(auth: auth)));
     await tester.enterText(find.byType(TextFormField).first, '9876543210');
     await tester.enterText(find.byType(TextFormField).last, 'secret');
+    await tester.ensureVisible(find.text('लॉगिन करा').last);
     await tester.tap(find.text('लॉगिन करा').last);
     await tester.pump();
     expect(auth.login, '9876543210');
@@ -452,6 +486,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: LoginScreen(auth: auth)));
     await tester.enterText(find.byType(TextFormField).first, '+919185004694');
     await tester.enterText(find.byType(TextFormField).last, 'secret');
+    await tester.ensureVisible(find.text('लॉगिन करा').last);
     await tester.tap(find.text('लॉगिन करा').last);
     await tester.pump();
     expect(auth.login, '+919185004694');

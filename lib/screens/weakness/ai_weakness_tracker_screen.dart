@@ -197,7 +197,7 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
                       label: const Text('Add to today’s plan'),
                     ),
                     const SizedBox(height: 20),
-                    const _SectionTitle('Priority weak areas'),
+                    const _SectionTitle('प्राधान्याने सुधारायचे विषय', english: 'Priority weak areas'),
                     if (analysis.priorityWeakAreas.isEmpty)
                       const Padding(
                         padding: EdgeInsets.only(bottom: 8),
@@ -214,10 +214,10 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
                               _openAction(context, action, topic),
                         ),
                     const SizedBox(height: 12),
-                    const _SectionTitle('Subject performance'),
+                    const _SectionTitle('विषयनिहाय कामगिरी', english: 'Subject performance'),
                     _SubjectGroups(analysis: analysis),
                     const SizedBox(height: 12),
-                    const _SectionTitle('Topic performance'),
+                    const _SectionTitle('घटकनिहाय कामगिरी', english: 'Topic performance'),
                     if (analysis.topics.isEmpty)
                       const Text(
                         'Not enough data',
@@ -231,10 +231,10 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
                               _openAction(context, action, topic),
                         ),
                     const SizedBox(height: 12),
-                    const _SectionTitle('Syllabus mix'),
+                    const _SectionTitle('अभ्यासक्रमाचा आढावा', english: 'Syllabus mix'),
                     _SyllabusMix(analysis: analysis),
                     const SizedBox(height: 12),
-                    const _SectionTitle('Recommended actions'),
+                    const _SectionTitle('सुचवलेल्या कृती', english: 'Recommended actions'),
                     _ActionsList(
                       analysis: analysis,
                       onAction: (action, topic) =>
@@ -354,15 +354,17 @@ class _AiWeaknessTrackerScreenState extends State<AiWeaknessTrackerScreen> {
 }
 
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
+  const _SectionTitle(this.text, {required this.english});
   final String text;
+  final String english;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Text(
+      child: CourseText(
         text,
+        english: english,
         style: Theme.of(
           context,
         ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
@@ -385,8 +387,9 @@ class _OverviewCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Your weak areas',
+            const CourseText(
+              'तुमचे कमकुवत घटक',
+              english: 'Your weak areas',
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
             ),
             const SizedBox(height: 8),
@@ -476,8 +479,9 @@ class _WeakAreaCard extends StatelessWidget {
               style: const TextStyle(color: AppColors.textSecondary),
             ),
             if (topic.repeatedMistakes)
-              const Text(
-                'Repeated mistakes',
+              const CourseText(
+                'वारंवार होणाऱ्या चुका',
+                english: 'Repeated mistakes',
                 style: TextStyle(
                   color: AppColors.orange,
                   fontWeight: FontWeight.w700,
@@ -496,8 +500,9 @@ class _WeakAreaCard extends StatelessWidget {
                         )
                         .take(3))
                   ActionChip(
-                    label: CourseDynamicText(
-                      action.label,
+                    label: _ActionLabel(
+                      action: action,
+                      topic: topic,
                       style: const TextStyle(fontSize: 12),
                     ),
                     onPressed: () => onAction(action),
@@ -696,12 +701,34 @@ class _ActionsList extends StatelessWidget {
                 Icons.chevron_right_rounded,
                 color: AppColors.orange,
               ),
-              title: CourseDynamicText(action.label),
+              title: _ActionLabel(action: action, topic: topic),
               subtitle: CourseDynamicText(topic.label),
               onTap: () => onAction(action, topic),
             ),
       ],
     );
+  }
+}
+
+class _ActionLabel extends StatelessWidget {
+  const _ActionLabel({required this.action, required this.topic, this.style});
+
+  final WeaknessAction action;
+  final TopicWeaknessReport topic;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    final marathi = action.kind == WeaknessActionKind.syllabus
+        ? '${topic.label} पूर्ण करा'
+        : switch (action.label) {
+            'Practice targeted MCQs' => 'निवडक MCQ चा सराव करा',
+            'Attempt related PYQs' => 'संबंधित PYQ सोडवा',
+            _ => null,
+          };
+    return marathi == null
+        ? CourseDynamicText(action.label, style: style)
+        : CourseText(marathi, english: action.label, style: style);
   }
 }
 

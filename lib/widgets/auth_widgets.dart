@@ -14,6 +14,7 @@ class AuthScaffold extends StatelessWidget {
     required this.child,
     this.showBackButton = false,
     this.showBrandLogo = false,
+    this.topAction,
   });
 
   final String title;
@@ -22,6 +23,7 @@ class AuthScaffold extends StatelessWidget {
   final Widget child;
   final bool showBackButton;
   final bool showBrandLogo;
+  final Widget? topAction;
 
   @override
   Widget build(BuildContext context) {
@@ -48,6 +50,10 @@ class AuthScaffold extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const SizedBox(height: 8),
+                  if (topAction != null) ...[
+                    topAction!,
+                    const SizedBox(height: 20),
+                  ],
                   if (showBrandLogo)
                     const Center(child: AppBrandLogo(size: 112, borderRadius: 24))
                   else

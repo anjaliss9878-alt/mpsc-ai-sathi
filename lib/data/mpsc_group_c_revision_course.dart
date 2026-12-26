@@ -278,6 +278,19 @@ List<ChapterItem> groupCRevisionLegacyChaptersForDay({
   if (previewOnly) {
     return _previewChaptersForDay(day.day, candidates, (chapter) => chapter.id);
   }
+  final rootIds = candidates.map((chapter) => chapter.id).toSet();
+  final duplicateNoteIds = <String>{
+    for (final pairs in _previewChapterIdsByDay.values)
+      for (final (rootId, noteId) in pairs)
+        if (rootIds.contains(rootId)) noteId,
+  };
+  final seenTitles = <String>{};
+  candidates.removeWhere((chapter) {
+    if (duplicateNoteIds.contains(chapter.id)) return true;
+    final title = chapter.title.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    return title.isNotEmpty &&
+        !seenTitles.add('${chapter.parentChapterId}\u0000$title');
+  });
   final phaseItems = switch (day.allocation) {
     GroupCChapterAllocation.firstHalf =>
       candidates.take((candidates.length + 1) ~/ 2).toList(),

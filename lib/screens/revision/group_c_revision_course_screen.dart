@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/models/chapter_item.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
+import 'package:mpsc_combine_ai/models/mcq_item.dart';
 import 'package:mpsc_combine_ai/models/note_item.dart';
 import 'package:mpsc_combine_ai/models/test_item.dart';
 import 'package:mpsc_combine_ai/screens/crash_course/group_c_crash_course_screen.dart';
@@ -92,6 +93,23 @@ class GroupCRevisionCourseHeroCard extends StatelessWidget {
                 style: TextStyle(color: Color(0xDBFFFFFF)),
               ),
             const SizedBox(height: 14),
+            FilledButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const GroupCRevisionCourseScreen(),
+                ),
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.gold,
+                foregroundColor: AppColors.navyDark,
+                minimumSize: const Size.fromHeight(48),
+              ),
+              child: const Text(
+                'Unlock for ₹99',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+            const SizedBox(height: 8),
             OutlinedButton(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -818,26 +836,58 @@ class _LegacyGroupCRevisionStudyDayCard extends StatelessWidget {
                 icon: const Icon(Icons.description_outlined),
                 label: const Text('Printable Notes'),
               ),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => McqPracticeScreen(
-                      subjectId: subjectId,
-                      chapterId:
-                          previewOnly &&
-                              note?.source ==
-                                  'crashCourses/$groupCCrashCourseId'
-                          ? note!.chapterId
-                          : chapter.id,
-                      examId: kGroupCPrelimsExamId,
-                      repository: mcqRepository,
-                      uid: uid,
-                      canAccessPaidContent: canAccessPaidContent,
+              StreamBuilder<List<McqItem>>(
+                stream: mcqRepository.watchPublished(),
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return Text('Could not load topic MCQs: ${snapshot.error}');
+                  }
+                  if (!snapshot.hasData) return const SizedBox.shrink();
+                  final chapterIds = [
+                    chapter.id,
+                    if (note?.chapterId.isNotEmpty == true) note!.chapterId,
+                  ];
+                  final matchingId = chapterIds.where((id) => snapshot.data!.any(
+                    (q) => q.examId == kGroupCPrelimsExamId &&
+                        (q.chapterId == id || q.topicId == id) &&
+                        (!previewOnly || q.isFreePreview),
+                  )).firstOrNull;
+                  if (matchingId == null && (note?.mcqs.isEmpty ?? true)) {
+                    return const SizedBox.shrink();
+                  }
+                  return OutlinedButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => matchingId != null
+                            ? McqPracticeScreen(
+                                subjectId: subjectId,
+                                chapterId: matchingId,
+                                examId: kGroupCPrelimsExamId,
+                                repository: mcqRepository,
+                                uid: uid,
+                                canAccessPaidContent: canAccessPaidContent,
+                              )
+                            : note!.source == 'crashCourses/$groupCCrashCourseId'
+                                ? GroupCCrashCourseNoteScreen(
+                                    subjectId: day.subject!.courseSubjectId,
+                                    noteId: note.id,
+                                    repository: courseRepository,
+                                    uid: uid,
+                                    canAccessPaidContent: canAccessPaidContent,
+                                  )
+                                : NotesDetailScreen(
+                                    subjectTitle: day.subject!.title,
+                                    chapter: chapter,
+                                    topicNumber: topicNumber,
+                                    repository: notesRepository,
+                                    mcqRepository: mcqRepository,
+                                  ),
+                      ),
                     ),
-                  ),
-                ),
-                icon: const Icon(Icons.quiz_outlined),
-                label: const Text('Topic MCQ / PYQ'),
+                    icon: const Icon(Icons.quiz_outlined),
+                    label: const Text('Topic MCQ / PYQ'),
+                  );
+                },
               ),
               StreamBuilder<List<TestItem>>(
                 stream: testRepository.watchPublished(
@@ -1113,19 +1163,14 @@ class _GroupCRevisionStudyDayCard extends StatelessWidget {
               icon: const Icon(Icons.description_outlined),
               label: const Text('Printable Notes'),
             ),
+            if (note != null && note.practiceQuestions.isNotEmpty)
             OutlinedButton.icon(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => MockTestsScreen(
-                    title: '${chapter.title} · Topic MCQ / PYQ',
-                    examId: kGroupCPrelimsExamId,
-                    subjectId: _curriculumSubjectId(),
-                    chapterId: chapter.id,
-                    repository: TestRepository(
-                      firestore: courseRepository.firestore,
-                    ),
-                    crashCourseRepository: courseRepository,
-                    crashCourseSubjectId: day.subject!.courseSubjectId,
+                  builder: (_) => GroupCCrashCourseNoteScreen(
+                    subjectId: day.subject!.courseSubjectId,
+                    noteId: note.id,
+                    repository: courseRepository,
                     uid: uid,
                     canAccessPaidContent: canAccessPaidContent,
                   ),
