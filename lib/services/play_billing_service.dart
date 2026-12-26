@@ -76,6 +76,8 @@ class PlayBillingService extends ChangeNotifier {
   bool _disposed = false;
   bool _purchaseRecoveryStarted = false;
   bool _purchaseCallbackReceived = false;
+  bool _awaitingPurchase = false;
+  int _purchaseEventSequence = 0;
   bool loading = false;
   bool busy = false;
   bool purchasePending = false;
@@ -105,6 +107,7 @@ class PlayBillingService extends ChangeNotifier {
     final startedAt = enrollment?['startedAt'];
     if (!isMissionPaidEntitlement(uid, documents[0].data()) ||
         !hasPaidOrLegacyStatus(enrollment) ||
+        documents.any((document) => document.metadata.hasPendingWrites) ||
         startedAt is! String ||
         DateTime.tryParse(startedAt) == null) {
       throw StateError('Verified purchase entitlement is not synchronized.');
@@ -121,6 +124,8 @@ class PlayBillingService extends ChangeNotifier {
       _onPurchases,
       onError: (Object _) {
         _purchaseFlowTimer?.cancel();
+        _awaitingPurchase = false;
+        _purchaseCallbackReceived = true;
         busy = _inFlight.isNotEmpty;
         message = 'Google Play शी संपर्क झाला नाही. कृपया पुन्हा प्रयत्न करा.';
         _update();
@@ -132,6 +137,7 @@ class PlayBillingService extends ChangeNotifier {
     if (_uid == uid) return;
     _session++;
     _purchaseFlowTimer?.cancel();
+    _awaitingPurchase = false;
     if (_uid != null) _waiting.clear();
     busy = false;
     purchasePending = false;
@@ -202,6 +208,7 @@ class PlayBillingService extends ChangeNotifier {
     busy = true;
     _purchaseRecoveryStarted = false;
     _purchaseCallbackReceived = false;
+    _awaitingPurchase = true;
     message = 'खरेदी सुरू करत आहोत…';
     _update();
     try {
@@ -215,12 +222,14 @@ class PlayBillingService extends ChangeNotifier {
           .timeout(const Duration(seconds: 20));
       if (_disposed || _session != session || _purchaseCallbackReceived) return;
       if (!started) {
+        _awaitingPurchase = false;
         busy = _inFlight.isNotEmpty;
-        await _recoverPurchase();
+        await _recoverPurchase(failedLaunch: true);
       } else if (busy && _inFlight.isEmpty && !purchasePending) {
         message = 'खरेदीची स्थिती तपासत आहोत…';
         _purchaseFlowTimer?.cancel();
         _purchaseFlowTimer = Timer(const Duration(seconds: 20), () {
+          _awaitingPurchase = false;
           busy = _inFlight.isNotEmpty;
           if (!busy && !purchasePending) {
             message = kPlayNoCallbackMessage;
@@ -230,22 +239,24 @@ class PlayBillingService extends ChangeNotifier {
       }
     } catch (_) {
       if (_disposed || _session != session || _purchaseCallbackReceived) return;
+      _awaitingPurchase = false;
       busy = _inFlight.isNotEmpty;
       message = kPlayNoCallbackMessage;
     }
     _update();
   }
 
-  Future<void> _recoverPurchase() async {
+  Future<void> _recoverPurchase({bool failedLaunch = false}) async {
     if (_purchaseRecoveryStarted || _uid == null || _uid!.isEmpty) return;
     _purchaseRecoveryStarted = true;
     busy = false;
-    await restore();
+    await restore(afterFailedLaunch: failedLaunch);
   }
 
-  Future<void> restore() async {
+  Future<void> restore({bool afterFailedLaunch = false}) async {
     final uid = _uid;
     final session = _session;
+    final eventSequence = _purchaseEventSequence;
     if (!supported || busy) return;
     if (uid == null || uid.isEmpty) {
       message = 'खरेदी पुनर्संचयित करण्यापूर्वी लॉगिन करा.';
@@ -259,9 +270,14 @@ class PlayBillingService extends ChangeNotifier {
       await _store
           .restore(_accountId(uid))
           .timeout(const Duration(seconds: 20));
-      if (!_disposed && _session == session && _inFlight.isEmpty) {
+      if (!_disposed &&
+          _session == session &&
+          _inFlight.isEmpty &&
+          _purchaseEventSequence == eventSequence) {
         message = purchasePending
             ? kPlayPendingMessage
+            : afterFailedLaunch
+            ? 'खरेदी सुरू झाली नाही. Google Play तपासा किंवा पुन्हा प्रयत्न करा.'
             : 'पूर्वीची खरेदी असल्यास तिची पडताळणी केली जाईल.';
       }
     } catch (_) {
@@ -283,14 +299,24 @@ class PlayBillingService extends ChangeNotifier {
           purchase.error?.message == 'BillingResponse.itemAlreadyOwned';
       if (alreadyOwned &&
           (purchase.productID == kPlayCourseProductId ||
-              (purchase.productID.isEmpty && busy))) {
+              (purchase.productID.isEmpty && _awaitingPurchase))) {
+        _purchaseEventSequence++;
+        _awaitingPurchase = false;
         _purchaseCallbackReceived = true;
         _purchaseFlowTimer?.cancel();
         unawaited(_recoverPurchase());
         continue;
       }
-      if (purchase.productID != kPlayCourseProductId) continue;
+      if (purchase.productID != kPlayCourseProductId &&
+          !(purchase.productID.isEmpty &&
+              _awaitingPurchase &&
+              (purchase.status == PurchaseStatus.error ||
+                  purchase.status == PurchaseStatus.canceled))) {
+        continue;
+      }
+      _purchaseEventSequence++;
       _purchaseCallbackReceived = true;
+      _awaitingPurchase = false;
       _purchaseFlowTimer?.cancel();
       switch (purchase.status) {
         case PurchaseStatus.pending:

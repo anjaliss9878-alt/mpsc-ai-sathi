@@ -462,6 +462,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /entitlements/{entitlementId} {
+      allow get: if isAdmin() || (isSignedIn()
+        && entitlementId == request.auth.uid + '_mission-24-jan-99');
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
     // Deny everything else by default.
     match /{document=**} {
       allow read, write: if false;

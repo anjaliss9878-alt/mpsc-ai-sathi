@@ -31,7 +31,7 @@ function credentials() {
     } catch (_) {
       throw new PlayError(500, 'play_config_invalid', 'Play billing configuration is invalid.');
     }
-  } else if (process.env.FIREBASE_CLIENT_EMAIL || process.env.FIREBASE_PRIVATE_KEY) {
+  } else if (!email && !key && (process.env.FIREBASE_CLIENT_EMAIL || process.env.FIREBASE_PRIVATE_KEY)) {
     email = envValue('FIREBASE_CLIENT_EMAIL');
     key = normalizePrivateKey(envValue('FIREBASE_PRIVATE_KEY'));
   }
@@ -79,11 +79,14 @@ async function playRequest(url, method, accessToken) {
   }
 }
 
-async function reserveToken(firestore, tokenRef, uid, orderId) {
+async function reserveToken(firestore, tokenRef, uid, orderId, accountMatches) {
   await firestore.runTransaction(async (tx) => {
     const snapshot = await tx.get(tokenRef);
     if (snapshot.exists && snapshot.data().uid !== uid) {
       throw new PlayError(409, 'purchase_already_bound', 'This Play purchase belongs to another account.');
+    }
+    if (!snapshot.exists && !accountMatches) {
+      throw new PlayError(403, 'purchase_account_unverified', 'This Play purchase cannot be linked to this account.');
     }
     if (!snapshot.exists) {
       tx.set(tokenRef, { uid, productId: PRODUCT_ID, orderId, status: 'PENDING' });
@@ -181,7 +184,8 @@ exports.handler = async (event) => {
     }
     const firestore = db();
     const tokenRef = firestore.collection('playPurchaseTokens').doc(hash);
-    await reserveToken(firestore, tokenRef, gated.user.uid, orderId);
+    await reserveToken(firestore, tokenRef, gated.user.uid, orderId,
+      purchase.obfuscatedExternalAccountId === accountHash);
     if (purchase.acknowledgementState === 0) {
       await playRequest(`${base}:acknowledge`, 'POST', accessToken);
     }
