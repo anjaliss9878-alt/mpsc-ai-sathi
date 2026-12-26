@@ -16,6 +16,7 @@ import 'package:mpsc_combine_ai/services/student_progress_repository.dart';
 import 'package:mpsc_combine_ai/services/syllabus_progress_tracker.dart';
 import 'package:mpsc_combine_ai/screens/weakness/ai_weakness_tracker_screen.dart';
 import 'package:mpsc_combine_ai/services/course_language_controller.dart';
+import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'diagnostic_questions_fixture.dart';
@@ -187,7 +188,7 @@ void main() {
       find.textContaining('मिशन २४ जाने बॅचमध्ये समाविष्ट आहे'),
       findsOneWidget,
     );
-    expect(find.text('30 दिवसांचा MPSC Group C क्रॅश कोर्स'), findsOneWidget);
+    expect(find.byType(ViewMissionLabel), findsOneWidget);
     expect(find.textContaining('₹'), findsNothing);
   });
 

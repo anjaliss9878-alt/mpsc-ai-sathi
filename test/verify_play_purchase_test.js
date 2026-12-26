@@ -15,6 +15,7 @@ function fixture() {
   let state = 0;
   let acknowledged = 0;
   let failAck = false;
+  let accountId = require('node:crypto').createHash('sha256').update('student-a').digest('hex');
   const ref = (name) => ({
     path: name,
     collection: (child) => ({ doc: (id) => ref(`${name}/${child}/${id}`) }),
@@ -71,7 +72,10 @@ function fixture() {
       if (options.method === 'POST' && failAck) return { ok: false, status: 503 };
       return {
         ok: true, status: 200,
-        json: async () => ({ purchaseState: state, acknowledgementState: acknowledged, orderId: 'GPA.test' }),
+        json: async () => ({
+          purchaseState: state, acknowledgementState: acknowledged,
+          orderId: 'GPA.test', obfuscatedExternalAccountId: accountId,
+        }),
       };
     },
   });
@@ -85,6 +89,7 @@ function fixture() {
     setState: (value) => { state = value; },
     setAcknowledged: (value) => { acknowledged = value; },
     setFailAck: (value) => { failAck = value; },
+    setAccountId: (value) => { accountId = value; },
   };
 }
 
@@ -103,6 +108,13 @@ test('rejects pending and canceled purchases before writing anything', async () 
     assert.equal((await f.call()).statusCode, 403);
     assert.equal(f.docs.size, 0);
   }
+});
+
+test('requires a verified account for an unbound token', async () => {
+  const f = fixture();
+  f.setAccountId(null);
+  assert.equal((await f.call()).statusCode, 403);
+  assert.equal(f.docs.size, 0);
 });
 
 test('binds a token to one user and grants matching enrollment idempotently', async () => {
@@ -137,7 +149,7 @@ test('binds a token to one user and grants matching enrollment idempotently', as
     'another-course', 'mpsc_group_c_prelims_2027',
   ]);
   f.setUid('student-b');
-  assert.equal((await f.call()).statusCode, 409);
+  assert.equal((await f.call()).statusCode, 403);
   assert.equal(f.docs.has('entitlements/student-b_mission-24-jan-99'), false);
 });
 
@@ -149,7 +161,7 @@ test('acknowledgment failure reserves ownership but does not unlock', async () =
   assert.equal(f.docs.has('users/student-a'), false);
   assert.equal(f.docs.has('users/student-a/entitlements/mpsc_group_c_prelims_2027'), false);
   f.setUid('student-b');
-  assert.equal((await f.call()).statusCode, 409);
+  assert.equal((await f.call()).statusCode, 403);
   f.setUid('student-a');
   f.setFailAck(false);
   assert.equal((await f.call()).statusCode, 200);

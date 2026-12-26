@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/models/chapter_item.dart';
 import 'package:mpsc_combine_ai/models/exam_item.dart';
@@ -36,6 +37,7 @@ import 'package:mpsc_combine_ai/utils/course_labels.dart';
 import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:mpsc_combine_ai/services/course_language_controller.dart';
 import 'package:mpsc_combine_ai/widgets/mission_enroll/mission_enroll.dart';
+import 'package:mpsc_combine_ai/widgets/play_course_offer.dart';
 
 class NotesDetailScreen extends StatefulWidget {
   const NotesDetailScreen({
@@ -170,6 +172,13 @@ class _NotesDetailScreenState extends State<NotesDetailScreen> {
               const SizedBox(height: 12),
               if (kIsWeb)
                 const MissionWebOffer()
+              else if (defaultTargetPlatform == TargetPlatform.android)
+                PlayCourseOffer(
+                  onVerified: () {
+                    _groupCAccessCheckStarted = false;
+                    _loadGroupCAccess();
+                  },
+                )
               else
                 const EnrollmentOpensButton(),
               const SizedBox(height: 8),

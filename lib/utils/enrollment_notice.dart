@@ -1,10 +1,11 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:mpsc_combine_ai/services/course_language_controller.dart';
 import 'package:mpsc_combine_ai/theme/app_colors.dart';
 import 'package:mpsc_combine_ai/utils/course_labels.dart';
+import 'package:mpsc_combine_ai/widgets/mission_enroll/mission_enroll.dart';
+import 'package:mpsc_combine_ai/widgets/play_course_offer.dart';
 
-/// Paid enrollment is not live for the first release: every paid trigger shows
-/// this notice instead of a checkout. Remove once the payment gateway ships.
 const kEnrollmentOpensLabel = 'Join today and start from Day 1';
 const kEnrollmentOpensLabelMr =
     'आजच जॉईन करा आणि पहिल्या दिवसापासून तयारी सुरू करा';
@@ -46,7 +47,23 @@ void showEnrollmentOpensNotice(
   );
 }
 
-/// Replaces "Buy Now" / "Enroll Now" buttons; tapping shows the notice.
+void showEnrollmentOffer(BuildContext context, {VoidCallback? onVerified}) {
+  showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      content: kIsWeb
+          ? const MissionWebOffer()
+          : PlayCourseOffer(onVerified: onVerified),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const CourseText('बंद करा', english: 'Close'),
+        ),
+      ],
+    ),
+  );
+}
+
 class EnrollmentOpensButton extends StatelessWidget {
   const EnrollmentOpensButton({super.key, this.expanded = false});
 
@@ -55,7 +72,7 @@ class EnrollmentOpensButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final button = FilledButton.icon(
-      onPressed: () => showEnrollmentOpensNotice(context),
+      onPressed: () => showEnrollmentOffer(context),
       icon: const Icon(Icons.event_available_rounded),
       label: const CourseText(
         kEnrollmentOpensLabelMr,

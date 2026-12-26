@@ -677,10 +677,11 @@ service cloud.firestore {
     // expected owner, allowing a direct get to return "not found" without
     // granting discovery of any other student's entitlement.
     match /entitlements/{entitlementId} {
-      allow read: if isAdmin() || (
+      allow get: if isAdmin() || (
         isSignedIn()
         && entitlementId == request.auth.uid + '_mission-24-jan-99'
       );
+      allow list: if isAdmin();
       allow write: if false;
     }
 

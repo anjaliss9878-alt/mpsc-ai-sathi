@@ -12,6 +12,7 @@ import 'package:mpsc_combine_ai/services/play_billing_service.dart';
 import 'package:mpsc_combine_ai/services/group_c_revision_course_repository.dart';
 import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
 import 'package:mpsc_combine_ai/services/course_language_controller.dart';
+import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:mpsc_combine_ai/widgets/play_course_offer.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -19,6 +20,7 @@ class _Store implements PlayStore {
   final updates = StreamController<List<PurchaseDetails>>.broadcast();
   bool available = true;
   bool found = true;
+  bool buyStarted = true;
   int completed = 0;
   int restored = 0;
   PurchaseParam? lastBuy;
@@ -52,7 +54,7 @@ class _Store implements PlayStore {
   @override
   Future<bool> buy(PurchaseParam param) async {
     lastBuy = param;
-    return onBuy == null ? true : await onBuy!();
+    return onBuy == null ? buyStarted : await onBuy!();
   }
 
   @override
@@ -141,7 +143,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(store.restored, 3);
       expect(requests, 3);
-      expect(refreshed, ['student', 'student', 'student']);
+      expect(refreshed, List.filled(6, 'student'));
       expect(restarted.verifiedCount, 1);
       expect(await repository.getEnrollment('student'), isNotNull);
       restarted.dispose();
@@ -219,6 +221,7 @@ void main() {
         store: store,
         androidForTesting: true,
         idToken: () async => 'token',
+        refreshEntitlements: (_) async {},
         client: MockClient((_) {
           requests++;
           if (requests == 1) {
@@ -278,6 +281,7 @@ void main() {
       store: store,
       androidForTesting: true,
       idToken: () async => 'token',
+      refreshEntitlements: (_) async {},
       client: MockClient((_) async {
         requests++;
         return http.Response('{"status":"PAID","unlocked":true}', 200);
@@ -315,6 +319,7 @@ void main() {
       store: store,
       androidForTesting: true,
       idToken: () async => 'token',
+      refreshEntitlements: (_) async {},
       client: MockClient((_) async {
         requests++;
         return http.Response('{"status":"PAID","unlocked":true}', 200);
@@ -322,7 +327,7 @@ void main() {
     )..setUser('student');
     service.start();
     final error = PurchaseDetails(
-      productID: '',
+      productID: kPlayCourseProductId,
       verificationData: PurchaseVerificationData(
         localVerificationData: '',
         serverVerificationData: '',
@@ -371,6 +376,7 @@ void main() {
         store: store,
         androidForTesting: true,
         idToken: () async => 'firebase-token',
+        refreshEntitlements: (_) async {},
         client: MockClient((request) {
           requests++;
           expect(
@@ -415,6 +421,7 @@ void main() {
       store: store,
       androidForTesting: true,
       idToken: () async => 'token',
+      refreshEntitlements: (_) async {},
       client: MockClient((_) async {
         calls++;
         return calls == 1
@@ -468,6 +475,7 @@ void main() {
       store: store,
       androidForTesting: true,
       idToken: () async => 'token',
+      refreshEntitlements: (_) async {},
       client: MockClient(
         (_) async => http.Response('{"status":"PAID","unlocked":true}', 200),
       ),
@@ -605,6 +613,7 @@ void main() {
         store: store,
         androidForTesting: true,
         idToken: () async => 'token',
+        refreshEntitlements: (_) async {},
         client: MockClient((_) {
           requested.complete();
           return response.future;
@@ -619,11 +628,100 @@ void main() {
         http.Response('{"status":"PAID","unlocked":true}', 200),
       );
       await Future<void>.delayed(Duration.zero);
-      expect(store.completed, 1);
+      expect(store.completed, 0);
       expect(service.verifiedCount, 0);
       expect(service.message, isNull);
       service.dispose();
       await store.updates.close();
     },
   );
+
+  test('failed launch restores and verifies the owned purchase', () async {
+    final store = _Store()..buyStarted = false;
+    final synced = <String>[];
+    final service = PlayBillingService(
+      store: store,
+      androidForTesting: true,
+      idToken: () async => 'token',
+      refreshEntitlements: (uid) async => synced.add(uid),
+      client: MockClient(
+        (_) async => http.Response('{"status":"PAID","unlocked":true}', 200),
+      ),
+    )..setUser('student');
+    await service.loadProduct();
+    await service.buy();
+    expect(store.restored, 1);
+    store.updates.add([_purchase(PurchaseStatus.restored)]);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(synced, ['student']);
+    expect(store.completed, 1);
+    expect(service.verifiedCount, 1);
+    service.dispose();
+    await store.updates.close();
+  });
+
+  test('empty-product already-owned callback restores only once', () async {
+    final store = _Store();
+    final service = PlayBillingService(store: store, androidForTesting: true)
+      ..setUser('student');
+    await service.loadProduct();
+    await service.buy();
+    final error =
+        PurchaseDetails(
+            productID: '',
+            verificationData: PurchaseVerificationData(
+              localVerificationData: '',
+              serverVerificationData: '',
+              source: 'google_play',
+            ),
+            transactionDate: null,
+            status: PurchaseStatus.error,
+          )
+          ..error = IAPError(
+            source: 'google_play',
+            code: 'purchase_error',
+            message: 'BillingResponse.itemAlreadyOwned',
+          );
+    store.updates.add([error, error]);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(store.restored, 1);
+    service.dispose();
+    await store.updates.close();
+  });
+
+  test(
+    'failed entitlement synchronization does not report an unlock',
+    () async {
+      final store = _Store();
+      final service = PlayBillingService(
+        store: store,
+        androidForTesting: true,
+        idToken: () async => 'token',
+        refreshEntitlements: (_) async => throw StateError('offline'),
+        client: MockClient(
+          (_) async => http.Response('{"status":"PAID","unlocked":true}', 200),
+        ),
+      )..setUser('student');
+      service.start();
+      store.updates.add([_purchase()]);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(service.verifiedCount, 0);
+      expect(store.completed, 0);
+      expect(service.message, contains('पडताळणी'));
+      service.dispose();
+      await store.updates.close();
+    },
+  );
+
+  testWidgets('locked enrollment button opens the purchase offer', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: EnrollmentOpensButton())),
+    );
+    await tester.tap(find.byType(EnrollmentOpensButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(PlayCourseOffer), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

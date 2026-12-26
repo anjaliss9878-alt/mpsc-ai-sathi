@@ -112,8 +112,16 @@ class GroupCRevisionCourseRepository {
   }
 
   Future<GroupCRevisionEnrollment?> getEnrollment(String uid) async {
-    final snapshot = await _enrollmentRef(uid).get();
-    final entitlement = await _entitlementRef(uid).get();
+    final snapshot = await _enrollmentRef(uid).get(
+      const GetOptions(source: Source.server),
+    );
+    final entitlement = await _entitlementRef(uid).get(
+      const GetOptions(source: Source.server),
+    );
+    if (snapshot.metadata.hasPendingWrites ||
+        entitlement.metadata.hasPendingWrites) {
+      return null;
+    }
     if (!_isPaid(uid, entitlement)) return null;
     final data = snapshot.data();
     if (!hasPaidOrLegacyStatus(data)) return null;
@@ -130,12 +138,19 @@ class GroupCRevisionCourseRepository {
 
   Stream<GroupCRevisionEnrollment?> watchEnrollment(String uid) =>
       combineLatest2(
-        _enrollmentRef(uid).snapshots(),
-        _entitlementRef(uid).snapshots(),
+        _enrollmentRef(uid).snapshots(includeMetadataChanges: true),
+        _entitlementRef(uid).snapshots(includeMetadataChanges: true),
         (snapshot, entitlement) => (snapshot, entitlement),
       ).map((pair) {
         final (snapshot, entitlement) = pair;
-        if (!_isPaid(uid, entitlement) || !snapshot.exists) return null;
+        if (snapshot.metadata.isFromCache ||
+            entitlement.metadata.isFromCache ||
+            snapshot.metadata.hasPendingWrites ||
+            entitlement.metadata.hasPendingWrites ||
+            !_isPaid(uid, entitlement) ||
+            !snapshot.exists) {
+          return null;
+        }
         final data = snapshot.data();
         if (!hasPaidOrLegacyStatus(data)) return null;
         final startedAt = data?['startedAt'];

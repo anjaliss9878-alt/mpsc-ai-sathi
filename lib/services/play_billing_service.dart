@@ -7,9 +7,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:in_app_purchase/in_app_purchase.dart';
+import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
 import 'package:mpsc_combine_ai/services/ai_backend_base.dart';
 import 'package:mpsc_combine_ai/services/backend_request_headers.dart';
-import 'package:mpsc_combine_ai/data/mpsc_group_c_revision_course.dart';
 import 'package:mpsc_combine_ai/services/group_c_revision_course_repository.dart';
 
 const kPlayCourseProductId = 'mpsc_group_c_prelims_2027';
@@ -63,12 +63,14 @@ class PlayBillingService extends ChangeNotifier {
   }) : _storeOverride = store,
        _client = client ?? http.Client(),
        _idToken = idToken ?? defaultBackendIdToken,
-       _refreshEntitlements = refreshEntitlements ?? _fetchEntitlements;
+       _refreshEntitlements = refreshEntitlements ?? _syncEntitlements,
+       _refreshSessionEntitlements = refreshEntitlements ?? _fetchEntitlements;
 
   final PlayStore? _storeOverride;
   final http.Client _client;
   final IdTokenProvider _idToken;
   final Future<void> Function(String uid) _refreshEntitlements;
+  final Future<void> Function(String uid) _refreshSessionEntitlements;
   final bool? _androidForTesting;
   late final PlayStore _store = _storeOverride ?? _GooglePlayStore();
   StreamSubscription<List<PurchaseDetails>>? _subscription;
@@ -79,6 +81,9 @@ class PlayBillingService extends ChangeNotifier {
   String? _uid;
   int _session = 0;
   bool _disposed = false;
+  bool _purchaseCallbackReceived = false;
+  bool _awaitingPurchase = false;
+  int _purchaseEventSequence = 0;
   bool loading = false;
   bool busy = false;
   bool purchasePending = false;
@@ -95,6 +100,31 @@ class PlayBillingService extends ChangeNotifier {
       _androidForTesting ??
       (!kIsWeb && defaultTargetPlatform == TargetPlatform.android);
 
+  static Future<void> _syncEntitlements(String uid) async {
+    final db = FirebaseFirestore.instance;
+    final documents = await Future.wait([
+      db
+          .collection('entitlements')
+          .doc('${uid}_$kMissionBatchId')
+          .get(const GetOptions(source: Source.server)),
+      db
+          .collection('students')
+          .doc(uid)
+          .collection('revisionCourses')
+          .doc(kGroupCRevisionCourseId)
+          .get(const GetOptions(source: Source.server)),
+    ]).timeout(const Duration(seconds: 20));
+    final enrollment = documents[1].data();
+    final startedAt = enrollment?['startedAt'];
+    if (!isMissionPaidEntitlement(uid, documents[0].data()) ||
+        !hasPaidOrLegacyStatus(enrollment) ||
+        documents.any((document) => document.metadata.hasPendingWrites) ||
+        startedAt is! String ||
+        DateTime.tryParse(startedAt) == null) {
+      throw StateError('Verified purchase entitlement is not synchronized.');
+    }
+  }
+
   void _update() {
     if (!_disposed) notifyListeners();
   }
@@ -104,6 +134,8 @@ class PlayBillingService extends ChangeNotifier {
     _subscription = _store.purchases.listen(
       _onPurchases,
       onError: (Object error) {
+        _awaitingPurchase = false;
+        _purchaseCallbackReceived = true;
         if (error is PlatformException &&
             _isAlreadyOwned(error.code, error.message, error.details)) {
           unawaited(_restoreAlreadyOwned());
@@ -163,7 +195,7 @@ class PlayBillingService extends ChangeNotifier {
 
   Future<void> _refreshUserEntitlements(String uid, int session) async {
     try {
-      await _refreshEntitlements(uid);
+      await _refreshSessionEntitlements(uid);
     } catch (error) {
       debugPrint('Purchase entitlement refresh failed: ${error.runtimeType}');
       if (!_disposed && _session == session) {
@@ -177,6 +209,8 @@ class PlayBillingService extends ChangeNotifier {
     if (_uid == uid) return;
     _session++;
     _purchaseFlowTimer?.cancel();
+    _awaitingPurchase = false;
+    _purchaseCallbackReceived = false;
     if (_uid != null) _waiting.clear();
     verifiedCount = 0;
     purchasePending = false;
@@ -287,6 +321,8 @@ class PlayBillingService extends ChangeNotifier {
       return;
     }
     busy = true;
+    _purchaseCallbackReceived = false;
+    _awaitingPurchase = true;
     message = 'खरेदी सुरू करत आहोत…';
     _update();
     try {
@@ -298,9 +334,10 @@ class PlayBillingService extends ChangeNotifier {
             ),
           )
           .timeout(const Duration(seconds: 20));
-      if (_disposed || _session != session) return;
+      if (_disposed || _session != session || _purchaseCallbackReceived) return;
       if (_ownedRecoveryCount != recoveryCount) return;
       if (!started) {
+        _awaitingPurchase = false;
         await _restoreAlreadyOwned();
         return;
       } else if (busy && !_hasCurrentVerification && !purchasePending) {
@@ -308,6 +345,7 @@ class PlayBillingService extends ChangeNotifier {
         _purchaseFlowTimer?.cancel();
         _purchaseFlowTimer = Timer(const Duration(seconds: 20), () {
           if (_disposed || _session != session) return;
+          _awaitingPurchase = false;
           busy = _hasCurrentVerification;
           if (!busy && !purchasePending) {
             message = kPlayNoCallbackMessage;
@@ -316,7 +354,8 @@ class PlayBillingService extends ChangeNotifier {
         });
       }
     } on PlatformException catch (error) {
-      if (_disposed || _session != session) return;
+      if (_disposed || _session != session || _purchaseCallbackReceived) return;
+      _awaitingPurchase = false;
       if (_isAlreadyOwned(error.code, error.message, error.details)) {
         await _restoreAlreadyOwned();
         return;
@@ -324,7 +363,8 @@ class PlayBillingService extends ChangeNotifier {
       busy = _hasCurrentVerification;
       message = kPlayNoCallbackMessage;
     } catch (_) {
-      if (_disposed || _session != session) return;
+      if (_disposed || _session != session || _purchaseCallbackReceived) return;
+      _awaitingPurchase = false;
       busy = _hasCurrentVerification;
       message = kPlayNoCallbackMessage;
     }
@@ -334,6 +374,7 @@ class PlayBillingService extends ChangeNotifier {
   Future<void> restore({bool silent = false}) async {
     final uid = _uid;
     final session = _session;
+    final eventSequence = _purchaseEventSequence;
     if (!supported || (busy && !silent) || _disposed) return;
     if (uid == null || uid.isEmpty) {
       message = 'खरेदी पुनर्संचयित करण्यापूर्वी लॉगिन करा.';
@@ -354,7 +395,11 @@ class PlayBillingService extends ChangeNotifier {
       await _store
           .restore(_accountId(uid))
           .timeout(const Duration(seconds: 20));
-      if (!silent && _session == session && !_hasCurrentVerification) {
+      if (!silent &&
+          !_disposed &&
+          _session == session &&
+          !_hasCurrentVerification &&
+          _purchaseEventSequence == eventSequence) {
         message = purchasePending
             ? kPlayPendingMessage
             : 'पूर्वीची खरेदी असल्यास तिची पडताळणी केली जाईल.';
@@ -379,9 +424,15 @@ class PlayBillingService extends ChangeNotifier {
           error != null &&
           _isAlreadyOwned(error.code, error.message, error.details);
       if (purchase.productID != kPlayCourseProductId &&
-          !(purchase.productID.isEmpty && alreadyOwned)) {
+          !(purchase.productID.isEmpty &&
+              _awaitingPurchase &&
+              (purchase.status == PurchaseStatus.error ||
+                  purchase.status == PurchaseStatus.canceled))) {
         continue;
       }
+      _purchaseEventSequence++;
+      _purchaseCallbackReceived = true;
+      _awaitingPurchase = false;
       _purchaseFlowTimer?.cancel();
       switch (purchase.status) {
         case PurchaseStatus.pending:
@@ -460,8 +511,7 @@ class PlayBillingService extends ChangeNotifier {
           body['status'] != 'PAID') {
         if (_session == session) {
           if (response.statusCode == 409 || response.statusCode == 403) {
-            message =
-                'ही खरेदी दुसऱ्या खात्याशी संबंधित आहे किंवा पूर्ण झालेली नाही.';
+            message = 'ही खरेदी दुसऱ्या खात्याशी संबंधित आहे किंवा पूर्ण झालेली नाही.';
           } else {
             message =
                 'पडताळणी झाली नाही. खरेदी पुनर्संचयित करून पुन्हा प्रयत्न करा.';
@@ -469,6 +519,9 @@ class PlayBillingService extends ChangeNotifier {
         }
         return;
       }
+      if (_session != session) return;
+      await _refreshEntitlements(uid);
+      if (_session != session) return;
       if (purchase.pendingCompletePurchase) {
         await _store.complete(purchase).timeout(const Duration(seconds: 15));
       }

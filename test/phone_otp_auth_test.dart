@@ -449,8 +449,8 @@ void main() {
     );
     final heading = find.text('Log In');
     expect(heading, findsOneWidget);
-    expect(tester.getRect(heading).bottom, lessThan(tester.getRect(button).top));
     expect(button, findsOneWidget);
+    expect(tester.getRect(heading).bottom, lessThan(tester.getRect(button).top));
     expect(tester.getRect(button).top, greaterThanOrEqualTo(24));
     expect(tester.getRect(button).bottom, lessThanOrEqualTo(376));
     expect(button.hitTestable(), findsOneWidget);

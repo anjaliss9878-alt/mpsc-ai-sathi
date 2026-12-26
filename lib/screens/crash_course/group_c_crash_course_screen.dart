@@ -26,25 +26,6 @@ import 'package:mpsc_combine_ai/widgets/header_tab_bar.dart';
 import 'package:mpsc_combine_ai/widgets/mission_enroll/mission_enroll.dart';
 import 'package:mpsc_combine_ai/widgets/play_course_offer.dart';
 
-void _showEnrollmentOffer(BuildContext context) {
-  if (!kIsWeb) {
-    showEnrollmentOpensNotice(context);
-    return;
-  }
-  showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      content: const MissionWebOffer(),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const CourseText('बंद करा', english: 'Close'),
-        ),
-      ],
-    ),
-  );
-}
-
 class GroupCChapterNoteTitles extends StatelessWidget {
   const GroupCChapterNoteTitles({
     super.key,
@@ -457,18 +438,25 @@ class _GroupCCrashCourseScreenState extends State<GroupCCrashCourseScreen> {
           ),
       ],
     ),
-    onOpen: (context, subject) => Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => _GroupCSubjectContentScreen(
-          subject: subject,
-          repository: _repository,
-          classroomBuilder: widget.classroomBuilder,
-          uid: widget.uid,
-          canAccessPaidContent: widget.canAccessPaidContent,
-          pyqRepository: _pyqRepository,
+    onOpen: (context, subject) async {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => _GroupCSubjectContentScreen(
+            subject: subject,
+            repository: _repository,
+            classroomBuilder: widget.classroomBuilder,
+            uid: widget.uid,
+            canAccessPaidContent: widget.canAccessPaidContent,
+            pyqRepository: _pyqRepository,
+          ),
         ),
-      ),
-    ),
+      );
+      if (mounted &&
+          !kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android) {
+        _refreshAccess();
+      }
+    },
   );
 }
 
@@ -557,7 +545,7 @@ class _GroupCSubjectContentScreenState
     if (!_accessLoaded) await _accessFuture;
     if (_hasPaidAccess) return true;
     if (!mounted) return false;
-    _showEnrollmentOffer(context);
+    showEnrollmentOffer(context, onVerified: _retryAccess);
     return false;
   }
 
@@ -677,6 +665,8 @@ class _GroupCSubjectContentScreenState
                   subject: _courseSubject,
                   hasPaidAccess: _hasPaidAccess,
                   onOpen: _openPyqs,
+                  onEnroll: () =>
+                      showEnrollmentOffer(context, onVerified: _retryAccess),
                   pyqRepository: widget.pyqRepository,
                 ),
                 _GroupCMcqTestsTab(
@@ -905,12 +895,14 @@ class _GroupCPyqsTab extends StatelessWidget {
     required this.subject,
     required this.hasPaidAccess,
     required this.onOpen,
+    required this.onEnroll,
     required this.pyqRepository,
   });
 
   final GroupCCrashCourseSubject subject;
   final bool hasPaidAccess;
   final VoidCallback onOpen;
+  final VoidCallback onEnroll;
   final PyqRepository pyqRepository;
 
   @override
@@ -959,7 +951,7 @@ class _GroupCPyqsTab extends StatelessWidget {
                   if (item.isFreePreview || hasPaidAccess) {
                     onOpen();
                   } else {
-                    _showEnrollmentOffer(context);
+                    onEnroll();
                   }
                 },
               ),
