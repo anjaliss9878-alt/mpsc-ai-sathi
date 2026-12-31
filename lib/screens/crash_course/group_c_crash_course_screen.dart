@@ -21,6 +21,7 @@ import 'package:mpsc_combine_ai/utils/enrollment_notice.dart';
 import 'package:mpsc_combine_ai/utils/mcq_option_shuffle.dart';
 import 'package:mpsc_combine_ai/widgets/async_state_widgets.dart';
 import 'package:mpsc_combine_ai/widgets/notes_markdown.dart';
+import 'package:mpsc_combine_ai/widgets/notes_print_button.dart';
 import 'package:mpsc_combine_ai/widgets/course_language.dart';
 import 'package:mpsc_combine_ai/widgets/header_tab_bar.dart';
 import 'package:mpsc_combine_ai/widgets/mission_enroll/mission_enroll.dart';
@@ -272,7 +273,11 @@ class GroupCCrashCourseNoteScreen extends StatelessWidget {
         }
         final note = matches.first;
         if (note.isFreePreview || note.isFreeDemo) {
-          return _GroupCNoteDetailScreen(note: note, uid: currentUid);
+          return _GroupCNoteDetailScreen(
+            note: note,
+            uid: currentUid,
+            canAccessPaidContent: canAccessPaidContent,
+          );
         }
         return _paidNote(note, currentUid);
       },
@@ -329,7 +334,11 @@ class GroupCCrashCourseNoteScreen extends StatelessWidget {
             ),
           );
         }
-        return _GroupCNoteDetailScreen(note: note, uid: uid);
+        return _GroupCNoteDetailScreen(
+          note: note,
+          uid: uid,
+          canAccessPaidContent: canAccessPaidContent,
+        );
       },
     ));
   }
@@ -570,6 +579,7 @@ class _GroupCSubjectContentScreenState
           progress: StudentProgressRepository(
             firestore: widget.repository.firestore,
           ),
+          canAccessPaidContent: widget.canAccessPaidContent,
         ),
       ),
     );
@@ -1073,11 +1083,17 @@ class _CourseListPageState extends State<_CourseListPage> {
 }
 
 class _GroupCNoteDetailScreen extends StatelessWidget {
-  const _GroupCNoteDetailScreen({required this.note, this.uid, this.progress});
+  const _GroupCNoteDetailScreen({
+    required this.note,
+    this.uid,
+    this.progress,
+    this.canAccessPaidContent,
+  });
 
   final GroupCCrashCourseNote note;
   final String? uid;
   final StudentProgressRepository? progress;
+  final Future<bool> Function(String uid)? canAccessPaidContent;
 
   @override
   Widget build(BuildContext context) => CourseTranslatedContent(
@@ -1088,6 +1104,16 @@ class _GroupCNoteDetailScreen extends StatelessWidget {
     builder: (context, translated, translating) => Scaffold(
       appBar: AppBar(
         title: Text(translated['title']!),
+        actions: [
+          if (note.markdown.isNotEmpty)
+            NotesPrintButton(
+              title: translated['title']!,
+              markdown: translated['markdown']!,
+              uid: uid,
+              enabled: !translating && translated['markdown']!.isNotEmpty,
+              canAccessPaidContent: canAccessPaidContent,
+            ),
+        ],
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(48),
           child: CourseLanguageToggle(),
